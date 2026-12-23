@@ -26,7 +26,7 @@ try {
   const shown = el('section', { class: 'h-shown', 'aria-live': 'polite', 'aria-label': 'What changed' });
   const list = el('ol', { class: 'h-list' }), status = el('p', { role: 'status', class: 'h-status' });
   const buttons = versions.map((v, i) => el('button', { type: 'button', on: () => { chosen = i; draw(); } },
-    el('strong', {}, day(v.at)), el('span', {}, v.by), el('span', { class: 'h-where' }, [i === 0 && 'Current', v.where === 'draft' ? 'Draft' : 'On the site', v.restored && 'Restored'].filter(Boolean).join(' · '))));
+    el('strong', {}, day(v.at)), el('span', {}, v.by), el('span', { class: 'h-where' }, [i === 0 && 'Current', v.where === 'draft' ? 'Draft' : 'On the site', v.restored && 'Restored', v.moved && 'New address'].filter(Boolean).join(' · '))));
   list.append(...buttons.map(b => el('li', {}, b)));
   const choice = (value, text) => { const b = el('input', { type: 'radio', name: 'against', value, checked: value === against }); b.addEventListener('change', () => { against = value; draw(); }); return el('label', {}, b, ' ' + text); };
   const sourceBox = el('input', { type: 'checkbox' }); sourceBox.addEventListener('change', () => { source = sourceBox.checked; draw(); });

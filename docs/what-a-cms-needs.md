@@ -6,8 +6,8 @@ A comparison with WordPress and Joomla, from memory, to choose what to build nex
 |---|---|---|---|
 | Writing | Fields, text with preview, unsaved work kept, pictures with a library | Crop and rotate, deleting unused pictures | Page-builder blocks: no |
 | Workflow | Draft, review, approve, publish, schedule, take off, put back | A note to the writer when sending back | Email notices |
-| History | Every version, comparison, restore | History of removed entries | |
-| Organizing | Tags with their own articles, featured, filters | Bulk changes, trash, renaming with a redirect | Nested categories |
+| History | Every version, comparison, restore | History of files deleted on GitHub | |
+| Organizing | Tags with their own articles, featured, filters, one change to several, trash, new addresses with a redirect | Moving a tag that's in use | Nested categories |
 | People | Email, Google, or GitHub sign-in; roles; per-entry editors; a You page | Removing a person | Open registration |
 | Roles | Editable, one can include another, private areas | A "what can this person see?" check | |
 | Public site | Front page, tags, people, search, feeds, sitemap, 404, an editable menu | Preview of a draft in the site's design | Themes to choose from |

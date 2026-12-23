@@ -2,6 +2,7 @@
    and forms, with no browser JavaScript. What's shown was already narrowed to what this person may see. */
 import { html } from '../html.js';
 import { PERMISSIONS } from '../content/groups.js';
+import { MAX_AT_ONCE } from './content.js';
 import { LOOK } from './pages.js';
 
 export const MAY = { 'open-drafts': 'Write drafts', 'edit-others': 'Edit others\' work', 'mark-ready': 'Approve', publish: 'Publish', 'manage-people': 'Manage people, roles, and settings' };
@@ -24,6 +25,7 @@ ${admin && html`<h2>Running it</h2><ul>${link('/account/people', 'People')}${col
 
 /** Where an entry stands: [word, tone]. */
 export function standingOf(e) {
+  if (e.trashed) return ['In the trash', 'quiet'];
   if (e.onSite === null) return { draft: ['Draft', 'quiet'], review: ['In review', 'warm'], ready: ['Approved', 'good'] }[e.draft?.stage ?? 'draft'];
   return { published: ['Published', 'good'], scheduled: [`Scheduled for ${day(e.values.published)}`, 'cool'], off: ['Off the site', 'quiet'] }[e.onSite];
 }
@@ -44,27 +46,40 @@ ${!me.person.name && html`<p class="error">Add your name on <a href="/you/">your
 <section><h2>Coming up</h2>${rows(soon, 'Nothing is scheduled.')}</section><section><h2>Latest on the site</h2>${rows(latest, 'Nothing is published yet.')}</section></div>` });
 }
 
-export function contentPage({ me, collections, groups, entries, of, ask }) {
-  const all = entries.filter(e => e.collection === of.name), has = f => of.fields.some(x => x.name === f), flat = s => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+export function contentPage({ me, collections, groups, entries, of, ask, result, error }) {
+  const every = entries.filter(e => e.collection === of.name), bin = ask.status === 'trash', trashed = every.filter(e => e.trashed).length, all = every.filter(e => e.trashed === bin), has = f => of.fields.some(x => x.name === f), flat = s => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
   const named = (collection, id) => { const e = entries.find(x => x.collection === collection && x.slug === id); return e ? titleOf(e) : id; };
   const holds = (e, f, v) => [].concat(e.values[f] ?? []).map(String).includes(v), dated = has('published'), words = flat(ask.q ?? '').split(/\s+/).filter(Boolean);
-  const STATUS = { published: ['Published', e => e.onSite === 'published'], scheduled: ['Scheduled', e => e.onSite === 'scheduled'], off: ['Off the site', e => e.onSite === 'off'], draft: ['Drafts', e => e.draft?.stage === 'draft'], review: ['In review', e => e.draft?.stage === 'review'], ready: ['Approved', e => e.draft?.stage === 'ready'], restricted: ['Restricted', e => e.visibility === 'groups'], mine: ['Mine', e => e.mine] };
+  const STATUS = { published: ['Published', e => e.onSite === 'published'], scheduled: ['Scheduled', e => e.onSite === 'scheduled'], off: ['Off the site', e => e.onSite === 'off'], draft: ['Drafts', e => e.draft?.stage === 'draft'], review: ['In review', e => e.draft?.stage === 'review'], ready: ['Approved', e => e.draft?.stage === 'ready'], restricted: ['Restricted', e => e.visibility === 'groups'], mine: ['Mine', e => e.mine], ...((trashed > 0 || bin) && { trash: [`Trash (${trashed})`, () => true] }) };
   const test = Object.hasOwn(STATUS, ask.status ?? '') ? STATUS[ask.status][1] : () => true;
   const shown = all.filter(e => test(e) && (!ask.tag || holds(e, 'tags', ask.tag)) && (!ask.author || holds(e, 'authors', ask.author)) && words.every(w => flat(titleOf(e) + ' ' + e.slug + ' ' + (e.values.excerpt ?? e.values.summary ?? '')).includes(w)));
   const sort = ask.sort ?? (dated ? 'newest' : 'title'), when = e => Date.parse(e.values.published ?? '') || (e.onSite === null ? Infinity : 0);
   shown.sort((a, b) => (sort === 'title' ? 0 : (when(b) === when(a) ? 0 : when(b) > when(a) ? 1 : -1) * (sort === 'oldest' ? -1 : 1)) || titleOf(a).localeCompare(titleOf(b)));
+  // Several at once, for those who may publish. One with a draft waiting can't be ticked: this never publishes a draft.
+  const bulk = me.may.includes('publish') && has('draft'), mayPick = e => bulk && e.sha && !e.draft && e.mayEdit, link = more => '?' + new URLSearchParams(Object.entries({ ...ask, ...more }).filter(([, v]) => v));
+  const DO = bin ? [['untrash', 'Take out of the trash']] : [...(has('tags') ? [['tag', 'Add a tag'], ['untag', 'Remove a tag']] : []), ['unpublish', 'Take off the site'], ['republish', 'Put back on the site'], ['trash', 'Move to trash']];
+  const ticked = new Set(ask.all ? shown.filter(mayPick).slice(0, MAX_AT_ONCE) : []);
   const select = (name, label, options) => html`<label>${label} <select name="${name}"><option value="">Any</option>${options.map(([v, l]) => html`<option value="${v}"${ask[name] === v && html` selected`}>${l}</option>`)}</select></label>`;
   const used = f => [...new Set(all.flatMap(e => [].concat(e.values[f] ?? []).map(String)))].map(v => [v, named(f === 'authors' ? 'people' : f, v)]).sort((a, b) => a[1].localeCompare(b[1]));
   const count = id => entries.filter(e => e.collection === 'articles' && holds(e, 'tags', id)).length;
-  return shell({ me, collections, groups, active: `/cms/content/${of.name}`, title: of.label, tools: of.create && html`<a class="main" href="/cms/new/${of.name}">New ${of.one.toLowerCase()}</a>`, body: html`
+  return shell({ me, collections, groups, active: `/cms/content/${of.name}`, title: of.label, error, tools: of.create && html`<a class="main" href="/cms/new/${of.name}">New ${of.one.toLowerCase()}</a>`, body: html`
+${result && html`<div class="result" role="status">${result.done.length > 0 && html`<p><strong>${result.done.length === 1 ? 'Done' : `${result.done.length} done`}:</strong> ${result.done.join(', ')}</p>`}${result.not.length > 0 && html`<p><strong>Not changed:</strong></p><ul>${result.not.map(n => html`<li>${n.title}: ${n.why}</li>`)}</ul>`}</div>`}
+${bin && html`<p>These aren't on the site, and keep their history and their address. Taking one out leaves it off the site until someone puts it back.</p>`}
 <form class="filter" role="search"><label>Find <input type="search" name="q" value="${ask.q ?? ''}"></label>${select('status', 'Status', Object.entries(STATUS).map(([k, [l]]) => [k, l]))}
 ${has('tags') && select('tag', 'Tag', used('tags'))}${has('authors') && select('author', 'Author', used('authors'))}
 <label>Sort <select name="sort">${[...(dated ? [['newest', 'Newest'], ['oldest', 'Oldest']] : []), ['title', 'Title']].map(([v, l]) => html`<option value="${v}"${sort === v && html` selected`}>${l}</option>`)}</select></label><button>Show</button>${Object.values(ask).some(Boolean) && html` <a href="/cms/content/${of.name}">Clear</a>`}</form>
 <p class="note" role="status">${shown.length === all.length ? `${all.length} in all` : `${shown.length} of ${all.length}`}</p>
-${shown.length > 0 && html`<div class="scroll"><table><thead><tr><th scope="col">Title</th><th scope="col">Status</th>${has('authors') && html`<th scope="col">Authors</th>`}${has('tags') && html`<th scope="col">Tags</th>`}${dated && html`<th scope="col">Date</th>`}${of.name === 'tags' && html`<th scope="col">Articles</th>`}<th scope="col"><span class="sr">History</span></th></tr></thead>
-<tbody>${shown.map(e => html`<tr><th scope="row"><a href="${at(e)}">${titleOf(e)}</a>${!e.mayEdit && html` <span class="note">read only</span>`}</th><td>${marks(e, groups)}</td>${has('authors') && html`<td>${[].concat(e.values.authors ?? []).map(a => named('people', String(a))).join(', ')}</td>`}
+${shown.length > 0 && html`${bulk && html`<form method="post" id="several" class="filter bulk"><label>With the ticked ones <select name="action"><option value="">Choose…</option>${DO.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select></label>
+${!bin && has('tags') && html`<label>Tag <select name="tag"><option value="">None</option>${entries.filter(e => e.collection === 'tags' && !e.trashed).map(e => [e.slug, titleOf(e)]).sort((a, b) => a[1].localeCompare(b[1])).map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select></label>`}<button>Do it</button> ${ask.all ? html`<a href="${link({ all: '' })}">Tick none</a>` : html`<a href="${link({ all: '1' })}">${shown.filter(mayPick).length > MAX_AT_ONCE ? `Tick the first ${MAX_AT_ONCE}` : 'Tick all'}</a>`}</form>`}
+<div class="scroll"><table><thead><tr>${bulk && html`<th scope="col"><span class="sr">Tick</span></th>`}<th scope="col">Title</th><th scope="col">Status</th>${has('authors') && html`<th scope="col">Authors</th>`}${has('tags') && html`<th scope="col">Tags</th>`}${dated && html`<th scope="col">Date</th>`}${of.name === 'tags' && html`<th scope="col">Articles</th>`}<th scope="col"><span class="sr">History</span></th></tr></thead>
+<tbody>${shown.map(e => html`<tr>${bulk && html`<td class="pick">${mayPick(e) && html`<input type="checkbox" form="several" name="pick" value="${e.sha} ${e.slug}" aria-label="${titleOf(e)}"${ticked.has(e) && html` checked`}>`}</td>`}<th scope="row"><a href="${at(e)}">${titleOf(e)}</a>${!e.mayEdit && !e.trashed && html` <span class="note">read only</span>`}</th><td>${marks(e, groups)}</td>${has('authors') && html`<td>${[].concat(e.values.authors ?? []).map(a => named('people', String(a))).join(', ')}</td>`}
 ${has('tags') && html`<td>${[].concat(e.values.tags ?? []).map((t, i) => html`${i > 0 && ', '}<a href="?tag=${t}">${named('tags', String(t))}</a>`)}</td>`}${dated && html`<td class="date">${day(e.values.published)}</td>`}${of.name === 'tags' && html`<td><a href="/cms/content/articles?tag=${e.slug}">${count(e.slug)}</a></td>`}<td><a href="/cms/history/${e.collection}/${e.slug}" aria-label="History of ${titleOf(e)}">History</a></td></tr>`)}</tbody></table></div>`}` });
 }
+
+export const renamePage = ({ me, collections, groups, of, entry, to, error }) => { const [before, after] = of.address.split('{slug}'); return shell({ me, collections, groups, active: `/cms/content/${of.name}`, title: 'Change the address', error, body: html`
+<p><a href="/cms/edit/${of.name}/${entry.slug}">Back to the ${of.one.toLowerCase()}</a></p>
+<form method="post" class="address"><input type="hidden" name="sha" value="${entry.sha}"><label for="to">New address</label><p>${before}<input id="to" name="to" value="${to}" required maxlength="200" autocomplete="off" spellcheck="false">${after}</p>
+<p class="note">Small letters, numbers, and hyphens. The old address, ${before}${entry.slug}${after}, sends readers to the new one, so links to it still work. This changes the site straight away.</p><button>Change it</button></form>` }); };
 
 export function mediaPage({ me, collections, groups, pictures, ask }) {
   const figures = p => p.uses.map(u => u.figure).filter(Boolean), flat = s => s.toLowerCase();
@@ -121,5 +136,6 @@ button,input,select{font:inherit;color:inherit;background:var(--panel);border:1p
 .people{list-style:none;padding:0;display:grid;gap:1rem}.row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}.row form{margin:0}.people .row{margin:.5rem 0}.add{margin-bottom:1rem}.add summary{cursor:pointer;font-weight:600}.add form{margin-top:.8rem}
 .pictures{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:1rem}.pictures li{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.pictures img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--line)}.pictures li>div{padding:.8rem 1rem}.pictures h2{margin:0}.pictures h2::first-letter{text-transform:uppercase}.pictures p{margin:.3rem 0}
 :root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}:root[data-size=large]{font-size:112.5%}:root[data-size=largest]{font-size:131.25%}
+.result{background:var(--panel);border:1px solid var(--line);border-left:4px solid light-dark(#1d6b3a,#7fca97);border-radius:6px;padding:.6rem 1rem;margin-bottom:1rem}.result p,.result ul{margin:.2rem 0}.bulk{margin:0 0 .8rem}.pick{width:1%;padding-right:0}.address label{font-weight:600}.address input[name=to]{min-width:min(24rem,60vw)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:48rem){body{grid-template-columns:1fr;grid-template-rows:auto 1fr}.side ul{display:flex;flex-wrap:wrap}.side a{padding:.35rem 1rem}.side h2{margin:.5rem 0 0;padding:0 1rem}.side .me{padding-top:.5rem}main{padding:1.25rem 1rem 3rem}}`;

@@ -8,7 +8,7 @@
    serves the built site. Every page request goes through the gate here; a host must not serve gated files any other way
    (on Workers that means run_worker_first). */
 import { canonicalPath } from '../content/groups.js';
-import { SaveConflict } from './github.js';
+import { blobSha, SaveConflict } from './github.js';
 import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
 import * as pages from './pages.js';
@@ -116,7 +116,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   async function you({ me, token, tab, error, status }) {
     const o = { tab, me, error, groups, providers };
     if (me && tab === '' && me.person.entry && content) o.byline = await content.byline(me);
-    if (me && tab === 'contributing') o.mine = content && me.may.includes('open-drafts') ? (await content.list(me)).filter(e => e.mine && !['groups', 'settings'].includes(e.collection)) : [];
+    if (me && tab === 'contributing') o.mine = content && me.may.includes('open-drafts') ? (await content.list(me)).filter(e => e.mine && !e.trashed && !['groups', 'settings'].includes(e.collection)) : [];
     if (me && tab === 'access') Object.assign(o, { methods: await people.methods(me.person.id), sessions: await people.sessions(me.person.id, token) });
     return respond(youPage(o), status);
   }
@@ -168,10 +168,30 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (!me) return redirect('/account/sign-in?to=' + encodeURIComponent(encodeURI(path)));
     if (!me.may.includes('open-drafts')) return forbidden();
     const collections = content.collections(me), url = new URL(request.url), shown = async more => ({ me, collections, groups, entries: await content.list(me), now: now(), ...more });
-    if (path === '/cms' || path === '/cms/') return respond(admin.dashboard(await shown()));
+    if (path === '/cms' || path === '/cms/') return respond(admin.dashboard(await shown({ entries: (await content.list(me)).filter(e => !e.trashed) })));
     if (path === '/cms/media') return respond(admin.mediaPage({ me, collections, groups, pictures: await content.media(me), ask: Object.fromEntries(url.searchParams) }), 200, undefined, CSP + "; img-src 'self'");
     const list = /^\/cms\/content\/([^/]+)$/.exec(path), of = list && collections.find(c => c.name === list[1]);
-    if (of) return respond(admin.contentPage(await shown({ of, ask: Object.fromEntries(url.searchParams) })));
+    const sent = request.method === 'POST' ? await request.formData().catch(() => { throw new Refused('That form couldn\'t be read.'); }) : null;
+    if (of) {
+      let result = null, error = null;
+      if (sent) try { result = await content.several(me, of.name, { action: String(sent.get('action') ?? ''), tag: String(sent.get('tag') ?? ''), picks: sent.getAll('pick').map(p => { const [sha, slug] = String(p).split(/ (.*)/s); return { sha, slug }; }) }); }
+      catch (e) { if (!(e instanceof Refused)) throw e; error = e.message; }
+      const entries = await content.list(me);
+      for (const e of entries) if (e.collection === of.name && e.onSite !== null) e.sha = await blobSha(e.text);
+      return respond(admin.contentPage(await shown({ of, entries, result, error, ask: Object.fromEntries(url.searchParams) })), error ? 400 : 200);
+    }
+    const moving = /^\/cms\/rename\/([^/]+)\/([^/]+)$/.exec(path);
+    if (moving) {
+      const [, name, slug] = moving, to = String(sent?.get('to') ?? slug).trim();
+      try {
+        const entry = await content.open(me, name, slug);
+        if (!entry.actions.includes('rename')) return respond(pages.noticePage('This address can\'t change now', 'An entry has to be on the site, with no draft waiting, and you need to be able to publish it.', { href: `/cms/edit/${name}/${encodeURIComponent(slug)}`, text: 'Back to it' }), 409);
+        let error = null;
+        if (sent) try { await content.act(me, name, slug, { action: 'rename', sha: String(sent.get('sha')), to }); return redirect(`/cms/edit/${name}/${encodeURIComponent(to)}`); }
+        catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) throw e; error = e.message; }
+        return respond(admin.renamePage({ me, collections, groups, of: collections.find(c => c.name === name), entry, to, error }), error ? 400 : 200);
+      } catch (e) { if (e instanceof Refused && e.status === 404) return notFound(); throw e; }
+    }
     if (path === '/cms/roles' || path === '/cms/activity') {
       if (!me.may.includes('manage-people')) return forbidden();
       return respond(path === '/cms/roles' ? admin.rolesPage(await shown({ people: await people.list() })) : admin.activityPage({ me, collections, groups, log: await people.activity() }));
@@ -192,7 +212,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (content && path.startsWith('/cms/api/')) return api(request, path);
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
-    if (content && /^\/cms(\/|\/(edit|new|history|content)\/.*|\/(roles|activity|media))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && request.method === 'POST' && /^\/cms\/(content|rename)\//.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
+    if (content && /^\/cms(\/|\/(edit|new|history|content|rename)\/.*|\/(roles|activity|media))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);

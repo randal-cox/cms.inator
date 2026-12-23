@@ -4,14 +4,15 @@ import { mayEdit, mayOpen, readEntry, visibilityOf } from '../content/entries.js
 import { addressOf } from '../content/access.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
-import { standing } from '../site/build.js';
-import { menuItem } from '../content/menu.js';
+import { inTrash, standing } from '../site/build.js';
+import { BUILT_IN, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { figuresIn } from '../content/figure.js';
-import { PublishRefused, SaveConflict } from './github.js';
+import { blobSha, PublishRefused, SaveConflict } from './github.js';
 import { Refused } from './people.js';
 
-export const MAX_BYTES = 1024 * 1024, MAX_PICTURES = 10;
+export const MAX_BYTES = 1024 * 1024, MAX_PICTURES = 10, MAX_AT_ONCE = 20;
+const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
 
 /**
  * @param {{ site: object, groups: object, repository: object, index: () => Promise<{ collection, slug, text }[]>, authorEmail: (personId: string) => string }} o
@@ -33,17 +34,19 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (now.text === null) throw new Refused('There\'s no such entry.', 404);
     // The same answer as for an entry that doesn't exist, so a title in an address can't be tested for.
     if (!all.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
-    const editable = all.every(v => mayEdit(me, v)), site_ = now.published === null ? null : standing(all[0].entry, clock());
+    const editable = all.every(v => mayEdit(me, v)), site_ = now.published === null ? null : standing(all[0].entry, clock()), trashed = now.published !== null && inTrash(all[0].entry);
     const { address } = now.published === null ? { address: null } : addressOf(groups, at.of, slug, all[0].entry);
-    return { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_) : [], access: accessOf(all.at(-1)) };
+    return { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)) };
   }
 
   /** What this person may do with an entry they may edit, besides saving. act() asks this same question again. */
-  function actionsFor(me, of, now, onSite) {
+  function actionsFor(me, of, now, onSite, trashed) {
     const may = p => me.may.includes(p);
     if (now.pr) return [now.pr.stage === 'draft' && !may('publish') && 'submit', now.pr.stage === 'review' && may('mark-ready') && 'approve', now.pr.stage !== 'draft' && 'return', may('publish') && 'publish', 'discard'].filter(Boolean);
     if (now.draft || !may('publish') || !of.fields.some(f => f.name === 'draft')) return [];
-    return onSite === 'off' ? ['republish'] : onSite ? ['unpublish'] : [];
+    if (trashed) return ['untrash'];
+    // Accounts point at people's pages by name, so those keep theirs.
+    return onSite ? [onSite === 'off' ? 'republish' : 'unpublish', of.address && of.name !== site.people && 'rename', 'trash'].filter(Boolean) : [];
   }
 
   /** Who may read an entry, and who may change it, in words. */
@@ -62,28 +65,107 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   }
 
   /**
-   * Submit, approve, return, publish, discard, unpublish, or republish. `sha` is the version the person was looking at.
+   * Submit, approve, return, publish, discard, unpublish, republish, trash, untrash, or rename (to `to`). `sha` is the version the person was looking at.
    * Publishing needs `publish` and the right to edit this entry, so a role with only the first publishes only its own.
    */
-  async function act(me, name, slug, { action, sha }) {
+  async function act(me, name, slug, { action, sha, to }) {
     const at = locate(name, slug), seen = await open(me, name, slug);
-    if (!seen.mayEdit) throw new Refused('You can\'t change this entry. Ask one of its authors or an editor.', 403);
+    if (!seen.mayEdit && !seen.trashed) throw new Refused('You can\'t change this entry. Ask one of its authors or an editor.', 403);
     if (!seen.actions.includes(action)) throw new Refused('That can\'t be done now. Reload to see where this entry stands.', 409);
     if (sha !== seen.sha) throw new SaveConflict();
     const stage = { submit: 'review', approve: 'ready', return: 'draft' }[action];
     try {
       if (stage) await repository.setStage(at, stage);
       else if (action === 'discard') await repository.discard(at);
+      else if (action === 'rename') { await rename(me, at, seen, to); slug = to; }
       else {
         // Published without a date: it's today's. Taken off, or put back: a small change of its own, in the history like any other.
         const today = new Date(clock()).toISOString().slice(0, 10), values = fieldsOf(at.of, seen.text);
-        const changes = action === 'unpublish' ? { draft: true } : { ...(values.draft === true && { draft: undefined }), ...(at.of.fields.some(f => f.name === 'published') && !values.published && { published: today }) };
-        let last = sha;
-        if (Object.keys(changes).length) last = (await save(me, name, slug, { text: withFields(at.of, seen.text, changes), sha })).sha;
-        await repository.publish({ ...at, sha: last, media: site.media?.folder });
+        const changes = { unpublish: { draft: true }, trash: { draft: true, trashed: today }, untrash: { trashed: undefined } }[action] ?? { ...(values.draft === true && { draft: undefined }), ...(at.of.fields.some(f => f.name === 'published') && !values.published && { published: today }) };
+        await publishWith(me, at, seen, changes);
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
     return open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
+  }
+
+  /** Publish an entry as it was seen, with these fields changed. The caller has asked whether they may. */
+  async function publishWith(me, at, seen, changes) {
+    let last = seen.sha;
+    if (Object.keys(changes).length) last = (await save(me, at.collection, at.slug, { text: withFields(at.of, seen.text, changes), sha: last }, { ours: true })).sha;
+    await repository.publish({ ...at, sha: last, media: site.media?.folder });
+  }
+
+  const taken = slug => new Refused(`"${slug}" is an address the site uses itself. Choose another.`);
+  const reserved = (of, slug) => /^\/(account|you|cms|theme|sim|search|uploads)\//.test(of.address?.replaceAll('{slug}', slug.toLowerCase()) ?? '') || [...BUILT_IN.map(([a]) => a), ...groups.list.map(g => g.gate)].includes(of.address?.replaceAll('{slug}', slug));
+
+  /** Give a published entry another address. Its old one goes in `formerly`, and sends readers on. */
+  async function rename(me, at, seen, to) {
+    if (!me.person.name) throw new Refused('Add your name on your account page first, so your edits carry it.', 403);
+    if (typeof to !== 'string' || !NEW_NAME.test(to)) throw new Refused('Use small letters, numbers, and single hyphens.');
+    if (to === at.slug) throw new Refused('That\'s its address already.');
+    if (reserved(at.of, to)) throw taken(to);
+    const next = locate(at.collection, to), used = await usedBy(at.of, at.slug);
+    if ((await repository.load(next)).text !== null) throw new Refused('Another entry has that address. Choose another.', 409);
+    if (used) throw new Refused(`${used === 1 ? 'One other entry uses' : `${used} other entries use`} this by its address, so it can't change yet. Take it out of ${used === 1 ? 'that' : 'those'} first.`, 409);
+    const { values, unreadable } = readEntry(at.of, seen.text);
+    if (unreadable.includes('formerly')) throw new Refused('Its old addresses ("formerly") are written in a way that can\'t be read here. Change it on GitHub.');
+    const was = [...new Set([...[].concat(values.formerly ?? []).map(String), at.slug])].filter(s => s !== to);
+    await repository.move({ ...at, to: next.path, sha: seen.sha, text: withFields(at.of, seen.text, { formerly: was }), message: `Move ${at.of.one.toLowerCase()} "${at.slug}" to "${to}"`, author: { name: me.person.name, email: authorEmail(me.person.id) } });
+  }
+
+  /** How many entries, drafts too, name this one in a relation. */
+  async function usedBy(of, slug) {
+    const names = (c, text) => { const { values } = readEntry(c, text); return c.fields.some(f => f.widget === 'relation' && f.collection === of.name && [].concat(values[f.name] ?? []).map(String).includes(slug)); }, found = new Set();
+    for (const e of await index()) { const c = site.collection(e.collection); if (c && names(c, e.text)) found.add(`${e.collection}/${e.slug}`); }
+    for (const d of await repository.drafts()) {
+      const c = site.collection(d.collection), path = c && site.pathOf(c, d.slug), now = path && await repository.load({ ...d, path });
+      if (now?.text != null && names(c, now.text)) found.add(`${d.collection}/${d.slug}`);
+    }
+    found.delete(`${of.name}/${slug}`);
+    return found.size;
+  }
+
+  /**
+   * One change to several entries, published at once: unpublish, republish, trash, untrash, tag, or untag. Each is asked
+   * about on its own, so some may be refused and the rest still done. One with a draft waiting is left alone: this never
+   * publishes words nobody was shown.
+   * @param {{ action: string, tag?: string, picks: { slug: string, sha: string }[] }} o
+   */
+  async function several(me, name, { action, tag, picks }) {
+    const of = site.collection(name), done = [], not = [], tagging = action === 'tag' || action === 'untag';
+    if (!of) throw new Refused('There\'s no such collection.', 404);
+    if (!['unpublish', 'republish', 'trash', 'untrash', 'tag', 'untag'].includes(action)) throw new Refused('Choose what to do with them.');
+    if (!picks.length) throw new Refused('Tick at least one first.');
+    if (picks.length > MAX_AT_ONCE) throw new Refused(`Change up to ${MAX_AT_ONCE} at a time.`);
+    if (tagging) {
+      if (!of.fields.some(f => f.name === 'tags')) throw new Refused(`${of.label} don't have tags.`);
+      if (!tag) throw new Refused('Choose a tag.');
+      if (action === 'tag' && !(await list(me)).some(e => e.collection === 'tags' && e.slug === tag && e.onSite === 'published')) throw new Refused('There\'s no such tag on the site.');
+    }
+    for (const { slug, sha } of picks) {
+      let title = slug;
+      try {
+        const at = locate(name, slug), seen = await open(me, name, slug), { values, unreadable } = readEntry(of, seen.text);
+        title = String(values.title ?? values.name ?? slug);
+        if (seen.draft) throw new Refused('it has a draft waiting. Publish or discard that first.');
+        if (!tagging) {
+          if (!seen.actions.includes(action)) throw new Refused(seen.actions.length ? 'that doesn\'t apply to it as it is now.' : 'you can\'t publish changes to it.');
+          await act(me, name, slug, { action, sha });
+        } else {
+          if (!seen.actions.includes('trash')) throw new Refused(seen.trashed ? 'it\'s in the trash.' : 'you can\'t publish changes to it.');
+          if (sha !== seen.sha) throw new SaveConflict();
+          if (unreadable.includes('tags')) throw new Refused('its tags are written in a way that can\'t be changed here.');
+          const old = [].concat(values.tags ?? []).map(String), next = action === 'tag' ? [...new Set([...old, tag])] : old.filter(t => t !== tag);
+          if (next.length === old.length) throw new Refused(action === 'tag' ? 'it has that tag already.' : 'it doesn\'t have that tag.');
+          await publishWith(me, at, seen, { tags: next.length ? next : undefined });
+        }
+        done.push(title);
+      } catch (e) {
+        if (!(e instanceof Refused || e instanceof SaveConflict || e instanceof PublishRefused)) throw e;
+        not.push({ title, why: e instanceof SaveConflict ? 'someone changed it since you opened this page. Look again first.' : e.message });
+      }
+    }
+    return { done, not };
   }
 
   /** This person's own page: { title, address, edit }, or null. */
@@ -98,19 +180,20 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   /** An entry's versions, for someone who may open it as it is now. */
   async function history(me, name, slug) {
     const now = await open(me, name, slug);
-    return { sha: now.sha, mayEdit: now.mayEdit, draft: now.draft, versions: await repository.history(locate(name, slug)) };
+    return { sha: now.sha, mayEdit: now.mayEdit, draft: now.draft, versions: (await repository.history(locate(name, slug))).map(({ path, ...v }) => v) };
   }
 
   /** One version's text. It has to be this entry's, and an older version's own limits still hold. */
   async function version(me, name, slug, id) {
-    const at = locate(name, slug), { versions } = await history(me, name, slug), found = versions.find(v => v.id === id);
-    if (!found) throw new Refused('There\'s no such version.', 404);
-    const text = await repository.version(at, id);
+    const at = locate(name, slug); await open(me, name, slug);
+    const { path, ...found } = (await repository.history(at)).find(v => v.id === id) ?? {};
+    if (!path) throw new Refused('There\'s no such version.', 404);
+    const text = await repository.version({ path }, id);
     if (text !== null && !mayOpen(me, { site, collection: at.of, slug, entry: readEntry(at.of, text) })) throw new Refused('This version was only for a group you\'re not in.', 403);
     return { ...found, text };
   }
 
-  async function save(me, name, slug, { text, sha, restore, pictures = [] }) {
+  async function save(me, name, slug, { text, sha, restore, pictures = [] }, { ours = false } = {}) {
     const at = locate(name, slug);
     if (restore !== undefined) {
       if (text !== undefined || typeof restore !== 'string') throw new Refused('Send either a text or a version to restore.');
@@ -123,14 +206,18 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (!me.may.includes('open-drafts')) throw new Refused('Your account can\'t save drafts yet.', 403);
     if (!me.person.name) throw new Refused('Add your name on your account page first, so your edits carry it.', 403);
 
-    const now = await repository.load(at), before = versions(at, now), after = { site, collection: at.of, slug, entry: readEntry(at.of, text) };
+    const now = await repository.load(at), before = versions(at, now), kept = restore !== undefined && now.published !== null && before[0].entry.values.formerly;
+    if (kept) text = withFields(at.of, text, { formerly: [].concat(kept).map(String) });   // old addresses keep working, whatever version comes back
+    const after = { site, collection: at.of, slug, entry: readEntry(at.of, text) };
     if (before.length && !before.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
     if (before.length && !before.every(v => mayEdit(me, v))) throw new Refused('You can\'t edit this entry. Ask one of its authors or a curator.', 403);
     if (!before.length) {
       if (!at.of.create) throw new Refused(`New entries can't be added to ${at.of.label}.`, 403);
-      if (/^\/(account|you|cms|theme|sim)\//.test(at.of.address?.replaceAll('{slug}', slug.toLowerCase()) ?? '')) throw new Refused(`"${slug}" is an address the site uses itself. Choose another.`);
+      if (reserved(at.of, slug)) throw taken(slug);
       if (!mayEdit(me, after)) throw new Refused('Add yourself to the authors, so you can go on editing this. If you can\'t find yourself there, ask an admin to link your account to your page.', 403);
     }
+    if (!ours && now.published !== null && inTrash(before[0].entry)) throw new Refused('This is in the trash. Take it out first.', 409);
+    if (!ours && inTrash(after.entry)) throw new Refused(restore !== undefined ? 'It was in the trash in that version. Choose another.' : 'Use "Move to trash" for that.');
     if (restore !== undefined && text === now.text) throw new Refused('That version is the same as the current one.');
     const v = visibilityOf(after.entry);
     if (v.problem) throw new Refused(`"visibility" ${v.problem}.`);
@@ -221,13 +308,13 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { bytes, type: TYPES[kind] };
   }
 
-  /** The entries this person may open, with their fields: the published ones, and drafts of new ones. */
+  /** The entries this person may open, with their fields and text: the published ones, and drafts of new ones. */
   async function list(me) {
     const [published, drafts] = await Promise.all([index(), repository.drafts()]), out = [];
     const add = (name, slug, text, pr, isNew = false) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
       const at = { site, collection, slug, entry: readEntry(collection, text) };
-      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at) });
+      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), text });
     };
     const draftOf = (c, s) => drafts.find(d => d.collection === c && d.slug === s)?.pr;
     for (const e of published) add(e.collection, e.slug, e.text, draftOf(e.collection, e.slug));
@@ -247,9 +334,9 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (!me.may.includes('open-drafts')) throw new Refused('Your account can\'t open the CMS yet.', 403);
     const entries = {};
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
-    for (const e of await list(me)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
+    for (const e of (await list(me)).filter(e => !e.trashed)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
     return { me: { person: me.person, may: me.may }, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address })) };
   }
-  return { open, byline, save, act, media, picture, history, version, list, describe, collections };
+  return { open, byline, save, act, several, media, picture, history, version, list, describe, collections };
 }

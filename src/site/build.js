@@ -17,9 +17,12 @@ const plain = md => md.replace(/\{[a-z][^}]*\}/g, '').replace(/\[([^\]]*)\]\([^)
 const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
 const slugOf = s => s.replace(/<[^>]*>|&[^;]+;/g, '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
+/** Is this entry in the trash? It's still in its place, marked with the day, and never on the site. */
+export const inTrash = entry => entry.values.trashed != null || entry.unreadable.includes('trashed');
+
 /** Is this entry on the site at this time? 'published', 'scheduled', or 'off'. */
 export function standing(entry, now) {
-  if (entry.values.draft === true || entry.unreadable.includes('draft')) return 'off';
+  if (inTrash(entry) || entry.values.draft === true || entry.unreadable.includes('draft')) return 'off';
   if (entry.unreadable.includes('published')) return 'off';
   const v = entry.values.published, at = day(v);
   if (v != null && v !== '' && at === null) return 'off';   // a date we can't read might be one to come
@@ -54,7 +57,8 @@ export function buildSite({ site, groups, entries, render, now, origin, pictures
     if (problem) { problems.push(`${e.collection.name}/${e.slug}: ${problem}.`); continue; }
     const body = e.entry.body.trim(), text = plain(body);
     // The entry's own fields first, so none of them can stand in for what's decided here (an entry with `listed: true`).
-    on.push({ ...x, kind: e.collection.name, slug: e.slug, address, listed: v.kind === 'public', gate: v.kind === 'groups' ? groups.gatesFor(address)[0] : null, title: String(x.title ?? x.name ?? e.slug), at: day(x.published), body, text,
+    const was = [].concat(e.entry.unreadable.includes('formerly') ? [] : x.formerly ?? []).map(String).filter(s => site.pathOf(e.collection, s)).map(s => addressOf(groups, e.collection, s, e.entry).address);
+    on.push({ ...x, was, kind: e.collection.name, slug: e.slug, address, listed: v.kind === 'public', gate: v.kind === 'groups' ? groups.gatesFor(address)[0] : null, title: String(x.title ?? x.name ?? e.slug), at: day(x.published), body, text,
       excerpt: x.excerpt ?? x.summary ?? x.bio ?? text.slice(0, 180), minutes: Math.max(1, Math.round(text.split(' ').length / 220)), authors: [].concat(x.authors ?? []).map(String), tags: [].concat(x.tags ?? []).map(String), order: x.order ?? 999 });
   }
   const all = (kind, listed = true) => on.filter(e => e.kind === kind && (!listed || e.listed));
@@ -64,8 +68,10 @@ export function buildSite({ site, groups, entries, render, now, origin, pictures
   const personOf = id => people.find(p => p.slug === id), tagOf = id => tags.find(t => t.slug === id), menu = [];
   // The menu from the settings; without one, the lists and any page that asks to be in it. It names only what everyone may see.
   const places = new Map([...BUILT_IN, ['/', 'Front page'], ...groups.list.filter(g => g.gate).map(g => [g.gate, g.label]), ...[...articles, ...tags, ...people, ...pages].map(e => [e.address, e.title.replace(` ${name}`, '')])]);
+  const moved = new Map([...articles, ...tags, ...people, ...pages].flatMap(e => e.was.map(a => [a, e.address])));
   for (const text of Array.isArray(settings.menu) ? settings.menu : [...BUILT_IN.slice(0, 3).map(([to]) => to), ...pages.filter(p => p.menu === true).map(p => p.address)]) {
     const item = menuItem(text), here = item?.to.startsWith('/');
+    if (item && !places.has(item.to)) item.to = moved.get(item.to) ?? item.to;
     if (!item || (here && !places.has(item.to))) problems.push(`The menu's "${text}" isn't a page everyone can see, so it's left out.`);
     else menu.push([item.to, item.label ?? places.get(item.to)]);
   }
@@ -163,5 +169,10 @@ ${list.slice(0, 20).map(a => html`<entry><title>${a.title}</title><id>${origin +
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/', '/articles/', '/tags/', '/people/', ...[...articles, ...tags, ...people, ...pages].map(e => e.address)].map(a => html`<url><loc>${origin + a}</loc></url>`)}</urlset>`);
   put('/robots.txt', `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
   put('/404.html', layout({ title: 'Page not found', address: '/404.html', index: false, body: html`<h1>Nothing at this address</h1><p class="sub">It may have moved with the tide.</p><p>Try the <a href="/articles/">list of articles</a>, or <a href="/search/">search</a>.</p>` }));
+  // Where entries used to be: a page that sends readers on, unless something else has that address now. It's behind the
+  // same gate as the entry, so an old address doesn't tell anyone that a restricted page exists.
+  for (const e of on) for (const a of e.was) if (!files.has(`${a}index.html`)) put(`${a}index.html`, html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Moved</title><meta http-equiv="refresh" content="0; url=${e.address}"><meta name="robots" content="noindex"><link rel="canonical" href="${origin + e.address}"></head>
+<body><p>This page has moved to <a href="${e.address}">a new address</a>.</p></body></html>`);
   return { files, copies, problems: [...new Set(problems)] };
 }

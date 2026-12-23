@@ -12,6 +12,13 @@ const urlSafe = b64 => b64.replaceAll('+', '-').replaceAll('/', '_').replaceAll(
 /** The branch for an entry's draft, as Sveltia names it. */
 export const workflowBranch = (collection, slug) => `cms/${collection}/${slug.replaceAll('%', '%25').replaceAll('/', '%2F')}`;
 
+/** A file's id as Git gives it, so a list made from the last build can say which version it shows. */
+export async function blobSha(text) {
+  const bytes = enc.encode(text), head = enc.encode(`blob ${bytes.length}\0`), all = new Uint8Array(head.length + bytes.length);
+  all.set(head); all.set(bytes, head.length);
+  return [...new Uint8Array(await crypto.subtle.digest('SHA-1', all))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
 export class SaveConflict extends Error {
   constructor(message = 'Someone else saved this since you opened it, so your changes haven\'t replaced theirs. Copy your text, reload, and try again.') { super(message); this.name = 'SaveConflict'; }
 }
@@ -60,7 +67,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     });
     if (ok404 && res.status === 404) return null;
     if (refused && res.status === 405) throw new PublishRefused(refused);
-    if (method === 'PUT' && (res.status === 409 || res.status === 422)) throw new SaveConflict();
+    if (/PUT|DELETE/.test(method) && (res.status === 409 || res.status === 422)) throw new SaveConflict();
     if (!res.ok) { let detail = ''; try { detail = (await res.json()).message || ''; } catch { /* no reason given */ } throw new Error(`GitHub said ${res.status}${detail ? ': ' + detail : ''} (${method} ${path})`); }
     return res.status === 204 ? null : raw ? new Uint8Array(await res.arrayBuffer()) : res.json();
   }
@@ -81,6 +88,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     const last = (await pulls(branch, 'closed'))[0];
     return { branch, tip, state: last?.head.sha === tip ? 'finished' : 'unsent', pr: null };
   }
+  const MOVED = /^Moved-from: (.+)$/m;
   const isDraft = d => d.state === 'open' || d.state === 'unsent';
   // Sveltia's three labels, in its words, are where a draft stands.
   const STAGES = { draft: 'draft', review: 'pending_review', ready: 'pending_publish' };
@@ -90,6 +98,28 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     const d = await draftOf(collection, slug);
     if (d.state !== 'open') throw new SaveConflict('There\'s no draft waiting. Reload to see where this stands.');
     return d;
+  }
+
+  /** Start a draft's branch from the site as it is now. */
+  async function startBranch(d) {
+    const from = await head(base);
+    if (d.state === 'none') await call('/git/refs', { method: 'POST', body: { ref: `refs/heads/${d.branch}`, sha: from } });
+    else await call(`/git/refs/heads/${each(d.branch)}`, { method: 'PATCH', body: { sha: from, force: true } });   // its commits stay on the closed pull request
+  }
+
+  /** Merge a pull request as it was at `tip`, and tidy its branch away. */
+  async function land(pr, branch, tip) {
+    if (pr.draft) {
+      // Only GitHub's other interface can say a pull request is no longer a draft.
+      const res = await f(`${api}/graphql`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }', variables: { id: pr.node_id } }) });
+      const answer = res.ok ? await res.json() : null;
+      if (answer?.data?.markPullRequestReadyForReview?.pullRequest?.isDraft !== false) throw new Error(`GitHub wouldn't mark #${pr.number} ready (${res.status}).`);
+    }
+    // `sha` here makes GitHub refuse if anything was added to the branch a moment ago.
+    const merged = await call(`/pulls/${pr.number}/merge`, { method: 'PUT', body: { sha: tip, merge_method: 'merge', commit_title: pr.title }, refused: 'The site\'s version changed in a way that can\'t be combined with this draft. Open the history to compare them.' });
+    if (!merged.merged) throw new Error('GitHub didn\'t merge it.');
+    await call(`/git/refs/heads/${each(branch)}`, { method: 'DELETE', ok404: true });
   }
 
   return {
@@ -105,9 +135,16 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
      * changed its file. Only the author's name is given; Git's email and message stay behind.
      */
     async history({ collection, slug, path }) {
-      const d = await draftOf(collection, slug), of = ref => call(`/commits?sha=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}&per_page=100`);
-      const [site, draft] = await Promise.all([of(base), isDraft(d) ? of(d.branch) : []]), published = new Set(site.map(c => c.sha));
-      const version = where => c => ({ id: c.sha, where, by: c.commit.author?.name ?? 'Unknown', at: c.commit.author?.date ?? null, restored: /^Restored-from: ([0-9a-f]{40})$/m.exec(c.commit.message)?.[1] ?? null });
+      const d = await draftOf(collection, slug), of = (ref, at) => call(`/commits?sha=${encodeURIComponent(ref)}&path=${encodeURIComponent(at)}&per_page=100`);
+      // GitHub's list stops where a file got its name. Our own note on that commit says what it was called before.
+      const site = []; let at = path, from = base;
+      for (let moves = 0; at && moves < 10; moves++) {
+        const list = await of(from, at), i = list.findIndex(c => MOVED.test(c.commit.message)), was = i < 0 ? null : MOVED.exec(list[i].commit.message)[1];
+        site.push(...(i < 0 ? list : list.slice(0, i + 1)).map(c => ({ ...c, path: at })));
+        from = list[i]?.sha; at = was && was.replace(/[^/]*$/, '') === path.replace(/[^/]*$/, '') ? was : null;
+      }
+      const draft = isDraft(d) ? (await of(d.branch, path)).map(c => ({ ...c, path })) : [], published = new Set(site.map(c => c.sha));
+      const version = where => c => ({ id: c.sha, path: c.path, where, by: c.commit.author?.name ?? 'Unknown', at: c.commit.author?.date ?? null, moved: MOVED.test(c.commit.message), restored: /^Restored-from: ([0-9a-f]{40})$/m.exec(c.commit.message)?.[1] ?? null });
       return [...draft.filter(c => !published.has(c.sha)).map(version('draft')), ...site.map(version('site'))];
     },
 
@@ -129,17 +166,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       const others = changed.filter(c => (c.filename !== path || (c.previous_filename ?? path) !== path) && !(media && c.status === 'added' && c.filename.startsWith(media + '/')));
       if (changed.length === 100) throw new PublishRefused('This draft changes too many files to publish here. Publish it on GitHub.');
       if (others.length) throw new PublishRefused(`This draft also changes ${others[0].filename}, so it has to be published on GitHub.`);
-      if (pr.draft) {
-        // Only GitHub's other interface can say a pull request is no longer a draft.
-        const res = await f(`${api}/graphql`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }', variables: { id: pr.node_id } }) });
-        const answer = res.ok ? await res.json() : null;
-        if (answer?.data?.markPullRequestReadyForReview?.pullRequest?.isDraft !== false) throw new Error(`GitHub wouldn't mark #${pr.number} ready (${res.status}).`);
-      }
-      // `sha` here makes GitHub refuse if anything was added to the branch a moment ago.
-      const merged = await call(`/pulls/${pr.number}/merge`, { method: 'PUT', body: { sha: tip, merge_method: 'merge', commit_title: pr.title }, refused: 'The site\'s version changed in a way that can\'t be combined with this draft. Open the history to compare them.' });
-      if (!merged.merged) throw new Error('GitHub didn\'t merge it.');
-      await call(`/git/refs/heads/${each(branch)}`, { method: 'DELETE', ok404: true });
+      await land(pr, branch, tip);
     },
 
     /** The files in a folder of the site, at any depth: [{ path, size }]. */
@@ -153,6 +180,27 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     async bytes(path, at = null) {
       const from = ref => call(`/contents/${each(path)}?ref=${encodeURIComponent(ref)}`, { ok404: true, raw: true }), d = at && await draftOf(at.collection, at.slug);
       return (d && isDraft(d) && await from(d.branch)) || from(base);
+    },
+
+    /**
+     * Give an entry another name, on the site, in one step: a pull request that adds the new file and removes the old,
+     * merged at once. Only for an entry with no draft. If it can't be finished, nothing is left behind.
+     */
+    async move({ collection, slug, path, to, text, sha, author, message }) {
+      const d = await draftOf(collection, slug);
+      if (isDraft(d) || (await file(path, base))?.sha !== sha) throw new SaveConflict();
+      await startBranch(d);
+      let pr = null;
+      try {
+        await call(`/contents/${each(to)}`, { method: 'PUT', body: { message: `${message}\n\nMoved-from: ${path}`, content: toBase64(text), branch: d.branch, author } });
+        const { commit } = await call(`/contents/${each(path)}`, { method: 'DELETE', body: { message, sha, branch: d.branch, author } });
+        pr = await call('/pulls', { method: 'POST', body: { title: message, head: d.branch, base, draft: false, body: '' } });
+        await land(pr, d.branch, commit.sha);
+      } catch (e) {
+        if (pr) await call(`/pulls/${pr.number}`, { method: 'PATCH', body: { state: 'closed' } }).catch(() => {});
+        await call(`/git/refs/heads/${each(d.branch)}`, { method: 'DELETE', ok404: true }).catch(() => {});
+        throw e;
+      }
     },
 
     /** Set a draft aside. Its pull request is closed, and keeps every version on GitHub. */
@@ -188,11 +236,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       if (sha === undefined) throw new TypeError('save() needs the sha that load() gave (null for a new entry).');
       const d = await draftOf(collection, slug);
       if (((isDraft(d) ? await file(path, d.branch) : await file(path, base))?.sha ?? null) !== sha) throw new SaveConflict();
-      if (!isDraft(d)) {
-        const from = await head(base);
-        if (d.state === 'none') await call('/git/refs', { method: 'POST', body: { ref: `refs/heads/${d.branch}`, sha: from } });
-        else await call(`/git/refs/heads/${each(d.branch)}`, { method: 'PATCH', body: { sha: from, force: true } });   // its commits stay on the closed pull request
-      }
+      if (!isDraft(d)) await startBranch(d);
       for (const p of pictures) if (!await file(p.path, d.branch)) await call(`/contents/${each(p.path)}`, { method: 'PUT', body: { message: `Add a picture for ${collection} "${slug}"`, content: toBase64(p.bytes), branch: d.branch, author } });
       const put = await call(`/contents/${each(path)}`, { method: 'PUT', body: { message: trailer ? `${message}\n\n${trailer}` : message, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
       let pr = d.pr;

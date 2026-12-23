@@ -16,8 +16,9 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
   const commits = new Map(), branches = new Map(), pulls = [], tokens = new Map(), calls = [], asked = [];
   const iso = () => new Date(now()).toISOString();
   function commit(branch, change, { message, author }, from = null) {
-    const parent = branches.get(branch), sha = newSha();
-    commits.set(sha, { sha, parents: [parent, from].filter(Boolean), files: { ...commits.get(parent)?.files, ...change }, message, author: { ...author, date: iso() } });
+    const parent = branches.get(branch), sha = newSha(), all = { ...commits.get(parent)?.files, ...change };
+    for (const p of Object.keys(all)) if (all[p] === undefined) delete all[p];
+    commits.set(sha, { sha, parents: [parent, from].filter(Boolean), files: all, message, author: { ...author, date: iso() } });
     branches.set(branch, sha);
     return sha;
   }
@@ -70,6 +71,12 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
         if (body.sha && (old === undefined || blobSha(old) !== body.sha)) return json(409, { message: `${m[1]} does not match ${body.sha}` });
         const sha = commit(body.branch, { [m[1]]: text }, { message: body.message, author: body.author ?? { name: 'site-app[bot]', email: 'app@example.org' } });
         return json(old === undefined ? 201 : 200, { commit: { sha }, content: { sha: blobSha(text) } });
+      }
+      if (method === 'DELETE') {
+        const old = at(body.branch).files[m[1]];
+        if (old === undefined) return json(404, { message: 'Not Found' });
+        if (blobSha(old) !== body.sha) return json(409, { message: `${m[1]} does not match ${body.sha}` });
+        return json(200, { content: null, commit: { sha: commit(body.branch, { [m[1]]: undefined }, { message: body.message, author: body.author }) } });
       }
     }
     if (method === 'GET' && (m = /^\/git\/trees\/(.+)$/.exec(p))) return json(200, { truncated: false, tree: Object.entries(at(m[1]).files).filter(([, f]) => f !== undefined).map(([path, f]) => ({ path, type: 'blob', size: Buffer.byteLength(f) })) });

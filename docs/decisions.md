@@ -119,15 +119,31 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     secure address elsewhere. A page not everyone can see is left out and reported, so the menu can't reveal its title.
 55. **The editor's colours still follow the device,** not the Appearance tab, because its styles are draft.inator's.
 
+## Trash, new addresses, and several at once (23 Dec 2026)
+
+56. **The trash is a mark on the entry** (`trashed`, with the day), not a deletion. It stays where it was, with its
+    history and its address, and is also marked `draft`, so a site builder that doesn't know about the trash leaves it
+    out too. Taking it out leaves it off the site until someone puts it back.
+57. **The trash never empties itself,** and nothing here deletes an entry for good. Git would keep the text anyway.
+58. **An entry's old addresses are kept in the entry** (`formerly`). Each becomes a small page that sends readers on,
+    which works on any host. A restricted entry's are behind its gate. A new entry can take an old address over.
+59. **Changing an address is published at once,** by someone who may publish that entry, and only with no draft waiting.
+    The file is moved by a pull request that's merged straight away. The history follows it.
+60. **An entry that others name can't move yet,** such as a tag in use. Everything that names it would have to change
+    too. People's pages can't move, since accounts point at them by name.
+61. **One change to several entries never publishes a draft.** One with a draft waiting is left alone, and the page says
+    so. Up to 20 at a time: each takes about a dozen requests to GitHub, and Cloudflare limits those per page.
+
 ## Still open
+
+- **Moving an entry that others name,** changing them all in one step.
 
 - **Closing an account,** and an admin removing a person.
 
 - **Deleting unused pictures,** and cropping or rotating in the CMS.
 
-- **Deleting an entry for good, and renaming its address.** Neither exists. Taking it off the site covers most cases.
-
-- **History of removed entries.** An entry taken off the site can't be opened, so its history can't either.
+- **History of deleted files.** An entry whose file someone deleted on GitHub can't be opened, so its history can't
+  either. The trash avoids that.
 
 - **From draft.inator:** a signal when its text changes (we look once a second for now).
 

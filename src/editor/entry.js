@@ -82,13 +82,19 @@ export function mountEntry(root, o) {
 
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
   // The moves this person may make with it, as the server said. It asks itself again when one is pressed.
-  const MOVES = { submit: 'Send for review', approve: 'Approve', return: 'Back to draft', publish: 'Publish', discard: 'Discard draft', unpublish: 'Take off the site', republish: 'Put back on the site' };
-  const ASKS = { discard: 'Set this draft aside? The site stays as it is.', unpublish: 'Take this off the site? You can put it back whenever you like.' };
+  const MOVES = { submit: 'Send for review', approve: 'Approve', return: 'Back to draft', publish: 'Publish', discard: 'Discard draft', unpublish: 'Take off the site', republish: 'Put back on the site', rename: 'Change address…', trash: 'Move to trash', untrash: 'Take out of the trash' }, MORE = ['unpublish', 'rename', 'trash'];
+  const ASKS = { discard: 'Set this draft aside? The site stays as it is.', unpublish: 'Take this off the site? You can put it back whenever you like.', trash: 'Move this to the trash? It comes off the site, and keeps its history. You can take it out again.' };
   const moves = el('span', { class: 'cms-moves' });
   let actions = o.actions ?? [];
   function showMoves() {
     const list = o.act ? actions : [];
-    moves.replaceChildren(...(o.address ? [el('a', { href: o.address }, 'View')] : []), ...list.map(a => { const b = el('button', { type: 'button', class: a === 'publish' ? 'cms-publish' : null }, MOVES[a]); b.addEventListener('click', () => (ASKS[a] ? ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => { notice.hidden = true; }]) : move(a))); return b; }));
+    const button = a => {
+      const b = el('button', { type: 'button', class: a === 'publish' ? 'cms-publish' : null }, MOVES[a]);
+      b.addEventListener('click', () => { const menu = b.closest('details'); if (menu) menu.open = false; if (a === 'rename') location.href = `/cms/rename/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`; else if (ASKS[a]) ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => { notice.hidden = true; }]); else move(a); });
+      return b;
+    };
+    const more = list.filter(a => MORE.includes(a));
+    moves.replaceChildren(...(o.address ? [el('a', { href: o.address }, 'View')] : []), ...list.filter(a => !MORE.includes(a)).map(button), ...(more.length ? [el('details', { class: 'cms-more' }, el('summary', {}, 'More'), el('div', {}, ...more.map(button)))] : []));
   }
   async function move(action) {
     if (saving) return;
@@ -177,6 +183,6 @@ export function mountEntry(root, o) {
       ask(kept.sha === sha ? `You have unsaved work here from ${when}.` : `You have unsaved work here from ${when}, and this entry has been saved since. Restoring yours and saving will replace what's here now.`,
         ['Restore it', () => { answer(); draw(kept.text); check(); }], ['Discard it', () => { answer(); store.set(null); check(); }]);
     }
-  } else say('You can read this, but not change it.');
+  } else say(o.trashed ? 'In the trash. Take it out to change it.' : 'You can read this, but not change it.');
   return api;
 }
