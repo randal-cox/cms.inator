@@ -197,7 +197,8 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 ## After a review of the whole CMS (23 Dec 2026)
 
 86. **If any line of an entry's fields can't be read, nobody can see the entry,** and the build stops and names the line.
-    It might be the one that says who may see it. A mistyped name, such as `visiblity`, still isn't noticed.
+    It might be the one that says who may see it. A near miss, such as `visiblity`, counts too,
+    so a site can't have a field of its own called, say, `viability`.
 87. **Nobody can take away their own right to manage people** by editing a role. Another admin can.
 88. **Starting a draft never forces or deletes a branch.** If two people start one at the same moment, one is told, and
     neither loses anything.
@@ -205,6 +206,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     when GitHub is only busy.
 90. **Restricted and unlisted people and tags have pages,** behind their gate or by address. Public pages don't name them.
 91. **When someone is removed, the log forgets which byline was theirs.**
+
+## Testing the editor (23 Dec 2026)
+
+92. **The editor is tested on a small stand-in for a web page,** `test/page.js`, so there's still nothing to install. It
+    covers what's saved, kept, and refused. How things look is still checked by eye, in a browser.
 
 ## Still open
 

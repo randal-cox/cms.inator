@@ -7,14 +7,23 @@
 import { splitFrontMatter } from './frontmatter.js';
 import { readFrontMatter, readYaml } from './yaml.js';
 
+/** Are these the same word but for up to two slips: a letter missing, added, changed, or two swapped? */
+function nearly(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return false;
+  let row = [...Array(b.length + 1).keys()];
+  for (let i = 1; i <= a.length; i++) row = row.reduce((out, up, j) => { out.push(j === 0 ? i : Math.min(up + 1, out[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))); return out; }, []);
+  return row[b.length] <= 2;
+}
+
 /** An entry's fields and text. `unreadable` lists fields that are there but too complex to read. */
 export function readEntry(collection, text) {
   const { frontMatter, body } = collection.kind === 'data' ? { frontMatter: text, body: '' } : splitFrontMatter(text);
   const { values, editable, order, stray } = collection.kind === 'data' ? readYaml(text) : readFrontMatter(frontMatter);
   const twice = order.filter((k, i) => order.indexOf(k) !== i);
+  const misspelt = order.find(k => k !== 'visibility' && nearly(k.toLowerCase(), 'visibility'));
   // Who may see it could be in a line we can't read, or in front matter that wasn't written as front matter at all.
-  const unsure = stray !== null || order.some(k => k !== 'visibility' && k.toLowerCase() === 'visibility') || (collection.kind !== 'data' && !frontMatter && /^\s*(---|\+\+\+)[ \t]*\r?\n/.test(text));
-  return { values, body, stray, unreadable: order.filter(k => !editable[k]).concat(twice, unsure ? 'visibility' : []) };
+  const unsure = stray !== null || misspelt || (collection.kind !== 'data' && !frontMatter && /^\s*(---|\+\+\+)[ \t]*\r?\n/.test(text));
+  return { values, body, stray: stray ?? (misspelt ? `${misspelt}:` : null), unreadable: order.filter(k => !editable[k]).concat(twice, unsure ? 'visibility' : []) };
 }
 
 const names = v => [].concat(v ?? []).map(String);

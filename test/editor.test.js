@@ -1,0 +1,109 @@
+// The entry editor on a page: what it saves, keeps, and refuses, and that nobody's typing is lost.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mountEntry } from '../src/editor/entry.js';
+import { newPage, newStorage } from './page.js';
+
+const articles = { name: 'articles', label: 'Articles', one: 'Article', kind: 'page', fields: [{ name: 'title', label: 'Title', widget: 'string' }, { name: 'excerpt', label: 'Excerpt', widget: 'text', required: false }, { name: 'published', label: 'Published', widget: 'date', required: false }] };
+const TEXT = '---\ntitle: Fog\n# kept\nmood: "grey"\n---\nHello.\n', tick = () => new Promise(r => setImmediate(r));
+class Conflict extends Error { conflict = true; }
+
+/** Open the editor. `body` stands in for draft.inator, through the interface the editor may use. */
+function open(t, { storage = newStorage(), slug = 'fog', text = TEXT, sha = 'a1', id = 'p_1', ...o } = {}) {
+  const page = newPage(), body = { text: '' }, sent = [], saved = []; let n = 1;
+  if (!t.clock) { t.mock.timers.enable({ apis: ['setInterval'] }); t.clock = true; }
+  const api = mountEntry(page.root, { collection: articles, slug, text, sha, mayEdit: true, pr: null, storage, draft: { mountEditor: (host, x) => { body.text = x.text; return body; }, renderArticle: b => ({ html: `<p>${b}</p>` }) },
+    site: { me: { person: { id } }, people: 'people', groups: [], entries: { articles: [{ slug: 'fog', title: 'Fog' }] } }, save: async (...a) => { sent.push(a); return { sha: `s${n++}`, pr: { url: '#', number: 7, stage: 'draft' } }; }, saved: s => saved.push(s), moved: (...a) => page.went.push(a[0]), ...o });
+  const all = sel => page.root.querySelectorAll(sel), button = label => all('button').find(b => b.textContent === label);
+  const e = { page, body, sent, saved, api, storage, all, button, status: () => page.root.querySelector('.cms-status').textContent, notice: () => { const x = page.root.querySelector('.cms-notice'); return x.hidden ? null : x.textContent; },
+    second: () => t.mock.timers.tick(1000), press: async label => { const b = button(label); assert.ok(b, `no "${label}" button`); b.click(); await tick(); await tick(); }, type: (sel, v) => { const i = page.root.querySelector(sel); i.value = v; i.dispatch('input'); },
+    kept: () => [...storage.all].map(([k, v]) => [k.split(':').slice(2).join(':'), JSON.parse(v).text]) };
+  t.after(() => api.close()); return e;
+}
+const leaving = e => e.page.window.dispatch('beforeunload').defaultPrevented;
+
+test('saving sends the whole file, with only what was changed changed', async t => {
+  const e = open(t); assert.equal(e.api.text, TEXT); assert.equal(leaving(e), false);
+  e.type('.di-lead', 'Fog, again'); e.body.text += 'More.\n'; e.second(); assert.match(e.status(), /kept in this browser/); assert.equal(leaving(e), true);
+  await e.press('Save'); assert.deepEqual(e.sent, [['---\ntitle: Fog, again\n# kept\nmood: "grey"\n---\nHello.\nMore.\n', 'a1', 'fog']]);
+  assert.equal(e.status(), 'Saved'); assert.equal(leaving(e), false); assert.deepEqual(e.kept(), []); assert.match(e.page.root.querySelector('.cms-pr').textContent, /Draft \(#7\)/);
+  e.body.text += 'x'; await e.press('Save'); assert.equal(e.sent[1][1], 's1', 'the next save names the revision this one made');
+  await e.press('Save'); assert.equal(e.sent.length, 2); assert.match(e.status(), /Nothing has changed/);
+});
+
+test('Ctrl+S saves, and only while the editor is open', async t => {
+  const e = open(t), key = () => e.page.document.dispatch('keydown', { key: 's', ctrlKey: true }); e.body.text = 'x';
+  assert.equal(key().defaultPrevented, true); await tick(); assert.equal(e.sent.length, 1); e.api.close(); e.body.text = 'y'; assert.equal(key().defaultPrevented, false); assert.equal(e.sent.length, 1);
+});
+
+test('typing while a save is on its way isn\'t lost, or called saved', async t => {
+  let finish; const e = open(t, { save: (...a) => new Promise(r => { finish = () => r({ sha: 's1', pr: null }); e.sent.push(a); }) });
+  e.body.text = 'One'; e.button('Save').click(); await tick(); e.body.text = 'One two'; await e.press('Save'); assert.equal(e.sent.length, 1, 'one at a time');
+  finish(); await tick(); await tick(); assert.match(e.status(), /Not saved yet/); assert.match(e.kept()[0][1], /One two$/); assert.equal(leaving(e), true);
+});
+
+test('a new entry: its address follows its title, and typing after the first save stays with it', async t => {
+  const e = open(t, { slug: '', text: '', sha: null }); e.type('.di-lead', 'A Fine Day!'); assert.equal(e.page.root.querySelector('#cms-slug').value, 'a-fine-day');
+  e.type('#cms-slug', 'fine'); e.type('.di-lead', 'A Fine Day'); assert.equal(e.page.root.querySelector('#cms-slug').value, 'fine', 'until it\'s been changed by hand');
+  e.second(); assert.deepEqual(e.kept().map(k => k[0]), ['articles/']);
+  await e.press('Save'); assert.deepEqual(e.sent[0].slice(1), [null, 'fine']); assert.deepEqual(e.saved, ['fine']); assert.deepEqual(e.kept(), []);
+  e.body.text = 'After the save'; e.second(); assert.deepEqual(e.kept().map(k => k[0]), ['articles/fine']); e.api.close();
+  // Another new entry isn't offered it, and this one is.
+  const next = open(t, { slug: '', text: '', sha: null, storage: e.storage }); assert.equal(next.notice(), null); next.api.close();
+  const back = open(t, { slug: 'fine', text: e.sent[0][0], sha: 's1', storage: e.storage }); assert.match(back.notice(), /unsaved work/); await back.press('Restore it'); assert.match(back.body.text, /After the save/);
+});
+
+test('a new entry needs a title, and an address that\'s free and well made', async t => {
+  const e = open(t, { slug: '', text: '', sha: null }); await e.press('Save'); assert.match(e.status(), /Title is required/); assert.equal(e.page.document.activeElement, e.page.root.querySelector('.di-lead'));
+  e.type('.di-lead', 'T'); for (const [slug, why] of [['', /Give it an address/], ['Not Good', /small letters/], ['fog', /Another entry/]]) { e.type('#cms-slug', slug); await e.press('Save'); assert.match(e.status(), why); }
+  assert.equal(e.sent.length, 0);
+});
+
+test('a save that fails keeps the work, says why, and can be tried again', async t => {
+  let ok = false; const e = open(t, { save: async (...a) => { e.sent.push(a); if (!ok) throw new Error('The site couldn\'t be reached.'); return { sha: 's1', pr: null }; } });
+  e.body.text = 'Mine'; await e.press('Save'); assert.equal(e.status(), 'Not saved'); assert.match(e.notice(), /couldn't be reached/); assert.match(e.kept()[0][1], /Mine$/); assert.equal(e.body.text, 'Mine');
+  ok = true; await e.press('Save'); assert.equal(e.notice(), null); assert.equal(e.status(), 'Saved'); assert.equal(e.sent[1][1], 'a1');
+});
+
+test('someone else saved first: theirs isn\'t replaced, and mine can be copied or brought back', async t => {
+  const e = open(t, { save: async () => { throw new Conflict('Someone else saved this.'); } }); e.body.text = 'Mine'; await e.press('Save');
+  assert.match(e.notice(), /Someone else/); await e.press('Copy my text'); assert.match(e.page.copied[0], /Mine$/); await e.press('Load the newer version'); assert.deepEqual(e.page.went, ['reload']); assert.equal(leaving(e), false, 'and the browser doesn\'t ask');
+  const next = open(t, { storage: e.storage, text: TEXT + 'Theirs', sha: 'b2' }); assert.match(next.notice(), /saved since/); assert.match(next.body.text, /Theirs/);
+});
+
+test('unsaved work on offer is never written over before it\'s answered', async t => {
+  const first = open(t); first.body.text = 'Precious'; first.second(); first.api.close(); const { storage } = first, kept = first.kept();
+  const e = open(t, { storage }); e.body.text = 'Something new'; e.second(); assert.deepEqual(e.kept(), kept); await e.press('Save'); assert.equal(e.sent.length, 0); assert.match(e.status(), /First restore or discard/);
+  await e.press('Discard it'); assert.match(e.kept()[0][1], /Something new$/); await e.press('Save'); assert.equal(e.sent.length, 1);
+  const other = open(t, { storage: Object.assign(newStorage(), { all: storage.all }), id: 'p_2' }); assert.equal(other.notice(), null, 'someone else on this computer isn\'t shown it');
+});
+
+test('a browser that won\'t keep things isn\'t said to have kept them', t => { const e = open(t, { storage: newStorage(true) }); e.body.text = 'x'; e.second(); assert.equal(e.status(), 'Not saved yet'); assert.equal(leaving(e), true); });
+
+test('publishing saves first; if either fails, the page and the work stay', async t => {
+  const did = [], act = async (...a) => { did.push(a); }, e = open(t, { act, actions: ['publish', 'discard'], pr: { url: '#', number: 7 } });
+  e.body.text = 'New'; await e.press('Publish'); assert.equal(e.sent.length, 1); assert.deepEqual(did, [['publish', 's1', undefined]]); assert.deepEqual(e.page.went, ['publish']);
+  const stuck = open(t, { act, actions: ['publish'], save: async () => { throw new Error('No.'); } }); stuck.body.text = 'New'; await stuck.press('Publish'); assert.equal(did.length, 1, 'nothing old is published');
+  const refused = open(t, { act: async () => { throw new Error('Not now.'); }, actions: ['publish', 'discard'] }); refused.body.text = 'New'; refused.second();
+  await refused.press('Discard draft'); assert.match(refused.notice(), /Set this draft aside/); await refused.press('Discard draft'); assert.match(refused.kept()[0]?.[1] ?? '', /New$/, 'still kept, as it wasn\'t discarded'); assert.equal(refused.page.went.length, 0);
+});
+
+test('sending work back can say why, and cancelling does nothing', async t => {
+  const did = [], e = open(t, { act: async (...a) => { did.push(a); }, actions: ['return'], mayNote: true, note: async () => ({ notes: [] }), pr: { url: '#', number: 7, stage: 'review' } });
+  await e.press('Back to draft'); await e.press('Cancel'); assert.equal(did.length, 0); await e.press('Back to draft'); e.type('#cms-why', 'Too long'); e.all('.cms-notice')[0].querySelector('button').click(); await tick(); assert.deepEqual(did, [['return', 'a1', 'Too long']]);
+});
+
+test('previewing saves what\'s on the screen first', async t => {
+  const e = open(t, { preview: true }), link = () => e.all('a').find(a => a.textContent === 'Preview'); assert.equal(link().click().defaultPrevented, false);
+  e.body.text = 'New'; link().click(); await tick(); await tick(); assert.equal(e.sent.length, 1); assert.equal(e.page.opened[0].location, '/cms/preview/articles/fog');
+  const bad = open(t, { preview: true, save: async () => { throw new Error('No.'); } }); bad.body.text = 'New'; bad.all('a').find(a => a.textContent === 'Preview').click(); await tick(); await tick(); assert.equal(bad.page.opened[0].closed, true);
+});
+
+test('pictures get their lasting names in the text, and typing meanwhile stays', async t => {
+  let finish; const e = open(t, { save: text => new Promise(r => { finish = () => r({ sha: 's1', pr: null, text: text.replaceAll('/uploads/a.png', '/uploads/a-1x1-ff.png'), renamed: { '/uploads/a.png': '/uploads/a-1x1-ff.png' } }); }) });
+  e.body.text = '![x](/uploads/a.png)'; e.button('Save').click(); await tick(); e.body.text += ' and more'; finish(); await tick(); await tick(); assert.equal(e.body.text, '![x](/uploads/a-1x1-ff.png) and more'); assert.match(e.status(), /Not saved yet/);
+});
+
+test('someone who may only read it gets no way to change it', t => {
+  const e = open(t, { mayEdit: false }); assert.equal(e.button('Save'), undefined); assert.equal(e.page.root.querySelector('.cms-fields').disabled, true); assert.match(e.status(), /not change it/); assert.equal(e.page.root.querySelector('#cms-slug'), null); e.second(); assert.deepEqual(e.kept(), []);
+});

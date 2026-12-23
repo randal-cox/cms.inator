@@ -36,11 +36,11 @@ const FERRY = { collection: 'articles', slug: 'night-ferry', path: 'content/arti
 
 test('however "visibility" is written, a restricted entry is never public', () => {
   const read = fm => visibilityOf(readEntry(of('articles'), `---\n${fm}\n---\nText`)), shut = v => v.kind === 'groups' && !v.groups.length;
-  for (const fm of ['visibility:\n\n  - curators', 'visibility:\n\n- curators', 'visibility:\n# who\n- curators', 'visibility:\n# who\n  - curators', '"visibility": curators', "'visibility': [curators]", '  title: x\n  visibility: curators', '? visibility\n: curators', 'Visibility: curators', 'title: x\n{visibility: curators}'])
+  for (const fm of ['visibility:\n\n  - curators', 'visibility:\n\n- curators', 'visibility:\n# who\n- curators', 'visibility:\n# who\n  - curators', '"visibility": curators', "'visibility': [curators]", '  title: x\n  visibility: curators', '? visibility\n: curators', 'Visibility: curators', 'visiblity: curators', 'visibilty: curators', 'visability: curators', 'visibiltiy: curators', 'visibility_: curators', 'title: x\n{visibility: curators}'])
     { const v = read(fm); assert.ok(v.kind === 'groups', fm); assert.ok(shut(v) || v.groups[0] === 'curators', fm); }
   assert.deepEqual(read('visibility:\n\n  - curators').groups, ['curators'], 'a gap in a list is still a list');
   for (const text of [' ---\nvisibility: curators\n---\nText', '\n---\nvisibility: curators\n---\nText', '---\nvisibility: curators\nText', '+++\nvisibility = "curators"\n+++\nText']) assert.ok(shut(visibilityOf(readEntry(of('articles'), text))), text);
-  for (const fm of ['title: x', '# note\n\ntitle: x\n# another', 'title: x\nvisibility:']) assert.equal(read(fm).kind, 'public', fm);
+  for (const fm of ['title: x', 'visible: yes', 'vision: far', '# note\n\ntitle: x\n# another', 'title: x\nvisibility:']) assert.equal(read(fm).kind, 'public', fm);
   assert.equal(visibilityOf(readEntry(of('articles'), 'Just text.\n\n---\n\nMore.')).kind, 'public');
   const { files, problems } = build([entry('articles', 'zz', '---\ntitle: Z\n"visibility": curators\n---\nText')]);
   assert.match(problems.join(), /articles\/zz: "visibility" can't be told for sure, because of the line: "visibility": curators/); assert.ok(!files.has('/articles/zz/index.html'));
