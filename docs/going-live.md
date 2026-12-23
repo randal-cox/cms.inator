@@ -79,6 +79,17 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
    npx wrangler d1 execute low-water --remote --command "$(node ../tools/cli.js first-admin you@example.org)"
    ```
 
+9. **Set the rules on GitHub.** The CMS checks its own people, but anyone who can write to the repository can go round it
+   unless GitHub stops them. Under Settings, Rules, for `main`: require a pull request with a review from code owners, block
+   force pushes, and restrict deletions. Let only the site's App bypass that. If some entries are for certain readers only, the repository has to
+   be private. Then check it, with GitHub's `gh` command signed in as you:
+
+   ```sh
+   node ../tools/cli.js github
+   ```
+
+   It only reads. Someone who manages the repository should run it, since GitHub shows others less.
+
 Then sign in, and add everyone else on the People page.
 
 ## Trying it first, without an account

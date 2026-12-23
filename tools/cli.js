@@ -8,6 +8,8 @@ import { findLeaks, isText, unread } from '../src/content/leaks.js';
 import { listFiles, readSite } from './read-site.js';
 import { firstAdmin } from './first-admin.js';
 import { checkSettings } from './ready.js';
+import { askWithGh, checkRules, readRules } from './github-rules.js';
+import { visibilityOf } from '../src/content/entries.js';
 import { parseYaml } from '../src/content/yaml-tree.js';
 import { buildSite } from '../src/site/build.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -22,12 +24,14 @@ cms-inator build <folder> --origin <https://...> --render <module> [--static <fo
                                  apart from the public files, because it holds the restricted entries too
 cms-inator ready [--origin <https://...>]
                                  whether wrangler.jsonc is filled in, and keeps the private areas private
+cms-inator github                whether GitHub's own rules hold for people who go round the CMS. Only reads, with
+                                 GitHub's gh command, signed in as you
 cms-inator first-admin <email> [--role <group>]
                                  the database commands that make someone the first admin (docs/going-live.md)
 
 Without --write, a command fails if its file is out of date. --root <folder> says where the site is.`;
 
-export function run(argv, { log = console.log } = {}) {
+export function run(argv, { log = console.log, ask = askWithGh } = {}) {
   const args = [...argv], take = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
   const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), extra = take('--static'), server = take('--server'), role = take('--role'), write = args.includes('--write'), [command, folder] = args.filter(a => a !== '--write');
   const finish = (problems, fine) => { problems.forEach(p => log('✗ ' + p)); if (!problems.length) log('✓ ' + fine); return problems.length ? 1 : 0; };
@@ -39,10 +43,15 @@ export function run(argv, { log = console.log } = {}) {
     return finish([], `Wrote ${file}.`);
   };
   const looked = paths => { const not = unread(paths); if (not.length) log(`· The leak check can't look inside ${not.length === 1 ? 'this file' : `these ${not.length} files`}, so check by hand: ${not.slice(0, 10).join(', ')}${not.length > 10 ? ', and more' : ''}`); };
-  if (!['check', 'access', 'codeowners', 'leaks', 'build', 'ready', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
+  if (!['check', 'access', 'codeowners', 'leaks', 'build', 'ready', 'github', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
     if (command === 'ready') return finish([...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
     const { site, groups, entries, skipped } = readSite(root);
+    if (command === 'github') {
+      const restricted = entries.filter(e => visibilityOf(e.entry).kind === 'groups' || versionsOf(groups, e.collection, e.slug, e.entry).versions.length > 1).length, { problems, advice } = checkRules(readRules(site.repository, ask), { base: site.repository.base, restricted });
+      advice.forEach(a => log('• ' + a));
+      return finish(problems, `GitHub's rules for ${site.repository.base} back up what the CMS checks.`);
+    }
     if (command === 'first-admin') { log(firstAdmin({ groups, email: folder, role })); return 0; }
     if (command === 'access') return generated('access.json', JSON.stringify(accessFile(groups), null, 2) + '\n');
     if (command === 'codeowners') { const { text, notes } = codeowners({ site, groups, entries }); notes.forEach(n => log('· ' + n)); return generated('.github/CODEOWNERS', text); }

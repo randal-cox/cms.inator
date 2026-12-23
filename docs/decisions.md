@@ -392,6 +392,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     someone can't open, or one that isn't there, stays plain text.
 158. **With no audience chosen, "Who can read it" says "Everyone"** rather than "None", which read as nobody.
 
+159. **`cms-inator github` checks that GitHub's own rules back up the CMS** (PRD, S3): code owners must review, history can't be rewritten or the
+    branch deleted, CODEOWNERS is sound, the site's App may merge, and a repository with restricted entries is private. It only reads,
+    through GitHub's own `gh` command, so no key passes through cms.inator. What it isn't allowed to see counts as a problem, or is said, never passed over.
+    It gives a checklist and doesn't set the rules itself: that's for whoever manages the repository.
+
 ## Still open
 
 - **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the
