@@ -6,10 +6,11 @@ import { Refused } from './people.js';
 export const MAX_BYTES = 1024 * 1024;
 
 /**
- * @param {{ site: object, groups: object, repository: object, authorEmail: (personId: string) => string }} o
+ * @param {{ site: object, groups: object, repository: object, index: () => Promise<{ collection, slug, text }[]>, authorEmail: (personId: string) => string }} o
+ *   `index`: every published entry, from the site's last build.
  *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
  */
-export function createContent({ site, groups, repository, authorEmail }) {
+export function createContent({ site, groups, repository, index, authorEmail }) {
   function locate(name, slug) {
     const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
     if (!path) throw new Refused('There\'s no such entry.', 404);
@@ -52,5 +53,35 @@ export function createContent({ site, groups, repository, authorEmail }) {
       author: { name: me.person.name, email: authorEmail(me.person.id) }, body: `Saved on the site by ${me.person.name.replace(/[@#<>[\]()*_`]/g, '')}.` });
     return { sha: saved.sha, pr: saved.pr, created: saved.created };
   }
-  return { open, save };
+  /** The entries this person may open, with their fields: the published ones, and drafts of new ones. */
+  async function list(me) {
+    const [published, drafts] = await Promise.all([index(), repository.drafts()]), out = [];
+    const add = (name, slug, text, pr) => {
+      const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
+      const at = { site, collection, slug, entry: readEntry(collection, text) };
+      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, visibility: visibilityOf(at.entry).kind, draft: pr ?? null, mayEdit: mayEdit(me, at) });
+    };
+    const draftOf = (c, s) => drafts.find(d => d.collection === c && d.slug === s)?.pr;
+    for (const e of published) add(e.collection, e.slug, e.text, draftOf(e.collection, e.slug));
+    for (const d of drafts) if (!published.some(e => e.collection === d.collection && e.slug === d.slug)) {
+      const collection = site.collection(d.collection), path = collection && site.pathOf(collection, d.slug), now = path && await repository.load({ ...d, path });
+      if (now?.text != null) add(d.collection, d.slug, now.text, d.pr);
+    }
+    return out;
+  }
+
+  // Offer a new entry only where saving it could succeed: a contributor has to be able to be its author. save() still decides.
+  const mayStart = (me, c) => c.create && (me.may.includes('edit-others') || (!!me.person.entry && c.fields.some(f => ['authors', 'author', 'editors'].includes(f.name))));
+  const collections = me => site.collections.filter(c => !c.needs || me.may.includes(c.needs)).map(c => ({ ...c, create: mayStart(me, c) }));
+
+  /** What the editor needs to draw a person's entries: collections, choices for relations, and groups to choose from. */
+  async function describe(me) {
+    if (!me.may.includes('open-drafts')) throw new Refused('Your account can\'t open the CMS yet.', 403);
+    const entries = {};
+    const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
+    for (const e of await list(me)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
+    return { me: { person: me.person, may: me.may }, people: site.people, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
+      collections: collections(me).map(({ name, label, one, kind, fields, create }) => ({ name, label, one, kind, fields, create })) };
+  }
+  return { open, save, list, describe, collections };
 }

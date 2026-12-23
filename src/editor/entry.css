@@ -1,0 +1,22 @@
+/* cms.inator: the entry editor. Colours and form styles are draft.inator's (its --di- tokens). */
+body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+#cms { display: flex; flex-direction: column; gap: .75rem; padding: .75rem; box-sizing: border-box; min-height: 100vh; }
+#cms > p { margin: 3rem auto; max-width: 34rem; }
+.di-editor.cms-entry { display: block; height: auto; min-height: 0; overflow: visible; border-width: 1px; border-color: var(--di-line); background: var(--di-surface); position: relative; z-index: 6; }
+.cms-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .5rem .9rem; border-bottom: 1px solid var(--di-line); }
+.cms-bar a { color: var(--di-accent); }
+.cms-kind { font-weight: 600; }
+.cms-status { margin-left: auto; color: var(--di-muted); font-size: .85rem; }
+.cms-bad { color: var(--di-error); font-weight: 600; }
+.cms-notice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .9rem; background: var(--di-warn-bg); color: var(--di-warn-ink); border-bottom: 2px solid var(--di-warn-line); }
+.cms-notice[hidden] { display: none; }
+.cms-notice p { margin: 0; flex: 1 1 22rem; }
+.di-editor .cms-fields { border: 0; margin: 0; padding: .6rem .9rem .8rem; min-width: 0; }
+.cms-slug { display: flex; align-items: baseline; gap: .75rem; margin: .4rem 0 0; }
+.di-editor .cms-slug label { margin: 0; font-size: .8rem; font-weight: 600; color: var(--di-muted); flex: 0 0 11rem; }
+.di-editor .cms-slug input { max-width: 28rem; font: .85rem/1.4 var(--di-mono); }
+.cms-text.di-editor { flex: 1 1 34rem; min-height: 34rem; border-width: 1px; border-color: var(--di-line); }
+.cms-text.cms-read { display: block; overflow: auto; padding: 1.25rem 1.5rem; box-sizing: border-box; }
+.cms-text:empty { display: none; }
+@media (prefers-color-scheme: dark) { body { background: #171614; color: #ece8e1; } #cms > p a { color: #e39a7f; } }
+@media (max-width: 40rem) { .di-editor .di-prop { grid-template-columns: 1fr; } .cms-slug { flex-direction: column; gap: .2rem; } .di-editor .cms-slug label { flex: none; } }

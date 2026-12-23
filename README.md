@@ -23,6 +23,8 @@ The simulator's own pages are `/sim/mail` (the codes it "sent") and `/sim/github
 | Folder | What's in it |
 |---|---|
 | `src/content/` | Content rules that run anywhere: groups, collections, who may see and edit, and the leak check |
+| `src/editor/` | The entry editor: fields on top, draft.inator below |
+| `vendor/` | draft.inator, copied unchanged |
 | `src/server/` | The site's front door: sign-in, people, gates, and saving to GitHub. Runs on Cloudflare or Node |
 | `src/sim/` | The local simulator. Never part of a deployed site |
 | `tools/` | The `cms-inator` command: `check`, `access`, `codeowners`, and `leaks` |

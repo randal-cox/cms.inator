@@ -1,0 +1,155 @@
+/* cms.inator: the entry editor. The entry's fields on top, drawn from its collection, and draft.inator below for the
+   text. It uses draft.inator only through mountEditor's own interface, never the elements inside it, so what the text
+   is typed into can change. Saving is the host's: `save(text, sha, slug)`. Plain browser JavaScript; the parts without a page also
+   run in Node. */
+import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
+import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
+import { checkDetails, drawDetails } from './details.js';
+
+/** An address made from a title: "Reading the tide!" → "reading-the-tide". */
+export const slugFrom = title => title.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
+
+/** A new entry's text: its fields' defaults, and its writer as an author where the collection has authors. */
+export function newEntry(collection, me) {
+  const values = {};
+  for (const f of collection.fields) if (f.default !== undefined && f.name !== 'body') values[f.name] = f.default;
+  const authors = collection.fields.find(f => f.name === 'authors' || f.name === 'author');
+  if (authors && me.person.entry) values[authors.name] = authors.multiple ? [me.person.entry] : me.person.entry;
+  return collection.kind === 'data' ? writeYaml('', values) : writeFrontMatter('', values);
+}
+
+/** The collection's fields, with real choices for the two that cms.inator gives meaning to: `visibility` and `editors`. */
+export function fieldsFor(collection, { groups, people, entries }, values = {}) {
+  return collection.fields.map(f => {
+    if (f.name === 'visibility') return { ...f, widget: 'select', label_singular: 'audience', multiple: Array.isArray(values.visibility),
+      hint: f.hint ?? 'Everyone, unless you choose otherwise.',
+      options: [{ value: 'public', label: 'Everyone' }, { value: 'unlisted', label: 'Anyone with the address (not listed)' }, ...groups.map(g => ({ value: g.slug, label: `Only ${g.label}` }))] };
+    if (f.name === 'editors') return { ...f, widget: 'select', label_singular: 'person or group', multiple: true,
+      options: [...(entries[people] ?? []).map(p => ({ value: p.slug, label: String(p.name ?? p.title ?? p.slug) })), ...groups.map(g => ({ value: g.slug, label: `Everyone in ${g.label}` }))] };
+    return f;
+  });
+}
+
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) if (v === true) n.setAttribute(k, ''); else if (v !== false && v != null) n.setAttribute(k, v);
+  n.append(...kids.filter(k => k != null && k !== false));
+  return n;
+};
+
+/**
+ * @param {HTMLElement} root
+ * @param {object} o
+ * @param {object} o.collection  { name, label, one, kind: 'page' | 'data', fields }
+ * @param {string} o.slug  '' for a new entry: its address is made from its title until the writer changes it.
+ * @param {string} o.text  The whole file.  @param {string | null} o.sha  The revision it is.
+ * @param {boolean} o.mayEdit  False shows it without letting it be changed. (The server decides; this is only what to draw.)
+ * @param {{ url, number } | null} [o.pr]  Its draft pull request.
+ * @param {object} o.site  { me, people, groups, entries }, as GET /cms/api/site gives them.
+ * @param {object} [o.draft]  draft.inator: { mountEditor, renderArticle }. Needed for entries with text.
+ * @param {object} [o.editorOptions]  More options for mountEditor: render, previewClass, images, blocks, citations…
+ * @param {(text: string, sha: string | null, slug: string) => Promise<{ sha, pr }>} o.save  May throw an error with `conflict: true`.
+ * @param {(slug: string) => void} [o.saved]  After each save.
+ * @param {Storage | null} [o.storage]  Where unsaved work is kept, in this browser.
+ * @returns {{ text: string, dirty: boolean, save(): Promise<boolean>, close(): void }}
+ */
+export function mountEntry(root, o) {
+  const data = o.collection.kind === 'data', { mayEdit } = o;
+  let { slug, sha, pr } = o, base = o.text, saving = false, parts, panel, article = null, slugTouched = false, conflict = false, offered = false;
+  const isNew = sha === null, split = t => (data ? { frontMatter: t, body: '' } : splitFrontMatter(t));
+  const key = `cms:${o.site.me.person.id}:${o.collection.name}/${slug}`, storage = o.storage ?? null;
+  const store = { get() { try { return JSON.parse(storage?.getItem(key) ?? 'null'); } catch { return null; } },
+    set(v) { try { if (v) storage?.setItem(key, JSON.stringify(v)); else storage?.removeItem(key); return !!storage; } catch { return false; } } };
+
+  const status = el('span', { class: 'cms-status', role: 'status' }), prLink = el('span', { class: 'cms-pr' });
+  const saveButton = mayEdit && el('button', { type: 'button', class: 'di-primary' }, 'Save');
+  const bar = el('header', { class: 'cms-bar' }, el('a', { href: '/cms/' }, 'All content'), el('span', { class: 'cms-kind' }, (isNew ? 'New ' : '') + (isNew ? o.collection.one.toLowerCase() : o.collection.one)), prLink, status, saveButton);
+  const notice = el('div', { class: 'cms-notice', hidden: true }), fields = el('fieldset', { class: 'cms-fields', disabled: !mayEdit }, el('legend', { class: 'di-sr' }, 'Fields'));
+  const host = el('div'), text = el('div', { class: 'cms-text' });
+  fields.append(host);
+  // A new entry's address. Once saved it stays: moving an entry breaks links to it.
+  const address = isNew && el('input', { type: 'text', id: 'cms-slug', 'aria-describedby': 'cms-slug-error', spellcheck: 'false', autocomplete: 'off' });
+  const addressError = isNew && el('p', { class: 'di-field-error', id: 'cms-slug-error', hidden: true });
+  if (isNew) fields.append(el('p', { class: 'cms-slug' }, el('label', { for: 'cms-slug' }, 'Address'), address), addressError);
+  root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, notice, fields), text);
+
+  const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
+  const showPr = () => prLink.replaceChildren(...(pr ? [el('a', { href: pr.url, target: '_blank', rel: 'noopener' }, `Draft in review (#${pr.number})`)] : []));
+  const ask = (message, ...actions) => { notice.replaceChildren(el('p', { role: 'alert' }, message), ...actions.map(([label, act]) => { const b = el('button', { type: 'button' }, label); b.addEventListener('click', act); return b; })); notice.hidden = false; };
+  const whole = () => joinFrontMatter({ frontMatter: parts.frontMatter, body: article ? article.text : parts.body });
+  const leadName = () => ['title', 'name', 'label'].find(n => o.collection.fields.some(f => f.name === n));
+  const values = () => (data ? readYaml : readFrontMatter)(parts.frontMatter).values;
+
+  function draw(t) {
+    parts = split(t);
+    const v = values();
+    panel = drawDetails(host, { fields: fieldsFor(o.collection, o.site, v), frontMatter: parts.frontMatter, data, entries: o.site.entries, collection: o.collection.name, slug, images: o.editorOptions?.images,
+      change(fm) { parts.frontMatter = fm; if (isNew && !slugTouched && !slug) address.value = slugFrom(String(values()[leadName()] ?? '')); check(); } });
+    if (data) return;
+    if (!mayEdit) { const a = el('article', { class: 'di-article ' + (o.editorOptions?.previewClass ?? '') }); a.innerHTML = o.draft.renderArticle(parts.body, o.editorOptions).html; text.classList.add('di-editor', 'cms-read'); text.replaceChildren(a); return; }
+    if (article) article.text = parts.body;
+    else article = o.draft.mountEditor(text, { ...o.editorOptions, label: 'Text', text: parts.body, storageKey: null });
+  }
+
+  // draft.inator doesn't say when its text changes, so look once a second; reading it is cheap.
+  let seen = null;
+  function check() {
+    if (saving || !mayEdit) return;
+    const now = whole(); if (now === seen) return;
+    seen = now;
+    if (now === base) { if (!offered) store.set(null); say(sha ? 'Saved' : ''); return; }
+    // An older unsaved copy is on offer: don't write over it until that's answered.
+    say(!offered && store.set({ text: now, sha, at: Date.now() }) ? 'Not saved yet (kept in this browser)' : 'Not saved yet');
+  }
+  const timer = setInterval(check, 1000);
+
+  async function save() {
+    if (saving || !mayEdit) return false;
+    if (offered) { say('First restore or discard your earlier work.', 'cms-bad'); notice.querySelector('button').focus(); return false; }
+    const now = whole();
+    if (now === base && sha) { say('Nothing has changed since the last save.'); return true; }
+    const problems = checkDetails(fieldsFor(o.collection, o.site, values()), values());
+    panel.show(problems);
+    if (problems.length) { say(problems.length === 1 ? problems[0].message : `${problems.length} fields need fixing.`, 'cms-bad'); return false; }
+    if (isNew && !slug) {
+      const wanted = address.value.trim(), taken = (o.site.entries[o.collection.name] ?? []).some(e => e.slug === wanted);
+      const wrong = !wanted ? 'Give it an address.' : slugFrom(wanted) !== wanted ? 'Use small letters, numbers, and single hyphens.' : taken ? 'Another entry has this address.' : '';
+      addressError.textContent = wrong; addressError.hidden = !wrong;
+      if (wrong) { say(wrong, 'cms-bad'); address.focus(); return false; }
+    }
+    saving = true; saveButton.setAttribute('aria-disabled', 'true'); say('Saving…');
+    try {
+      const to = slug || address.value.trim(), r = await o.save(now, sha, to);
+      slug = to; sha = r.sha; pr = r.pr; base = now; conflict = false; notice.hidden = true;
+      if (address) address.readOnly = true;
+      store.set(null); showPr(); say('Saved'); o.saved?.(slug);
+      return true;
+    } catch (e) {
+      say('Not saved', 'cms-bad');
+      conflict = !!e.conflict;
+      if (conflict) ask(e.message, ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now() }); api.close(); location.reload(); }]);
+      else ask(e.message);
+      return false;
+    } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || !notice.hidden) say('Not saved', 'cms-bad'); }
+  }
+
+  const onKey = e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
+  const onLeave = e => { if (mayEdit && whole() !== base) { check(); e.preventDefault(); } };
+  const api = { get text() { return whole(); }, get dirty() { return whole() !== base; }, save,
+    close() { clearInterval(timer); removeEventListener('beforeunload', onLeave); document.removeEventListener('keydown', onKey); } };
+
+  draw(base); showPr();
+  if (mayEdit) {
+    saveButton.addEventListener('click', save); document.addEventListener('keydown', onKey); addEventListener('beforeunload', onLeave);
+    if (address) address.addEventListener('input', () => { slugTouched = true; addressError.hidden = true; });
+    const kept = store.get();
+    if (kept && typeof kept.text === 'string' && kept.text !== base) {
+      offered = true;
+      const answer = () => { offered = false; notice.hidden = true; seen = null; };
+      const when = new Date(kept.at).toLocaleString();
+      ask(kept.sha === sha ? `You have unsaved work here from ${when}.` : `You have unsaved work here from ${when}, and this entry has been saved since. Restoring yours and saving will replace what's here now.`,
+        ['Restore it', () => { answer(); draw(kept.text); check(); }], ['Discard it', () => { answer(); store.set(null); check(); }]);
+    }
+  } else say('You can read this, but not change it.');
+  return api;
+}

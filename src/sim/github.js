@@ -7,8 +7,8 @@ const blobSha = text => createHash('sha1').update(`blob ${Buffer.byteLength(text
 const newSha = () => randomBytes(20).toString('hex');
 const json = (status, body) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-/** @param {{ owner: string, repo: string, base?: string, files: Record<string, string>, now?: () => number }} o */
-export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.now }) {
+/** @param {{ owner: string, repo: string, base?: string, files: Record<string, string>, now?: () => number, web?: string }} o */
+export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.now, web = 'https://github.example' }) {
   const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const app = { appId: '1', installationId: '2', privateKey: keys.privateKey.export({ type: 'pkcs1', format: 'pem' }) };
   const commits = new Map(), branches = new Map(), pulls = [], tokens = new Map(), calls = [], asked = [];
@@ -21,7 +21,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
   }
   commit(base, files, { message: 'The site', author: { name: 'Site', email: 'site@example.org' } });
   const at = ref => commits.get(branches.get(ref) ?? ref);
-  const show = pr => ({ ...pr, html_url: `https://github.example/${owner}/${repo}/pull/${pr.number}`, head: { ref: pr.head, sha: pr.state === 'open' ? branches.get(pr.head) : pr.headSha }, base: { ref: pr.base }, labels: pr.labels.map(name => ({ name })) });
+  const show = pr => ({ ...pr, html_url: `${web}/${owner}/${repo}/pull/${pr.number}`, head: { ref: pr.head, sha: pr.state === 'open' ? branches.get(pr.head) : pr.headSha }, base: { ref: pr.base }, labels: pr.labels.map(name => ({ name })) });
 
   function appSigned(jwt) {
     const [h, p, s] = jwt.split('.');
@@ -64,7 +64,8 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     }
     if (method === 'GET' && p === '/pulls') {
       const head = q.get('head')?.replace(owner + ':', '');
-      return json(200, pulls.filter(x => (q.get('state') === 'all' || x.state === (q.get('state') ?? 'open')) && (!head || x.head === head) && (!q.get('base') || x.base === q.get('base'))).toReversed().map(show));
+      const per = Number(q.get('per_page') ?? 30), from = (Number(q.get('page') ?? 1) - 1) * per;
+      return json(200, pulls.filter(x => (q.get('state') === 'all' || x.state === (q.get('state') ?? 'open')) && (!head || x.head === head) && (!q.get('base') || x.base === q.get('base'))).toReversed().slice(from, from + per).map(show));
     }
     if (method === 'POST' && p === '/pulls') {
       if (pulls.some(x => x.state === 'open' && x.head === body.head)) return json(422, { message: 'A pull request already exists' });

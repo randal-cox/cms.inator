@@ -47,7 +47,26 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     or PDFs.
 22. **An old branch left after merging starts afresh,** unless it holds work that never reached a pull request.
 
+## The entry editor (day 3, 23 Dec 2026)
+
+23. **draft.inator is copied in unchanged** (`vendor/draft-inator`, with its commit noted).
+    The demo's preview uses a copy of marked, from draft.inator's demo. Nothing is installed.
+24. **A site tells the editor about itself in one file,** `/cms/host.js`: how it renders Markdown, its images, and the
+    works it can cite.
+25. **"Who can read it" and "Also edited by"** are chosen from the site's own groups and people, not typed.
+26. **A new entry's address comes from its title,** can be changed until the first save, and is then fixed, because moving
+    a page breaks links to it.
+27. **Unsaved work is kept in the browser** until it's saved or discarded, and offered next time. On a shared computer,
+    someone else could find it there.
+28. **If someone else saved first,** nothing is overwritten. You can copy your text, or load theirs with yours kept to
+    restore. A side-by-side comparison comes with history.
+29. **People see the entries they can only read,** marked "read only", and are offered new entries only where saving one
+    could work.
+
 ## Still open
+
+- **Pictures.** The editor can't upload one yet, so the demo leaves out the Figure button.
+- **From draft.inator:** a signal when its text changes (we look once a second for now).
 
 - **Publishing from the site.** Merging still happens on GitHub. People without a GitHub account will need a Publish
   button, and that means deciding how the App may merge.

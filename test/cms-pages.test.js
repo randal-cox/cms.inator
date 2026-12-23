@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { startDemo } from '../demo/start.js';
+import { newBrowser, ORIGIN } from './browser.js';
+
+async function start(...names) {
+  const site = await startDemo({ origin: ORIGIN }), as = {};
+  for (const n of names) { as[n] = newBrowser(site); await as[n].signIn(`${n}@example.org`); }
+  return { site, as };
+}
+const about = async b => JSON.parse((await b.get('/cms/api/site')).text);
+
+test('the CMS is for people who can open drafts', async () => {
+  const { site, as } = await start('mia');
+  const out = newBrowser(site);
+  assert.match((await out.get('/cms/')).to, /^\/account\/sign-in/);
+  assert.equal((await out.get('/cms/api/site')).status, 401);
+  assert.equal((await as.mia.get('/cms/')).status, 403);
+  assert.equal((await as.mia.get('/cms/edit/essays/reading-the-tide')).status, 403);
+  assert.equal((await as.mia.get('/cms/api/site')).status, 403);
+});
+
+test('nobody is shown a restricted entry, or its title, unless they may open it', async () => {
+  const { as } = await start('colin', 'cleo');
+  for (const path of ['/cms/', '/cms/api/site']) {
+    assert.ok(!(await as.colin.get(path)).text.includes('plans-for-the-spring-issue'), path);
+    assert.ok((await as.cleo.get(path)).text.includes('plans-for-the-spring-issue'), path);
+  }
+});
+
+test('a restricted draft of a new entry is hidden the same way', async () => {
+  const { as } = await start('colin', 'cleo');
+  const r = await as.cleo.put('/cms/api/entry/essays/secret-plan', { sha: null, text: '---\ntitle: Secret\nauthors: [cleo]\nvisibility: curators\n---\nX\n' });
+  assert.equal(r.status, 200);
+  assert.ok((await as.cleo.get('/cms/')).text.includes('secret-plan'));
+  assert.ok(!(await as.colin.get('/cms/')).text.includes('secret-plan'));
+  assert.ok(!(await as.colin.get('/cms/api/site')).text.includes('secret-plan'));
+});
+
+test('collections and new entries are offered only where they could be used', async () => {
+  const { as } = await start('ada', 'cleo', 'colin');
+  const can = async b => Object.fromEntries((await about(b)).collections.map(c => [c.name, c.create]));
+  assert.deepEqual(await can(as.colin), { essays: true, people: false, topics: false });
+  assert.deepEqual(await can(as.cleo), { essays: true, people: true, topics: true });
+  assert.equal((await can(as.ada)).groups, true);
+  assert.equal((await as.colin.get('/cms/edit/groups/admins')).status, 404);
+  assert.equal((await as.cleo.get('/cms/api/entry/groups/admins')).status, 404);
+});
+
+test('the editor page runs only this site\'s own scripts, and its address can\'t inject any', async () => {
+  const { as } = await start('colin');
+  const r = await as.colin.get('/cms/edit/essays/reading-the-tide');
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-security-policy'), /script-src 'self';/);
+  assert.ok(!/unsafe|https?:/.test(r.headers.get('content-security-policy')));
+  assert.ok(!(await as.colin.get('/cms/edit/essays/%22%3E%3Cscript%3E')).text.includes('"><script>'));
+  for (const f of ['/cms/app/editor/page.js', '/cms/app/content/yaml.js', '/cms/app/draft/editor/editor.js', '/cms/host.js']) assert.equal((await as.colin.get(f)).status, 200, f);
+});

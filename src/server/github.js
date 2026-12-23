@@ -89,6 +89,17 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       return { text: found ? fromBase64(found.content) : null, sha: found?.sha ?? null, draft: isDraft(d), pr: shape(d.pr), published: site ? fromBase64(site.content) : null };
     },
 
+    /** The entries with an open draft: [{ collection, slug, pr }]. */
+    async drafts() {
+      const out = [];
+      for (let page = 1; page <= 10; page++) {
+        const list = await call(`/pulls?state=open&base=${encodeURIComponent(base)}&per_page=100&page=${page}`);
+        for (const pr of list) { const m = /^cms\/([^/]+)\/(.+)$/.exec(pr.head.ref); if (m) out.push({ collection: m[1], slug: m[2].replaceAll('%2F', '/').replaceAll('%25', '%'), pr: shape(pr) }); }
+        if (list.length < 100) break;
+      }
+      return out;
+    },
+
     /**
      * Save `text` to the entry's draft, starting one if needed. `sha` is what load() or the last save gave (null for a
      * new entry); if the entry has changed since, SaveConflict, and nothing is written. `author` is { name, email }.

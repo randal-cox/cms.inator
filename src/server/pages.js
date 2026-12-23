@@ -41,6 +41,7 @@ export const accountPage = ({ me, methods, providers, groups, error }) => page('
 <p>${me.person.name ? html`Signed in as <strong>${me.person.name}</strong>.` : 'You\'re signed in. Add your name so others know who you are.'}</p>
 <form method="post" action="/account/name"><label for="name">Name</label><input id="name" name="name" autocomplete="name" maxlength="100" value="${me.person.name}" required> <button>Save name</button></form>
 <h2>Groups</h2>${me.groups.length ? html`<ul>${me.groups.map(id => { const g = groups.get(id); return html`<li>${g.gate ? html`<a href="${g.gate}">${g.label}</a>` : g.label}</li>`; })}</ul>` : html`<p>You're not in any groups yet.</p>`}
+${me.may.includes('open-drafts') && html`<p><a href="/cms/">Write and edit</a></p>`}
 ${me.may.includes('manage-people') && html`<p><a href="/account/people">Manage people</a></p>`}
 <h2>Ways to sign in</h2><ul class="plain">${methods.map(m => html`<li class="row"><span>${m.provider === 'email' ? 'Email' : providers.find(p => p.id === m.provider)?.label ?? m.provider}: ${m.label}</span>
 <form method="post" action="/account/remove-method">${hidden('provider', m.provider)}${hidden('subject', m.subject)}<button aria-label="Remove ${m.label}">Remove</button></form></li>`)}</ul>
@@ -56,5 +57,17 @@ export const peoplePage = ({ people, groups, error }) => page('People', html`${p
 <form method="post" action="/account/people" class="row">${hidden('person', p.id)}<label for="entry-${p.id}">Their page</label><input id="entry-${p.id}" name="entry" value="${p.entry ?? ''}" placeholder="none"> <button aria-label="Save the page for ${name}">Save</button></form>
 <p class="note">Can read: ${all.length ? all.map(id => groups.get(id).label).join(', ') : 'public pages only'}</p></li>`; })}</ul>
 <p><a href="/account">Your account</a></p>`);
+
+const titleOf = e => e.values.title ?? e.values.name ?? e.values.label ?? e.slug;
+export const cmsPage = ({ me, entries, collections }) => page('Content', html`<p>Signed in as <strong>${me.person.name || 'someone with no name yet'}</strong>. <a href="/account">Your account</a></p>
+${collections.map(c => { const mine = entries.filter(e => e.collection === c.name).sort((a, b) => String(titleOf(a)).localeCompare(String(titleOf(b)))); return html`<h2>${c.label}</h2>
+${mine.length ? html`<ul class="plain">${mine.map(e => html`<li><a href="/cms/edit/${c.name}/${e.slug}">${titleOf(e)}</a> <span class="note">${[e.draft && 'draft in review', e.visibility === 'unlisted' && 'unlisted', e.visibility === 'groups' && 'restricted', !e.mayEdit && 'read only'].filter(Boolean).join(' · ')}</span></li>`)}</ul>` : html`<p class="note">Nothing here yet.</p>`}
+${c.create && html`<p><a href="/cms/new/${c.name}">New ${c.one.toLowerCase()}</a></p>`}`; })}`);
+
+export const editorPage = ({ collection, slug }) => html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Editing</title>
+<link rel="stylesheet" href="/cms/app/draft/editor/editor.css"><link rel="stylesheet" href="/cms/app/editor/entry.css"></head>
+<body><main id="cms" data-collection="${collection}" data-slug="${slug}"><p role="status">Opening…</p></main><noscript><p>The editor needs JavaScript.</p></noscript>
+<script src="/cms/app/draft/editor/forms.js"></script><script type="module" src="/cms/app/editor/page.js"></script></body></html>`;
 
 export const noticePage = (title, text, link) => page(title, html`<p>${text}</p>${link && html`<p><a href="${link.href}">${link.text}</a></p>`}`);
