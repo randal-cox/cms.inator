@@ -1,0 +1,87 @@
+# Going live on Cloudflare
+
+How to put a site on the web with its sign-in and CMS. **Nobody has done this yet:** every step is tested against
+simulations of Cloudflare, GitHub, and Google, and none against the real ones. `./bin/serve` needs none of it.
+
+The example is the demo, Low Water, in `demo/`. A real site has the same files of its own.
+
+## What you need
+
+| What | Why | Cost |
+|---|---|---|
+| A Cloudflare account, and a domain on it | Runs the site | Emailing codes to anyone needs the Workers Paid plan. Sending is in beta |
+| A GitHub App, installed only on the site's repository | Saves drafts and publishes, for everyone | Free |
+| A Google or GitHub sign-in | Optional. Email alone is enough | Free |
+
+Without the GitHub App the site can still be read, and people can still sign in, but nothing can be edited.
+
+## Setting it up
+
+Do these in the site's folder. Keys are typed into Cloudflare's own prompt: never into a file, a chat, or a command.
+
+1. **Make the database,** and put the id it gives in `wrangler.jsonc`.
+
+   ```sh
+   npx wrangler d1 create low-water
+   ```
+
+2. **Make its tables.** Run this again whenever cms.inator adds a file to `migrations/`.
+
+   ```sh
+   npx wrangler d1 migrations apply low-water --remote
+   ```
+
+3. **Set `ORIGIN` and `MAIL_FROM`** in `wrangler.jsonc`: the site's one address, starting with `https://`, and who the
+   codes come from. The sender's domain has to be set up under Email Sending in Cloudflare.
+
+4. **Make the GitHub App.** It needs to read and write *Contents* and *Pull requests*, and no webhook. If `main` is
+   protected, it must be allowed to merge there. Then give Cloudflare its three values:
+
+   ```sh
+   npx wrangler secret put GITHUB_APP_ID
+   ```
+   ```sh
+   npx wrangler secret put GITHUB_APP_INSTALLATION_ID
+   ```
+   ```sh
+   npx wrangler secret put GITHUB_APP_KEY
+   ```
+
+5. **Sign-in with Google or GitHub, if you want it.** Their return addresses are `<ORIGIN>/account/back/google` and
+   `<ORIGIN>/account/back/github`. The values are `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or `GITHUB_CLIENT_ID`
+   and `GITHUB_CLIENT_SECRET`, set the same way.
+
+6. **Build and publish.**
+
+   ```sh
+   node ../tools/cli.js build .cms-inator/public --server .cms-inator/site.js --static site --render site/cms/host.js --origin https://low-water.example
+   ```
+   ```sh
+   npx wrangler deploy
+   ```
+
+7. **Make yourself the first admin,** with the address you'll sign in with. It does nothing if there's an admin already.
+
+   ```sh
+   npx wrangler d1 execute low-water --remote --command "$(node ../tools/cli.js first-admin you@example.org)"
+   ```
+
+Then sign in, and add everyone else on the People page.
+
+## Keeping it up to date
+
+- **Build and publish again after every merge to `main`,** by a GitHub Action or Cloudflare's own builds. Until then,
+  readers see the site as it was, and a changed role has no effect.
+- **Build at least daily as well,** or a scheduled entry never appears: its day arriving doesn't start a build.
+
+## What not to change
+
+- **`run_worker_first` stays `true`.** Without it, Cloudflare serves the private areas to anyone.
+- **`.cms-inator/site.js` is private.** It holds the restricted entries, for the CMS to use. It's in `.gitignore`, and
+  the build refuses to put it among the public files.
+
+## If something's wrong
+
+- **"This site isn't set up yet"** means a setting is missing. `npx wrangler tail` shows which.
+- **On the free plan,** a request may make 50 calls and use 10 ms of processor time. Reading should fit. The CMS's lists,
+  with many drafts open, may not.

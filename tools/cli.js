@@ -6,6 +6,8 @@ import { accessFile, addressOf } from '../src/content/access.js';
 import { codeowners } from '../src/content/codeowners.js';
 import { findLeaks, isText } from '../src/content/leaks.js';
 import { listFiles, readSite } from './read-site.js';
+import { firstAdmin } from './first-admin.js';
+import { parseYaml } from '../src/content/yaml-tree.js';
 import { buildSite } from '../src/site/build.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -13,14 +15,18 @@ const HELP = `cms-inator check                 the settings, groups, and every e
 cms-inator access [--write]      access.json: which groups open which gate
 cms-inator codeowners [--write]  .github/CODEOWNERS, from cms.yml and each entry's editors
 cms-inator leaks <built folder>  anything restricted in the built site's public files
-cms-inator build <folder> --origin <https://...> --render <module>
-                                 the whole site, as files; nothing is written if anything restricted would leak
+cms-inator build <folder> --origin <https://...> --render <module> [--static <folder>] [--server <file>]
+                                 the whole site, as files; nothing is written if anything restricted would leak.
+                                 --static: more files to publish. --server: what the site's worker needs, written
+                                 apart from the public files, because it holds the restricted entries too
+cms-inator first-admin <email> [--role <group>]
+                                 the database commands that make someone the first admin (docs/going-live.md)
 
 Without --write, a command fails if its file is out of date. --root <folder> says where the site is.`;
 
 export function run(argv, { log = console.log } = {}) {
   const args = [...argv], take = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
-  const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), write = args.includes('--write'), [command, folder] = args.filter(a => a !== '--write');
+  const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), extra = take('--static'), server = take('--server'), role = take('--role'), write = args.includes('--write'), [command, folder] = args.filter(a => a !== '--write');
   const finish = (problems, fine) => { problems.forEach(p => log('✗ ' + p)); if (!problems.length) log('✓ ' + fine); return problems.length ? 1 : 0; };
   const generated = (file, text) => {
     const full = path.join(root, file), now = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
@@ -29,9 +35,10 @@ export function run(argv, { log = console.log } = {}) {
     fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text);
     return finish([], `Wrote ${file}.`);
   };
-  if (!['check', 'access', 'codeowners', 'leaks', 'build'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
+  if (!['check', 'access', 'codeowners', 'leaks', 'build', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
     const { site, groups, entries, skipped } = readSite(root);
+    if (command === 'first-admin') { log(firstAdmin({ groups, email: folder, role })); return 0; }
     if (command === 'access') return generated('access.json', JSON.stringify(accessFile(groups), null, 2) + '\n');
     if (command === 'codeowners') { const { text, notes } = codeowners({ site, groups, entries }); notes.forEach(n => log('· ' + n)); return generated('.github/CODEOWNERS', text); }
     if (command === 'leaks') {
@@ -45,13 +52,24 @@ export function run(argv, { log = console.log } = {}) {
       const out = path.resolve(folder), mark = path.join(out, '.cms-inator');
       // It empties the folder first, so only one it made itself.
       if (fs.existsSync(out) && fs.readdirSync(out).length && !fs.existsSync(mark)) throw new Error(`${folder} has files this didn't make. Choose an empty or new folder.`);
+      const apart = server && path.resolve(server), within = apart && path.relative(out, apart);
+      if (apart && within !== '..' && !within.startsWith('..' + path.sep)) throw new Error('--server has to be outside the public folder. It holds the restricted entries.');
+      const more = extra ? listFiles(path.resolve(root, extra)).map(f => [f, path.join(path.resolve(root, extra), f)]) : [];
       return import(pathToFileURL(path.resolve(root, renderer)).href).then(({ options }) => {
         const kept = site.media && path.join(root, site.media.folder), pictures = kept ? (fs.existsSync(kept) ? listFiles(kept) : []).map(f => `${site.media.folder}/${f}`) : null;
         const { files, copies, problems } = buildSite({ pictures, site, groups, entries, render: options.render, now: Date.now(), origin: new URL(origin).origin });
-        problems.push(...findLeaks({ groups, entries, media: site.media, others: [...copies.keys()], files: [...files].map(([p, text]) => ({ path: p, text })) }));
+        problems.push(...findLeaks({ groups, entries, media: site.media, others: [...copies.keys(), ...more.map(([f]) => '/' + f)], files: [...[...files].map(([p, text]) => ({ path: p, text })), ...more.filter(([f]) => isText(f)).map(([f, from]) => ({ path: '/' + f, text: fs.readFileSync(from, 'utf8') }))] }));
+        for (const [f] of more) if (files.has('/' + f) || copies.has('/' + f) || /^(theme|cms\/app)\//.test(f)) problems.push(`${extra}/${f} has the same address as something the build makes.`);
         if (problems.length) return finish(problems);
         fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(mark, '');
         fs.cpSync(fileURLToPath(new URL('../src/site/public', import.meta.url)), path.join(out, 'theme'), { recursive: true });
+        for (const [f, from] of more) { const full = path.join(out, f); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.copyFileSync(from, full); }
+        if (apart) {
+          for (const [to, from] of [['editor', 'src/editor'], ['content', 'src/content'], ['draft', 'vendor/draft-inator']]) fs.cpSync(fileURLToPath(new URL('../' + from, import.meta.url)), path.join(out, 'cms/app', to), { recursive: true });
+          const text = f => fs.readFileSync(path.join(root, f), 'utf8'), cms = parseYaml(text('cms.yml'));
+          fs.mkdirSync(path.dirname(apart), { recursive: true });
+          fs.writeFileSync(apart, `// Made by cms-inator build. Private: it holds the restricted entries. Never publish or commit it.\nexport default ${JSON.stringify({ cms, config: parseYaml(text(cms?.config ?? 'admin/config.yml')), groups: groups.definitions, entries: entries.map(e => ({ collection: e.collection.name, slug: e.slug, text: text(e.path) })) })};\n`);
+        }
         for (const [p, text] of files) { const full = path.join(out, p); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text); }
         for (const [to, from] of copies) { const full = path.join(out, to); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.copyFileSync(path.join(root, from), full); }
         return finish([], `Built ${files.size} files and ${copies.size} pictures into ${folder}.`);

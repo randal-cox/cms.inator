@@ -18,7 +18,14 @@ import { isTab, needsAccount, youPage } from './you.js';
 
 const cookies = request => Object.fromEntries((request.headers.get('cookie') ?? '').split(';').map(c => c.trim().split('=')).filter(c => c.length === 2));
 
-export function createApp({ origin, groups, db, mailer, providers = [], assets, content = null, now = Date.now }) {
+// The site's own pages: its own scripts and styles only, and pictures from anywhere on the web, since an entry may show one.
+export const PUBLIC_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; media-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+
+/**
+ * `publicPolicy`: the Content Security Policy for the site's own pages, or null to leave them as `assets` gives them.
+ * `mayAsk(request)`: whether this visitor may ask for another code yet, where the host can count.
+ */
+export function createApp({ origin, groups, db, mailer, providers = [], assets, content = null, now = Date.now, publicPolicy = PUBLIC_CSP, mayAsk = null }) {
   const site = new URL(origin), local = ['localhost', '127.0.0.1'].includes(site.hostname);
   if (site.origin !== origin) throw new Error('`origin` must be only the site\'s address, such as https://example.org.');
   if (site.protocol !== 'https:' && !local) throw new Error('The site must use https.');
@@ -71,7 +78,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       if (link && !me) return needSignIn();
 
       if (path === '/account/email') {
-        try { return redirect('/account/code', cookie(FLOW, await signIn.startEmail({ email: form.get('email'), returnTo: returnTo(form.get('to')), linkPerson: link ? me.person.id : null }), FLOW_MS)); }
+        try { if (mayAsk && !await mayAsk(request)) throw new Refused('That\'s a lot of codes. Wait a minute, then try again.', 429);
+          return redirect('/account/code', cookie(FLOW, await signIn.startEmail({ email: form.get('email'), returnTo: returnTo(form.get('to')), linkPerson: link ? me.person.id : null }), FLOW_MS)); }
         catch (e) { if (!(e instanceof Refused)) throw e; return link ? you({ me, token, tab: 'access', error: e.message, status: e.status }) : signInPage(e.message, form.get('to'), e.status); }
       }
       if (path === '/account/code') {
@@ -246,6 +254,16 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   const notFound = () => respond(pages.noticePage('Page not found', 'There\'s nothing at this address.', { href: '/', text: 'Go to the front page' }), 404);
   const forbidden = () => respond(pages.noticePage('You don\'t have access to this page', 'Your account isn\'t in a group that can open it.', { href: '/account', text: 'Your account' }), 403);
 
+  /** One of the site's own files, with what a browser should and shouldn't let it do. A policy it already has is kept. */
+  function guarded(file, more = {}) {
+    const h = new Headers(file.headers), type = h.get('content-type') ?? '';
+    for (const [k, v] of Object.entries(more)) h.set(k, v);
+    h.set('x-content-type-options', 'nosniff'); if (!h.has('referrer-policy')) h.set('referrer-policy', 'strict-origin-when-cross-origin');
+    const policy = type.startsWith('text/html') ? publicPolicy : type.startsWith('image/svg') ? "default-src 'none'; style-src 'unsafe-inline'; sandbox" : null;
+    if (policy && !h.has('content-security-policy')) h.set('content-security-policy', policy);
+    return new Response(file.body, { status: file.status, headers: h });
+  }
+
   async function handle(request) {
     const url = new URL(request.url), path = canonicalPath(url.pathname);
     if (path === null) return respond(pages.noticePage('Bad address', 'This address can\'t be read.'), 400);
@@ -259,15 +277,13 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);
-    if (!gates.length) return assets.fetch(new Request(new URL(encodeURI(path) + url.search, origin), request));
+    if (!gates.length) return guarded(await assets.fetch(new Request(new URL(encodeURI(path) + url.search, origin), request)));
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return redirect('/account/sign-in?to=' + encodeURIComponent(url.pathname + url.search));
     if (!groups.mayRead(path, me.granted)) return forbidden();
     // Ask for the canonical address, so the file served is the one that was checked, and never let it be cached.
     const file = await assets.fetch(new Request(new URL(encodeURI(path) + url.search, origin), request));
-    const h = new Headers(file.headers);
-    h.set('cache-control', 'private, no-store');
-    return new Response(file.body, { status: file.status, headers: h });
+    return guarded(file, { 'cache-control': 'private, no-store' });
   }
 
   return {

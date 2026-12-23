@@ -34,8 +34,8 @@ function pkcs8(pem) {
 }
 
 /** Gives a function that returns a current token for the App's installation, fetching a new one shortly before it runs out. */
-export function createAppToken({ appId, privateKey, installationId, api = 'https://api.github.com', fetch: f = globalThis.fetch.bind(globalThis), now = Date.now }) {
-  let held = null, asking = null;
+export function createAppToken({ appId, privateKey, installationId, api = 'https://api.github.com', fetch: f = globalThis.fetch.bind(globalThis), now = Date.now, cache = {} }) {
+  let asking = null;
   async function ask() {
     const key = await crypto.subtle.importKey('pkcs8', pkcs8(privateKey), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
     const at = Math.floor(now() / 1000), part = o => urlSafe(btoa(JSON.stringify(o)));
@@ -46,11 +46,12 @@ export function createAppToken({ appId, privateKey, installationId, api = 'https
     const { token, expires_at } = await res.json();
     return { token, until: Date.parse(expires_at) - 5 * 60 * 1000 };
   }
+  // `cache` holds { token, until }: a host that makes this anew for each request can pass the same one.
   return async () => {
-    if (held && now() < held.until) return held.token;
+    if (cache.token && now() < cache.until) return cache.token;
     asking ??= ask().finally(() => { asking = null; });
-    held = await asking;
-    return held.token;
+    Object.assign(cache, await asking);
+    return cache.token;
   };
 }
 

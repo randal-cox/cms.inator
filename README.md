@@ -38,9 +38,10 @@ The simulator's own pages are `/sim/mail` (the codes it "sent") and `/sim/github
 | `src/site/` | Builds a public site from the content: front page, articles, tags, people, search, and feeds |
 | `src/server/` | The site's front door: sign-in, people, gates, and saving to GitHub. Runs on Cloudflare or Node |
 | `src/sim/` | The local simulator. Never part of a deployed site |
-| `tools/` | The `cms-inator` command: `check`, `access`, `codeowners`, `leaks`, and `build` |
+| `tools/` | The `cms-inator` command: `check`, `access`, `codeowners`, `leaks`, `build`, and `first-admin` |
 | `migrations/` | The database, for Cloudflare D1 and the simulator alike |
 | `demo/` | The invented site, with its groups in `demo/content/groups/` |
 
+To put a site on the web: [docs/going-live.md](docs/going-live.md). Nobody has yet.
 What WordPress and Joomla have that this does or doesn't: [docs/what-a-cms-needs.md](docs/what-a-cms-needs.md).
 Guesses made along the way, for Randal to confirm or change, are in [docs/decisions.md](docs/decisions.md).

@@ -171,6 +171,22 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     A picture named only in a site's own templates would look unused, but the build here never copies such pictures.
 76. **Bringing back an old version brings back its pictures,** if they've been deleted since.
 
+## Going live (23 Dec 2026)
+
+77. **A site runs as one Cloudflare Worker,** which sees every request before any file is served. If a setting is missing
+    it serves nothing, rather than a site without its gates. [going-live.md](going-live.md) has the steps.
+78. **The server gets its copy of the content from the build,** in a private file apart from the public ones. A changed
+    role or entry takes effect with the next build.
+79. **Google is believed only about mailboxes it runs** (Gmail, and organizations on Google). Any other address, and every
+    address from GitHub, is proven once with an emailed code.
+80. **Codes are sent with Cloudflare's own email service,** which can now write to anyone, on the paid plan, in beta.
+    Another service needs one small function. For Randal to confirm (question 7).
+81. **One visitor may ask for five codes a minute,** counted by Cloudflare. Nothing about them is stored.
+82. **Public pages run only the site's own scripts and styles.** Pictures may come from any https address. A site can set
+    its own policy: KR's would need to allow Hypothesis.
+83. **The first admin is made by a database command,** which only the Cloudflare account's owner can run, and which does
+    nothing once there's an admin.
+
 ## Still open
 
 - **How long to keep old notes.**
@@ -182,7 +198,6 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 
 - **From draft.inator:** a signal when its text changes (we look once a second for now).
 
-- **Which service emails the codes** (question 7). Nothing needs it until there's a real site.
+- **A first real deployment,** to Randal's own Cloudflare account. Nothing here has run on the real services.
 - **The licence.** `yaml.js` came from draft.inator, which is MIT. This repository has none yet.
-- **Setting up the first admin on a real site** needs a command. Not written yet.
-- **Limits per visitor** (not only per address) on asking for codes: best done with Cloudflare's own rate limiting.
+
