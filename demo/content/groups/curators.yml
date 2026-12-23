@@ -1,0 +1,4 @@
+label: Curators
+gate: /curators/
+includes: [contributors]
+may: [edit-others, mark-ready]

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Look at a branch's demos on your own computer.
+#
+#   ./bin/serve                                      the branch you're on
+#   ./bin/serve feat/sign-in-and-gates            fetch that branch, switch to it, and open its demos
+#   ./bin/serve feat/sign-in-and-gates /members/     ...and open that page
+#
+# It fetches from GitHub, switches to the branch (and brings it up to date), serves the repository at
+# http://localhost:4330/ with sign-in, email, and gates simulated, and opens the page in your default browser (Mac, Linux, or
+# Windows with Git Bash or WSL). There is nothing to build: cms.inator is plain browser JavaScript. Press Ctrl+C to
+# stop; it then switches back to the branch you started on.
+#
+# Only for branches in this repository. A pull request from someone's fork is their code, so look at it some other way.
+#
+# PORT=4331 ./bin/serve ...   uses another port.
+set -euo pipefail
+
+# Switching branches can remove these very scripts (a branch made before they existed has no bin/), so run from
+# a copy outside the repository, and remember where the repository is.
+if [[ -z "${CMS_SERVE_COPY:-}" ]]; then
+  repo="$(cd "$(dirname "$0")/.." && pwd)"
+  copy="$(mktemp -d)"
+  cp "$repo/bin/serve" "$repo/bin/setup" "$repo/scripts/demo.js" "$copy/"   # this version of each, whatever the branch has
+  CMS_SERVE_COPY="$copy" CMS_ROOT="$repo" exec bash "$copy/serve" "$@"
+fi
+say() { printf '\033[1m%s\033[0m\n' "$*"; }
+
+# When it stops (Ctrl+C, or an error), go back to the branch you started on, so bin/ is there again.
+start="$(git -C "$CMS_ROOT" branch --show-current)"
+finish() {
+  [[ -n "${server:-}" ]] && kill "$server" 2>/dev/null
+  if [[ -n "$start" && "$(git branch --show-current)" != "$start" && -z "$(git status --porcelain --untracked-files=no)" ]]; then
+    git switch --quiet "$start" && say "Back on $start."
+  fi
+  rm -rf "$CMS_SERVE_COPY"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
+cd "$CMS_ROOT"
+
+branch="${1:-}"
+page="${2:-/}"
+[[ "$page" == /* ]] || page="/$page"
+port="${PORT:-4330}"
+
+if [[ -n "$branch" ]]; then
+  # Never switch away from unsaved work: git would carry it along, or refuse halfway.
+  if [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
+    say "You have changes that aren't committed:"
+    git status --short --untracked-files=no
+    say "Commit them, or put them aside with: git stash push -m \"before bin/serve\". Then run this again."
+    exit 1
+  fi
+  say "Fetching $branch from GitHub…"
+  git fetch --quiet origin "$branch"
+  if git show-ref --verify --quiet "refs/heads/$branch"; then
+    git switch --quiet "$branch"
+    if ! git merge --ff-only --quiet "origin/$branch"; then
+      say "Your copy of $branch has commits GitHub doesn't, so it wasn't updated. Showing it as it is."
+    fi
+  else
+    git switch --quiet --track "origin/$branch"
+  fi
+fi
+say "Branch: $(git branch --show-current) at $(git log -1 --format='%h %s')"
+
+CMS_ROOT="$CMS_ROOT" bash "$CMS_SERVE_COPY/setup"
+
+CMS_ROOT="$CMS_ROOT" CMS_PAGE="$page" node --disable-warning=ExperimentalWarning "$CMS_SERVE_COPY/demo.js" "$port" &
+server=$!
+wait "$server"
