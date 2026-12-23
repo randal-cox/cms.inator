@@ -11,8 +11,18 @@ It uses [draft.inator](https://github.com/randal-cox/draft.inator) to edit text.
 ```
 
 It checks for git and Node 22.13 or newer (offering to install what's missing), then opens a small invented site at
-`http://localhost:4330/`. Sign-in, email, Google, GitHub, and the database are simulated: no account, key, or network.
+`http://localhost:4330/`. It's **Low Water**, a small magazine. Sign-in, email, Google, GitHub, and the database are simulated: no account, key, or network.
 People and groups start afresh each time. If the port is busy: `PORT=4331 ./bin/serve`.
+
+Sign in as anyone below; the code is at `/sim/mail`.
+
+| Address | Who | What they can do |
+|---|---|---|
+| `ada@example.org` | Ada, admin | Everything, including people, roles, and settings |
+| `cleo@example.org` | Cleo, editor | Change, approve, and publish anyone's work |
+| `wren@example.org` | Wren, staff writer | Publish their own work |
+| `colin@example.org` | Colin, contributor | Write drafts, and send them for review |
+| `mia@example.org` | Mia, member | Read the members' articles |
 
 The simulator's own pages are `/sim/mail` (the codes it "sent") and `/sim/github` (the drafts it saved).
 
@@ -25,10 +35,12 @@ The simulator's own pages are `/sim/mail` (the codes it "sent") and `/sim/github
 | `src/content/` | Content rules that run anywhere: groups, collections, who may see and edit, and the leak check |
 | `src/editor/` | The entry editor (fields on top, draft.inator below) and an entry's history |
 | `vendor/` | draft.inator, copied unchanged |
+| `src/site/` | Builds a public site from the content: front page, articles, tags, people, search, and feeds |
 | `src/server/` | The site's front door: sign-in, people, gates, and saving to GitHub. Runs on Cloudflare or Node |
 | `src/sim/` | The local simulator. Never part of a deployed site |
-| `tools/` | The `cms-inator` command: `check`, `access`, `codeowners`, and `leaks` |
+| `tools/` | The `cms-inator` command: `check`, `access`, `codeowners`, `leaks`, and `build` |
 | `migrations/` | The database, for Cloudflare D1 and the simulator alike |
 | `demo/` | The invented site, with its groups in `demo/content/groups/` |
 
+What WordPress and Joomla have that this does or doesn't: [docs/what-a-cms-needs.md](docs/what-a-cms-needs.md).
 Guesses made along the way, for Randal to confirm or change, are in [docs/decisions.md](docs/decisions.md).

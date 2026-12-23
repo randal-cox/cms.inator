@@ -1,0 +1,137 @@
+/* cms.inator's site kit: a whole public site, made from its entries. Give it what the site says and it gives back every
+   page as text, so the same code runs in a build, in the simulator, and in tests. No file or network access.
+
+   What's left out is left out here, before anything is written: entries taken off the site, ones dated to come, and
+   restricted ones, which are written only behind their group's gate and never named outside it. */
+import { html, trusted } from '../html.js';
+import { addressOf } from '../content/access.js';
+import { visibilityOf } from '../content/entries.js';
+import { cover } from './cover.js';
+
+const day = v => { const t = Date.parse(String(v ?? '')); return Number.isNaN(t) ? null : t; };
+const said = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const plain = md => md.replace(/\{[a-z][^}]*\}/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[#>\-*\d.\s]+/gm, m => (m.includes('\n') ? '\n' : ' ')).replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
+const slugOf = s => s.replace(/<[^>]*>|&[^;]+;/g, '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+
+/** Is this entry on the site at this time? 'published', 'scheduled', or 'off'. */
+export function standing(entry, now) {
+  if (entry.values.draft === true || entry.unreadable.includes('draft')) return 'off';
+  if (entry.unreadable.includes('published')) return 'off';
+  const v = entry.values.published, at = day(v);
+  if (v != null && v !== '' && at === null) return 'off';   // a date we can't read might be one to come
+  return at !== null && at > now ? 'scheduled' : 'published';
+}
+
+/**
+ * @param {{ site: object, groups: object, entries: { collection, slug, entry }[], render: (markdown: string) => string, now: number, origin: string }} o
+ *   `render` must escape raw HTML in the Markdown.
+ * @returns {{ files: Map<string, string>, problems: string[] }}  `files`: by address, such as "/articles/x/index.html".
+ */
+export function buildSite({ site, groups, entries, render, now, origin }) {
+  const files = new Map(), problems = [];
+  const put = (path, text) => { if (files.has(path)) problems.push(`Two pages want the address ${path}.`); else files.set(path, String(text)); };
+  const settings = entries.find(e => e.collection.name === 'settings' && e.slug === 'site')?.entry.values ?? {}, name = settings.title ?? site.repository.repo;
+
+  const on = [];
+  for (const e of entries) {
+    if (!e.collection.address || standing(e.entry, now) !== 'published') continue;
+    const { address, problem } = addressOf(groups, e.collection, e.slug, e.entry), v = visibilityOf(e.entry), x = e.entry.values;
+    if (problem) { problems.push(`${e.collection.name}/${e.slug}: ${problem}.`); continue; }
+    const body = e.entry.body.trim(), text = plain(body);
+    // The entry's own fields first, so none of them can stand in for what's decided here (an entry with `listed: true`).
+    on.push({ ...x, kind: e.collection.name, slug: e.slug, address, listed: v.kind === 'public', gate: v.kind === 'groups' ? groups.gatesFor(address)[0] : null, title: String(x.title ?? x.name ?? e.slug), at: day(x.published), body, text,
+      excerpt: x.excerpt ?? x.summary ?? x.bio ?? text.slice(0, 180), minutes: Math.max(1, Math.round(text.split(' ').length / 220)), authors: [].concat(x.authors ?? []).map(String), tags: [].concat(x.tags ?? []).map(String), order: x.order ?? 999 });
+  }
+  const all = (kind, listed = true) => on.filter(e => e.kind === kind && (!listed || e.listed));
+  const newest = (a, b) => (b.at ?? 0) - (a.at ?? 0) || a.title.localeCompare(b.title), ordered = (a, b) => a.order - b.order || a.title.localeCompare(b.title);
+  const articles = all('articles').sort(newest), people = all('people').sort((a, b) => a.title.localeCompare(b.title));
+  const tags = all('tags').map(t => ({ ...t, articles: articles.filter(a => a.tags.includes(t.slug)) })).sort(ordered), pages = all('pages').sort(ordered);
+  const personOf = id => people.find(p => p.slug === id), tagOf = id => tags.find(t => t.slug === id), menu = pages.filter(p => p.menu === true);
+
+  const layout = ({ title, description, address, active, body, wide = false, index = true, image = null, entry = null }) => html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title ? `${title} · ${name}` : `${name}: ${settings.tagline ?? ''}`}</title>
+${description && html`<meta name="description" content="${description}">`}${!index && html`<meta name="robots" content="noindex">`}
+<meta property="og:site_name" content="${name}"><meta property="og:title" content="${title ?? name}">${description && html`<meta property="og:description" content="${description}">`}<meta property="og:type" content="${entry?.kind === 'articles' ? 'article' : 'website'}">${image && html`<meta property="og:image" content="${origin + image}">`}
+<link rel="canonical" href="${origin + address}"><link rel="alternate" type="application/atom+xml" title="${name}" href="/feed.xml"><link rel="stylesheet" href="/theme/theme.css"><script type="module" src="/theme/site.js"></script></head>
+<body${entry && html` data-edit="${entry.kind}/${entry.slug}"`}><a class="skip" href="#main">Skip to the text</a>
+<header class="top"><a class="name" href="/">${name}</a><nav aria-label="Main">${[['/articles/', 'Articles'], ['/tags/', 'Tags'], ['/people/', 'People'], ...menu.map(p => [p.address, p.title.replace(` ${name}`, '')])].map(([to, label]) => html`<a href="${to}"${active === to && html` aria-current="page"`}>${label}</a>`)}</nav>
+<div class="tools"><a href="/search/">Search</a><a id="account" href="/account/sign-in">Sign in</a></div></header>
+<main id="main"${wide && html` class="wide"`}>${body}</main>
+<footer><p><strong>${name}</strong> ${settings.tagline}</p><p>${settings.footer}</p><p>${pages.map(p => html`<a href="${p.address}">${p.title}</a> `)}<a href="/feed.xml">Feed</a></p></footer></body></html>`;
+
+  const picture = a => a.image ?? `${a.address}cover.svg`;
+  const chips = (a, max = 9) => { const mine = a.tags.map(tagOf).filter(Boolean).slice(0, max); return mine.length > 0 && html`<ul class="chips" aria-label="Tags">${mine.map(t => html`<li><a href="${t.address}">${t.title}</a></li>`)}</ul>`; };
+  const byline = a => html`<p class="by">${a.authors.length > 0 && html`By ${a.authors.map((id, i) => { const p = personOf(id); return html`${i > 0 && (i === a.authors.length - 1 ? ' and ' : ', ')}${p ? html`<a href="${p.address}">${p.title}</a>` : id}`; })} · `}${a.at !== null && html`<time datetime="${new Date(a.at).toISOString().slice(0, 10)}">${said(a.at)}</time> · `}${a.minutes} min</p>`;
+  const card = (a, level = 'h3') => html`<li class="card"><a class="pic" href="${a.address}" tabindex="-1" aria-hidden="true"><img src="${picture(a)}" alt="" loading="lazy"></a>${chips(a, 2)}<${trusted(level)}><a href="${a.address}">${a.title}</a></${trusted(level)}><p>${a.excerpt}</p>${byline(a)}</li>`;
+  const cards = (list, level) => html`<ul class="cards">${list.map(a => card(a, level))}</ul>`;
+
+  /** Rendered text, with an id on each second-level heading, and the list of them. */
+  function prose(md) {
+    const heads = [], used = new Set();
+    const out = render(md).replace(/<h2>([\s\S]*?)<\/h2>/g, (_, inner) => { let id = slugOf(inner) || 'part'; while (used.has(id)) id += '-2'; used.add(id); heads.push({ id, inner }); return `<h2 id="${id}">${inner}</h2>`; });
+    return { body: trusted(out), heads };
+  }
+
+  function article(a) {
+    const { body, heads } = prose(a.body), near = a.gate ? on.filter(b => b.kind === 'articles' && b.gate?.id === a.gate.id && b !== a) : articles.filter(b => b !== a);
+    const related = near.map(b => [b.tags.filter(t => a.tags.includes(t)).length, b]).filter(([n]) => n).sort((x, y) => y[0] - x[0] || newest(x[1], y[1])).slice(0, 3).map(([, b]) => b), i = articles.indexOf(a);
+    if (!a.image) put(`${a.address}cover.svg`, cover(a.slug, a.tags.includes('maps') ? 'map' : a.tags.includes('night') || a.tags.includes('lighthouses') ? 'night' : undefined));
+    put(`${a.address}index.html`, layout({ title: a.title, description: a.excerpt, address: a.address, active: '/articles/', index: a.listed, image: a.listed ? picture(a) : null, entry: a, wide: true, body: html`<article>
+<header class="head">${a.gate && html`<p class="badge">Only for ${a.gate.label}</p>`}${chips(a)}<h1>${a.title}</h1>${a.subtitle && html`<p class="sub">${a.subtitle}</p>`}${byline(a)}</header>
+<img class="cover" src="${picture(a)}" alt="">
+<div class="cols">${heads.length > 2 ? html`<nav class="toc" aria-label="In this article"><p>In this article</p><ol>${heads.map(h => html`<li><a href="#${h.id}">${trusted(h.inner.replace(/<[^>]*>/g, ''))}</a></li>`)}</ol></nav>` : html`<div></div>`}<div class="prose">${body}</div></div></article>
+<div class="after">${a.authors.map(personOf).filter(Boolean).map(p => html`<aside class="author"><p><a href="${p.address}"><strong>${p.title}</strong></a>, ${p.role}</p><p>${p.excerpt}</p></aside>`)}
+${i >= 0 && html`<nav class="turn" aria-label="More articles">${articles[i + 1] ? html`<a rel="prev" href="${articles[i + 1].address}"><span>Before this</span>${articles[i + 1].title}</a>` : html`<span></span>`}${articles[i - 1] ? html`<a rel="next" href="${articles[i - 1].address}"><span>After this</span>${articles[i - 1].title}</a>` : html`<span></span>`}</nav>`}</div>
+${related.length > 0 && html`<section class="related"><h2>You might like</h2>${cards(related)}</section>`}` }));
+  }
+
+  on.filter(e => e.kind === 'articles').forEach(article);
+  for (const p of on.filter(e => e.kind === 'pages')) put(`${p.address}index.html`, layout({ title: p.title, description: p.excerpt, address: p.address, active: p.address, index: p.listed, entry: p, body: html`<h1>${p.title}</h1><div class="prose">${prose(p.body).body}</div>` }));
+
+  const [lead, ...rest] = [...articles].sort((a, b) => (b.featured === true) - (a.featured === true) || newest(a, b)), recent = rest.sort(newest);
+  put('/index.html', layout({ description: settings.description, address: '/', wide: true, image: lead ? picture(lead) : null, body: html`<h1 class="tagline">${settings.tagline ?? name}</h1>
+${lead ? html`<section class="lead"><a href="${lead.address}" tabindex="-1" aria-hidden="true"><img src="${picture(lead)}" alt=""></a><div>${chips(lead, 3)}<h2><a href="${lead.address}">${lead.title}</a></h2>${lead.subtitle && html`<p class="sub">${lead.subtitle}</p>`}<p>${lead.excerpt}</p>${byline(lead)}</div></section>` : html`<p>Nothing is published yet.</p>`}
+${recent.length > 0 && html`<section><h2>Latest</h2>${cards(recent)}</section>`}
+<section class="topics"><h2>Browse by tag</h2><ul class="tagcloud">${tags.filter(t => t.articles.length).map(t => html`<li><a href="${t.address}"><strong>${t.title}</strong> <span>${t.articles.length}</span></a></li>`)}</ul></section>` }));
+
+  const years = Map.groupBy(articles, a => (a.at === null ? 'Undated' : new Date(a.at).getUTCFullYear()));
+  put('/articles/index.html', layout({ title: 'Articles', description: `Everything published in ${name}.`, address: '/articles/', active: '/articles/', body: html`<h1>Articles</h1><p class="sub">${many(articles.length, 'article')}, newest first.</p>
+${[...years].map(([y, list]) => html`<h2>${y}</h2><ul class="rows">${list.map(a => html`<li>${a.at !== null && html`<time datetime="${new Date(a.at).toISOString().slice(0, 10)}">${new Date(a.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}</time>`}<div><a href="${a.address}">${a.title}</a><p>${a.excerpt}</p></div></li>`)}</ul>`)}` }));
+
+  put('/tags/index.html', layout({ title: 'Tags', description: `What ${name} writes about.`, address: '/tags/', active: '/tags/', wide: true, body: html`<h1>Tags</h1><p class="sub">What we write about, and how much.</p>
+<ul class="taglist">${tags.map(t => html`<li><h2><a href="${t.address}">${t.title}</a></h2><p>${t.excerpt}</p><p class="by">${many(t.articles.length, 'article')}</p></li>`)}</ul>` }));
+  for (const t of tags) {
+    const beside = tags.filter(x => x !== t).map(x => [x.articles.filter(a => t.articles.includes(a)).length, x]).filter(([n]) => n).sort((a, b) => b[0] - a[0]).slice(0, 5), writers = people.filter(p => t.articles.some(a => a.authors.includes(p.slug)));
+    put(`${t.address}index.html`, layout({ title: t.title, description: t.excerpt, address: t.address, active: '/tags/', wide: true, entry: t, body: html`<div class="about"><p class="badge">Tag</p><h1>${t.title}</h1><p class="sub">${t.summary}</p><div class="prose">${prose(t.body).body}</div>
+${beside.length > 0 && html`<p class="by">Often with ${beside.map(([, x], i) => html`${i > 0 && ', '}<a href="${x.address}">${x.title}</a>`)}.</p>`}${writers.length > 0 && html`<p class="by">Written by ${writers.map((p, i) => html`${i > 0 && ', '}<a href="${p.address}">${p.title}</a>`)}. <a href="${t.address}feed.xml">Feed</a></p>`}</div>
+<section><h2>${many(t.articles.length, 'article')}</h2>${t.articles.length > 0 && cards(t.articles)}</section>` }));
+    put(`${t.address}feed.xml`, feed(`${name}: ${t.title}`, t.address, t.articles));
+  }
+
+  put('/people/index.html', layout({ title: 'People', description: `Who writes ${name}.`, address: '/people/', active: '/people/', body: html`<h1>People</h1><ul class="rows">${people.map(p => html`<li><div><a href="${p.address}">${p.title}</a> <span class="by">${p.role}</span><p>${p.excerpt}</p></div></li>`)}</ul>` }));
+  for (const p of people) { const mine = articles.filter(a => a.authors.includes(p.slug)); put(`${p.address}index.html`, layout({ title: p.title, description: p.excerpt, address: p.address, active: '/people/', wide: true, entry: p, body: html`<div class="about"><p class="badge">${p.role ?? 'Writer'}</p><h1>${p.title}</h1><p class="sub">${p.excerpt}</p></div><section><h2>${many(mine.length, 'article')}</h2>${mine.length > 0 && cards(mine)}</section>` })); }
+
+  // A gate's own front page: what's behind it. It's behind the gate too, so it may name them.
+  for (const g of groups.list.filter(g => g.gate)) {
+    const inside = on.filter(e => e.gate?.id === g.id).sort(newest);
+    put(`${g.gate}index.html`, layout({ title: g.label, address: g.gate, index: false, wide: true, body: html`<div class="about"><p class="badge">Private area</p><h1>${g.label}</h1><p class="sub">${g.description}</p></div>${inside.length ? cards(inside, 'h2') : html`<p>Nothing here yet.</p>`}` }));
+  }
+
+  put('/search/index.html', layout({ title: 'Search', address: '/search/', index: false, body: html`<h1>Search</h1><form id="search" role="search" action="/search/"><label for="q">Words to look for</label><input id="q" name="q" type="search" autocomplete="off"></form><p id="found" role="status"></p><ul class="rows" id="results"></ul><noscript><p>Search needs JavaScript. The <a href="/articles/">list of articles</a> doesn't.</p></noscript>` }));
+  put('/search.json', JSON.stringify([...articles, ...tags, ...people, ...pages].map(e => ({ url: e.address, kind: e.kind, title: e.title, excerpt: e.excerpt, with: [...e.authors.map(a => personOf(a)?.title ?? a), ...e.tags.map(t => tagOf(t)?.title ?? t)].join(' '), text: e.text }))));
+
+  function feed(title, address, list) {
+    const when = t => new Date(t ?? 0).toISOString();
+    return html`${trusted('<?xml version="1.0" encoding="utf-8"?>')}
+<feed xmlns="http://www.w3.org/2005/Atom"><title>${title}</title><id>${origin + address}</id><link href="${origin + address}"/><link rel="self" href="${origin + address}feed.xml"/><updated>${when(list[0]?.at)}</updated>
+${list.slice(0, 20).map(a => html`<entry><title>${a.title}</title><id>${origin + a.address}</id><link href="${origin + a.address}"/><updated>${when(a.at)}</updated>${a.authors.map(id => html`<author><name>${personOf(id)?.title ?? id}</name></author>`)}<summary>${a.excerpt}</summary><content type="html">${String(prose(a.body).body)}</content></entry>
+`)}</feed>`;
+  }
+  put('/feed.xml', feed(name, '/', articles));
+  put('/sitemap.xml', html`${trusted('<?xml version="1.0" encoding="utf-8"?>')}
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/', '/articles/', '/tags/', '/people/', ...[...articles, ...tags, ...people, ...pages].map(e => e.address)].map(a => html`<url><loc>${origin + a}</loc></url>`)}</urlset>`);
+  put('/robots.txt', `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
+  put('/404.html', layout({ title: 'Page not found', address: '/404.html', index: false, body: html`<h1>Nothing at this address</h1><p class="sub">It may have moved with the tide.</p><p>Try the <a href="/articles/">list of articles</a>, or <a href="/search/">search</a>.</p>` }));
+  return { files, problems };
+}

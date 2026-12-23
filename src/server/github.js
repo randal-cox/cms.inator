@@ -1,7 +1,7 @@
 /* cms.inator: the site's repository on GitHub, written to by the site's GitHub App on a signed-in person's behalf.
    Works the way Sveltia CMS's editorial workflow does, so each sees the other's drafts: one branch per entry,
    `cms/<collection>/<slug>`; one draft pull request on it, labelled `sveltia-cms/draft`. People review and merge; this
-   never merges. Grew from draft.inator's workflow saver. The App's key stays here, on the server. */
+   merges only when someone who may publish says so. Grew from draft.inator's workflow saver. The App's key stays here, on the server. */
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const binary = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return s; };
@@ -13,8 +13,10 @@ const urlSafe = b64 => b64.replaceAll('+', '-').replaceAll('/', '_').replaceAll(
 export const workflowBranch = (collection, slug) => `cms/${collection}/${slug.replaceAll('%', '%25').replaceAll('/', '%2F')}`;
 
 export class SaveConflict extends Error {
-  constructor() { super('Someone else saved this since you opened it, so your changes haven\'t replaced theirs. Copy your text, reload, and try again.'); this.name = 'SaveConflict'; }
+  constructor(message = 'Someone else saved this since you opened it, so your changes haven\'t replaced theirs. Copy your text, reload, and try again.') { super(message); this.name = 'SaveConflict'; }
 }
+/** Publishing that can't go ahead, in words for the person. */
+export class PublishRefused extends Error { constructor(message) { super(message); this.name = 'PublishRefused'; } }
 
 // GitHub gives keys as PKCS#1; Web Crypto reads only PKCS#8, which is the same key with a fixed heading.
 function pkcs8(pem) {
@@ -50,13 +52,14 @@ export function createAppToken({ appId, privateKey, installationId, api = 'https
  */
 export function createRepository({ token, owner, repo, base = 'main', labelPrefix = 'sveltia-cms/', api = 'https://api.github.com', fetch: f = globalThis.fetch.bind(globalThis) }) {
   const root = `${api}/repos/${owner}/${repo}`, each = s => s.split('/').map(encodeURIComponent).join('/');
-  async function call(path, { method = 'GET', body, ok404 = false } = {}) {
+  async function call(path, { method = 'GET', body, ok404 = false, refused = null } = {}) {
     const res = await f(root + path, {
       method,
       headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'X-GitHub-Api-Version': '2022-11-28', ...(body && { 'Content-Type': 'application/json' }) },
       ...(body && { body: JSON.stringify(body) })
     });
     if (ok404 && res.status === 404) return null;
+    if (refused && res.status === 405) throw new PublishRefused(refused);
     if (method === 'PUT' && (res.status === 409 || res.status === 422)) throw new SaveConflict();
     if (!res.ok) { let detail = ''; try { detail = (await res.json()).message || ''; } catch { /* no reason given */ } throw new Error(`GitHub said ${res.status}${detail ? ': ' + detail : ''} (${method} ${path})`); }
     return res.status === 204 ? null : res.json();
@@ -79,7 +82,15 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     return { branch, tip, state: last?.head.sha === tip ? 'finished' : 'unsent', pr: null };
   }
   const isDraft = d => d.state === 'open' || d.state === 'unsent';
-  const shape = pr => pr && { number: pr.number, url: pr.html_url };
+  // Sveltia's three labels, in its words, are where a draft stands.
+  const STAGES = { draft: 'draft', review: 'pending_review', ready: 'pending_publish' };
+  const stageOf = pr => ['ready', 'review'].find(s => pr.labels?.some(l => l.name === labelPrefix + STAGES[s])) ?? 'draft';
+  const shape = pr => pr && { number: pr.number, url: pr.html_url, stage: stageOf(pr) };
+  async function openPull({ collection, slug }) {
+    const d = await draftOf(collection, slug);
+    if (d.state !== 'open') throw new SaveConflict('There\'s no draft waiting. Reload to see where this stands.');
+    return d;
+  }
 
   return {
     /** The entry as last saved: its open draft, or else the site's. `published` is the site's own text, or null. */
@@ -98,6 +109,41 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       const [site, draft] = await Promise.all([of(base), isDraft(d) ? of(d.branch) : []]), published = new Set(site.map(c => c.sha));
       const version = where => c => ({ id: c.sha, where, by: c.commit.author?.name ?? 'Unknown', at: c.commit.author?.date ?? null, restored: /^Restored-from: ([0-9a-f]{40})$/m.exec(c.commit.message)?.[1] ?? null });
       return [...draft.filter(c => !published.has(c.sha)).map(version('draft')), ...site.map(version('site'))];
+    },
+
+    /** Say where a draft stands: 'draft', 'review', or 'ready'. */
+    async setStage(at, stage) {
+      const { pr } = await openPull(at), others = pr.labels.map(l => l.name).filter(n => !n.startsWith(labelPrefix));
+      await call(`/issues/${pr.number}/labels`, { method: 'PUT', body: { labels: [...others, labelPrefix + STAGES[stage]] } });
+    },
+
+    /**
+     * Put a draft on the site by merging it. `sha` is the entry's, as the person saw it; if it has changed since,
+     * SaveConflict. A draft that changes any other file is refused: nobody was shown that.
+     */
+    async publish({ collection, slug, path, sha }) {
+      const { branch, tip, pr } = await openPull({ collection, slug });
+      if (((await file(path, tip))?.sha ?? null) !== sha) throw new SaveConflict();
+      const changed = await call(`/pulls/${pr.number}/files?per_page=100`);
+      const others = changed.filter(c => c.filename !== path || (c.previous_filename ?? path) !== path);
+      if (others.length) throw new PublishRefused(`This draft also changes ${others[0].filename}, so it has to be published on GitHub.`);
+      if (pr.draft) {
+        // Only GitHub's other interface can say a pull request is no longer a draft.
+        const res = await f(`${api}/graphql`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }', variables: { id: pr.node_id } }) });
+        const answer = res.ok ? await res.json() : null;
+        if (answer?.data?.markPullRequestReadyForReview?.pullRequest?.isDraft !== false) throw new Error(`GitHub wouldn't mark #${pr.number} ready (${res.status}).`);
+      }
+      // `sha` here makes GitHub refuse if anything was added to the branch a moment ago.
+      const merged = await call(`/pulls/${pr.number}/merge`, { method: 'PUT', body: { sha: tip, merge_method: 'merge', commit_title: pr.title }, refused: 'The site\'s version changed in a way that can\'t be combined with this draft. Open the history to compare them.' });
+      if (!merged.merged) throw new Error('GitHub didn\'t merge it.');
+      await call(`/git/refs/heads/${each(branch)}`, { method: 'DELETE', ok404: true });
+    },
+
+    /** Set a draft aside. Its pull request is closed, and keeps every version on GitHub. */
+    async discard(at) {
+      const { pr } = await openPull(at);
+      await call(`/pulls/${pr.number}`, { method: 'PATCH', body: { state: 'closed' } });
     },
 
     /** The entry's text in one version, or null if it wasn't there. Ask only for an id that history() gave. */
@@ -133,6 +179,8 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       }
       const put = await call(`/contents/${each(path)}`, { method: 'PUT', body: { message: trailer ? `${message}\n\n${trailer}` : message, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
       let pr = d.pr;
+      // Changed after someone approved it: it needs looking at again.
+      if (pr && stageOf(pr) === 'ready') { pr.labels = [...pr.labels.filter(l => !l.name.startsWith(labelPrefix)), { name: labelPrefix + STAGES.review }]; await call(`/issues/${pr.number}/labels`, { method: 'PUT', body: { labels: pr.labels.map(l => l.name) } }); }
       if (!pr) {
         pr = await call('/pulls', { method: 'POST', body: { title: message, head: d.branch, base, draft: true, body } });
         await call(`/issues/${pr.number}/labels`, { method: 'POST', body: { labels: [labelPrefix + 'draft'] } });

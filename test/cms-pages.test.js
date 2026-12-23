@@ -16,7 +16,7 @@ test('the CMS is for people who can open drafts', async () => {
   assert.match((await out.get('/cms/')).to, /^\/account\/sign-in/);
   assert.equal((await out.get('/cms/api/site')).status, 401);
   assert.equal((await as.mia.get('/cms/')).status, 403);
-  assert.equal((await as.mia.get('/cms/edit/essays/reading-the-tide')).status, 403);
+  assert.equal((await as.mia.get('/cms/edit/articles/reading-the-tide')).status, 403);
   assert.equal((await as.mia.get('/cms/api/site')).status, 403);
 });
 
@@ -30,7 +30,7 @@ test('nobody is shown a restricted entry, or its title, unless they may open it'
 
 test('a restricted draft of a new entry is hidden the same way', async () => {
   const { as } = await start('colin', 'cleo');
-  const r = await as.cleo.put('/cms/api/entry/essays/secret-plan', { sha: null, text: '---\ntitle: Secret\nauthors: [cleo]\nvisibility: curators\n---\nX\n' });
+  const r = await as.cleo.put('/cms/api/entry/articles/secret-plan', { sha: null, text: '---\ntitle: Secret\nauthors: [cleo]\nvisibility: curators\n---\nX\n' });
   assert.equal(r.status, 200);
   assert.ok((await as.cleo.get('/cms/')).text.includes('secret-plan'));
   assert.ok(!(await as.colin.get('/cms/')).text.includes('secret-plan'));
@@ -40,8 +40,8 @@ test('a restricted draft of a new entry is hidden the same way', async () => {
 test('collections and new entries are offered only where they could be used', async () => {
   const { as } = await start('ada', 'cleo', 'colin');
   const can = async b => Object.fromEntries((await about(b)).collections.map(c => [c.name, c.create]));
-  assert.deepEqual(await can(as.colin), { essays: true, people: false, topics: false });
-  assert.deepEqual(await can(as.cleo), { essays: true, people: true, topics: true });
+  assert.deepEqual(await can(as.colin), { articles: true, tags: false, people: false });
+  assert.deepEqual(await can(as.cleo), { articles: true, tags: true, people: true, pages: true });
   assert.equal((await can(as.ada)).groups, true);
   assert.equal((await as.colin.get('/cms/edit/groups/admins')).status, 404);
   assert.equal((await as.cleo.get('/cms/api/entry/groups/admins')).status, 404);
@@ -49,10 +49,10 @@ test('collections and new entries are offered only where they could be used', as
 
 test('the editor page runs only this site\'s own scripts, and its address can\'t inject any', async () => {
   const { as } = await start('colin');
-  const r = await as.colin.get('/cms/edit/essays/reading-the-tide');
+  const r = await as.colin.get('/cms/edit/articles/reading-the-tide');
   assert.equal(r.status, 200);
   assert.match(r.headers.get('content-security-policy'), /script-src 'self';/);
   assert.ok(!/unsafe|https?:/.test(r.headers.get('content-security-policy')));
-  assert.ok(!(await as.colin.get('/cms/edit/essays/%22%3E%3Cscript%3E')).text.includes('"><script>'));
+  assert.ok(!(await as.colin.get('/cms/edit/articles/%22%3E%3Cscript%3E')).text.includes('"><script>'));
   for (const f of ['/cms/app/editor/page.js', '/cms/app/content/yaml.js', '/cms/app/draft/editor/editor.js', '/cms/host.js']) assert.equal((await as.colin.get(f)).status, 200, f);
 });

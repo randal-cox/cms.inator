@@ -12,6 +12,7 @@ import { SaveConflict } from './github.js';
 import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
 import * as pages from './pages.js';
+import * as admin from './admin.js';
 
 const cookies = request => Object.fromEntries((request.headers.get('cookie') ?? '').split(';').map(c => c.trim().split('=')).filter(c => c.length === 2));
 
@@ -43,10 +44,11 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const jar = cookies(request), url = new URL(request.url), route = `${request.method === 'HEAD' ? 'GET' : request.method} ${path}`;
     const token = jar[SESSION], flow = jar[FLOW];
     if (route === 'GET /account/style.css') return respond(pages.STYLE, 200, 'text/css; charset=utf-8');
+    if (route === 'GET /account/admin.css') return respond(admin.STYLE, 200, 'text/css; charset=utf-8');
     const me = await people.whoami(token);
     const signInPage = (error, to, status) => respond(pages.signInPage({ providers, to: returnTo(to), error }), status);
     const accountPage = async (error, status) => respond(pages.accountPage({ me, methods: await people.methods(me.person.id), providers, groups, error }), status);
-    const peoplePage = async (error, status) => respond(pages.peoplePage({ people: await people.list(), groups, error }), status);
+    const peoplePage = async (error, status) => respond(admin.peoplePage({ me, collections: content?.collections(me) ?? [], people: await people.list(), groups, error }), status);
     // A new session for every sign-in; the one this browser had is ended, not left behind.
     const enter = async ({ person, returnTo: to }) => {
       if (token) await people.endSession(token);
@@ -87,7 +89,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       if (path === '/account/people') {
         if (!me.may.includes('manage-people')) return forbidden();
         try {
-          if (form.has('entry')) await people.setEntry({ actor: me.person.id, person: String(form.get('person')), entry: form.get('entry') });
+          if (form.has('email')) await people.add({ actor: me.person.id, email: form.get('email'), name: form.get('name'), group: String(form.get('group') ?? '') });
+          else if (form.has('entry')) await people.setEntry({ actor: me.person.id, person: String(form.get('person')), entry: form.get('entry') });
           else await people.setGrant({ actor: me.person.id, person: String(form.get('person')), group: String(form.get('group')), on: !!form.get('on') });
           return redirect('/account/people');
         }
@@ -113,18 +116,18 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   async function api(request, path) {
     const json = (body, status = 200) => respond(JSON.stringify(body), status, 'application/json; charset=utf-8');
     if (path !== '/cms/api/site' && !path.startsWith('/cms/api/entry/')) return json({ error: 'There\'s nothing at this address.' }, 404);
-    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|version\/([0-9a-f]{40})))?$/.exec(path);
+    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|act|version\/([0-9a-f]{40})))?$/.exec(path);
     if (!m && path !== '/cms/api/site') return json({ error: 'There\'s nothing at this address.' }, 404);
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return json({ error: 'Sign in first.' }, 401);
     try {
       if (!m) return request.method === 'GET' ? json(await content.describe(me)) : json({ error: 'Not allowed.' }, 405);
-      if (m[3]) return request.method !== 'GET' ? json({ error: 'Not allowed.' }, 405) : json(m[4] ? await content.version(me, m[1], m[2], m[4]) : await content.history(me, m[1], m[2]));
-      if (request.method === 'GET') return json(await content.open(me, m[1], m[2]));
-      if (request.method !== 'PUT') return json({ error: 'Not allowed.' }, 405);
+      if (m[3] && m[3] !== 'act') return request.method !== 'GET' ? json({ error: 'Not allowed.' }, 405) : json(m[4] ? await content.version(me, m[1], m[2], m[4]) : await content.history(me, m[1], m[2]));
+      if (request.method === 'GET' && !m[3]) return json(await content.open(me, m[1], m[2]));
+      if (request.method !== (m[3] ? 'POST' : 'PUT')) return json({ error: 'Not allowed.' }, 405);
       if (request.headers.get('origin') !== origin) return json({ error: 'That request didn\'t come from this site.' }, 403);
       let sent; try { sent = await request.json(); } catch { sent = null; }
-      return json(await content.save(me, m[1], m[2], sent ?? {}));
+      return json(await content[m[3] ? 'act' : 'save'](me, m[1], m[2], sent ?? {}));
     } catch (e) {
       if (e instanceof Refused) return json({ error: e.message }, e.status);
       if (e instanceof SaveConflict) return json({ error: e.message, conflict: true }, 409);
@@ -137,7 +140,14 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return redirect('/account/sign-in?to=' + encodeURIComponent(encodeURI(path)));
     if (!me.may.includes('open-drafts')) return forbidden();
-    if (path === '/cms' || path === '/cms/') return respond(pages.cmsPage({ me, entries: await content.list(me), collections: content.collections(me) }));
+    const collections = content.collections(me), url = new URL(request.url), shown = async more => ({ me, collections, groups, entries: await content.list(me), now: now(), ...more });
+    if (path === '/cms' || path === '/cms/') return respond(admin.dashboard(await shown()));
+    const list = /^\/cms\/content\/([^/]+)$/.exec(path), of = list && collections.find(c => c.name === list[1]);
+    if (of) return respond(admin.contentPage(await shown({ of, ask: Object.fromEntries(url.searchParams) })));
+    if (path === '/cms/roles' || path === '/cms/activity') {
+      if (!me.may.includes('manage-people')) return forbidden();
+      return respond(path === '/cms/roles' ? admin.rolesPage(await shown({ people: await people.list() })) : admin.activityPage({ me, collections, groups, log: await people.activity() }));
+    }
     const m = /^\/cms\/(?:(?:edit|(history))\/([^/]+)\/([^/]+)|new\/([^/]+))$/.exec(path), name = m && (m[2] ?? m[4]);
     if (!m || !content.collections(me).some(c => c.name === name)) return notFound();
     return respond((m[1] ? pages.historyPage : pages.editorPage)({ collection: name, slug: m[3] ?? '' }), 200, undefined, EDITOR_CSP);
@@ -151,7 +161,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (path === null) return respond(pages.noticePage('Bad address', 'This address can\'t be read.'), 400);
     if (/^\/account(\/|$)/i.test(path)) return account(request, path);
     if (content && path.startsWith('/cms/api/')) return api(request, path);
-    if (content && /^\/cms(\/|\/(edit|new|history)\/.*)?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && /^\/cms(\/|\/(edit|new|history|content)\/.*|\/(roles|activity))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);

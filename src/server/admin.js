@@ -1,0 +1,107 @@
+/* cms.inator: the back office's pages: the dashboard, lists of content, people, roles, and activity. Plain HTML, links,
+   and forms, with no browser JavaScript. What's shown was already narrowed to what this person may see. */
+import { html } from '../html.js';
+import { PERMISSIONS } from '../content/groups.js';
+
+const MAY = { 'open-drafts': 'Write drafts', 'edit-others': 'Edit others\' work', 'mark-ready': 'Approve', publish: 'Publish', 'manage-people': 'Manage people, roles, and settings' };
+const titleOf = e => String(e.values.title ?? e.values.name ?? e.values.label ?? e.slug);
+const day = v => { const t = typeof v === 'number' ? v : Date.parse(String(v ?? '')); return Number.isNaN(t) ? '' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+const hidden = (name, value) => html`<input type="hidden" name="${name}" value="${value}">`;
+const at = e => `/cms/edit/${e.collection}/${e.slug}`;
+
+export function shell({ me, collections, groups, active, title, tools, body, error }) {
+  const link = (to, label) => html`<li><a href="${to}"${active === to && html` aria-current="page"`}>${label}</a></li>`, admin = me.may.includes('manage-people');
+  const plain = collections.filter(c => !['groups', 'settings'].includes(c.name));
+  return html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>
+<link rel="stylesheet" href="/account/admin.css"></head><body><nav class="side" aria-label="CMS"><a class="home" href="/">View the site</a>
+<ul>${link('/cms/', 'Dashboard')}</ul>${plain.length > 0 && html`<h2>Content</h2><ul>${plain.map(c => link(`/cms/content/${c.name}`, c.label))}</ul>`}
+${admin && html`<h2>Running it</h2><ul>${link('/account/people', 'People')}${collections.some(c => c.name === 'groups') && link('/cms/roles', 'Roles')}${collections.length > 0 && link('/cms/activity', 'Activity')}${collections.some(c => c.name === 'settings') && link('/cms/edit/settings/site', 'Settings')}</ul>`}
+<p class="me"><a href="/account">${me.person.name || 'Your account'}</a><span>${me.groups.length ? me.granted.map(g => groups.get(g)?.label ?? g).join(', ') : 'No role yet'}</span></p></nav>
+<main><header><h1>${title}</h1>${tools}</header>${error && html`<p class="error" role="alert">${error}</p>`}${body}</main></body></html>`;
+}
+
+/** Where an entry stands: [word, tone]. */
+function standingOf(e) {
+  if (e.onSite === null) return { draft: ['Draft', 'quiet'], review: ['In review', 'warm'], ready: ['Approved', 'good'] }[e.draft?.stage ?? 'draft'];
+  return { published: ['Published', 'good'], scheduled: [`Scheduled for ${day(e.values.published)}`, 'cool'], off: ['Off the site', 'quiet'] }[e.onSite];
+}
+const tag = ([word, tone]) => html`<span class="tag ${tone}">${word}</span>`;
+const marks = (e, groups) => html`${tag(standingOf(e))}${e.onSite && e.draft && html` ${tag([{ draft: 'Changes drafted', review: 'Changes in review', ready: 'Changes approved' }[e.draft.stage], 'warm'])}`}${e.visibility === 'unlisted' && html` ${tag(['Unlisted', 'cool'])}`}${e.visibility === 'groups' && html` ${tag([`Only ${e.groups.map(g => groups.get(g)?.label ?? g).join(', ') || 'nobody'}`, 'lock'])}`}`;
+
+export function dashboard({ me, collections, groups, entries, now }) {
+  const can = p => me.may.includes(p), articles = entries.filter(e => e.collection === 'articles').length ? entries.filter(e => e.collection === 'articles') : entries;
+  const waiting = entries.filter(e => e.draft && e.draft.stage !== 'draft' && e.mayEdit), mine = entries.filter(e => e.draft && e.mine), soon = entries.filter(e => e.onSite === 'scheduled');
+  const latest = articles.filter(e => e.onSite === 'published' && e.values.published).sort((a, b) => Date.parse(b.values.published) - Date.parse(a.values.published)).slice(0, 5);
+  const rows = (list, none) => list.length ? html`<ul class="lines">${list.map(e => html`<li><a href="${at(e)}">${titleOf(e)}</a> <span>${marks(e, groups)}</span></li>`)}</ul>` : html`<p class="note">${none}</p>`;
+  const n = (label, count, to) => html`<li><a href="${to}"><strong>${count}</strong> ${label}</a></li>`, first = collections.find(c => c.name === 'articles') ?? collections[0], to = q => `/cms/content/${first?.name}${q}`;
+  return shell({ me, collections, groups, active: '/cms/', title: `Hello${me.person.name ? `, ${me.person.name.split(' ')[0]}` : ''}`, tools: first?.create && html`<a class="main" href="/cms/new/${first.name}">New ${first.one.toLowerCase()}</a>`, body: html`
+${!me.person.name && html`<p class="error">Add your name on <a href="/account">your account page</a>, so your edits carry it.</p>`}
+<ul class="counts">${n('published', articles.filter(e => e.onSite === 'published').length, to('?status=published'))}${n('in review', articles.filter(e => e.draft?.stage === 'review').length, to('?status=review'))}${n('drafts', articles.filter(e => e.draft?.stage === 'draft').length, to('?status=draft'))}${n('scheduled', articles.filter(e => e.onSite === 'scheduled').length, to('?status=scheduled'))}</ul>
+<div class="panels">${(can('edit-others') || can('mark-ready')) && html`<section><h2>Waiting for you</h2>${rows(waiting, 'Nothing is waiting for review.')}</section>`}
+<section><h2>Your work in progress</h2>${rows(mine, 'No drafts. A good day to start one.')}</section>
+<section><h2>Coming up</h2>${rows(soon, 'Nothing is scheduled.')}</section><section><h2>Latest on the site</h2>${rows(latest, 'Nothing is published yet.')}</section></div>` });
+}
+
+export function contentPage({ me, collections, groups, entries, of, ask }) {
+  const all = entries.filter(e => e.collection === of.name), has = f => of.fields.some(x => x.name === f), flat = s => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
+  const named = (collection, id) => { const e = entries.find(x => x.collection === collection && x.slug === id); return e ? titleOf(e) : id; };
+  const holds = (e, f, v) => [].concat(e.values[f] ?? []).map(String).includes(v), dated = has('published'), words = flat(ask.q ?? '').split(/\s+/).filter(Boolean);
+  const STATUS = { published: ['Published', e => e.onSite === 'published'], scheduled: ['Scheduled', e => e.onSite === 'scheduled'], off: ['Off the site', e => e.onSite === 'off'], draft: ['Drafts', e => e.draft?.stage === 'draft'], review: ['In review', e => e.draft?.stage === 'review'], ready: ['Approved', e => e.draft?.stage === 'ready'], restricted: ['Restricted', e => e.visibility === 'groups'], mine: ['Mine', e => e.mine] };
+  const test = Object.hasOwn(STATUS, ask.status ?? '') ? STATUS[ask.status][1] : () => true;
+  const shown = all.filter(e => test(e) && (!ask.tag || holds(e, 'tags', ask.tag)) && (!ask.author || holds(e, 'authors', ask.author)) && words.every(w => flat(titleOf(e) + ' ' + e.slug + ' ' + (e.values.excerpt ?? e.values.summary ?? '')).includes(w)));
+  const sort = ask.sort ?? (dated ? 'newest' : 'title'), when = e => Date.parse(e.values.published ?? '') || (e.onSite === null ? Infinity : 0);
+  shown.sort((a, b) => (sort === 'title' ? 0 : (when(b) === when(a) ? 0 : when(b) > when(a) ? 1 : -1) * (sort === 'oldest' ? -1 : 1)) || titleOf(a).localeCompare(titleOf(b)));
+  const select = (name, label, options) => html`<label>${label} <select name="${name}"><option value="">Any</option>${options.map(([v, l]) => html`<option value="${v}"${ask[name] === v && html` selected`}>${l}</option>`)}</select></label>`;
+  const used = f => [...new Set(all.flatMap(e => [].concat(e.values[f] ?? []).map(String)))].map(v => [v, named(f === 'authors' ? 'people' : f, v)]).sort((a, b) => a[1].localeCompare(b[1]));
+  const count = id => entries.filter(e => e.collection === 'articles' && holds(e, 'tags', id)).length;
+  return shell({ me, collections, groups, active: `/cms/content/${of.name}`, title: of.label, tools: of.create && html`<a class="main" href="/cms/new/${of.name}">New ${of.one.toLowerCase()}</a>`, body: html`
+<form class="filter" role="search"><label>Find <input type="search" name="q" value="${ask.q ?? ''}"></label>${select('status', 'Status', Object.entries(STATUS).map(([k, [l]]) => [k, l]))}
+${has('tags') && select('tag', 'Tag', used('tags'))}${has('authors') && select('author', 'Author', used('authors'))}
+<label>Sort <select name="sort">${[...(dated ? [['newest', 'Newest'], ['oldest', 'Oldest']] : []), ['title', 'Title']].map(([v, l]) => html`<option value="${v}"${sort === v && html` selected`}>${l}</option>`)}</select></label><button>Show</button>${Object.values(ask).some(Boolean) && html` <a href="/cms/content/${of.name}">Clear</a>`}</form>
+<p class="note" role="status">${shown.length === all.length ? `${all.length} in all` : `${shown.length} of ${all.length}`}</p>
+${shown.length > 0 && html`<div class="scroll"><table><thead><tr><th scope="col">Title</th><th scope="col">Status</th>${has('authors') && html`<th scope="col">Authors</th>`}${has('tags') && html`<th scope="col">Tags</th>`}${dated && html`<th scope="col">Date</th>`}${of.name === 'tags' && html`<th scope="col">Articles</th>`}<th scope="col"><span class="sr">History</span></th></tr></thead>
+<tbody>${shown.map(e => html`<tr><th scope="row"><a href="${at(e)}">${titleOf(e)}</a>${!e.mayEdit && html` <span class="note">read only</span>`}</th><td>${marks(e, groups)}</td>${has('authors') && html`<td>${[].concat(e.values.authors ?? []).map(a => named('people', String(a))).join(', ')}</td>`}
+${has('tags') && html`<td>${[].concat(e.values.tags ?? []).map((t, i) => html`${i > 0 && ', '}<a href="?tag=${t}">${named('tags', String(t))}</a>`)}</td>`}${dated && html`<td class="date">${day(e.values.published)}</td>`}${of.name === 'tags' && html`<td><a href="/cms/content/articles?tag=${e.slug}">${count(e.slug)}</a></td>`}<td><a href="/cms/history/${e.collection}/${e.slug}" aria-label="History of ${titleOf(e)}">History</a></td></tr>`)}</tbody></table></div>`}` });
+}
+
+export function rolesPage({ me, collections, groups, entries, people }) {
+  const can = (g, p) => (g.may.includes(p) ? 'Yes' : groups.permissions([g.id]).includes(p) ? 'Included' : ''), drafts = entries.filter(e => e.collection === 'groups' && e.draft);
+  return shell({ me, collections, groups, active: '/cms/roles', title: 'Roles', tools: html`<a class="main" href="/cms/new/groups">New role</a>`, body: html`
+<p>What each role may do in the CMS, and which private area it opens. A role can include others, and then has everything they have. Changes work as soon as they're published.</p>
+${drafts.length > 0 && html`<p class="error">Changed, but not published yet: ${drafts.map((e, i) => html`${i > 0 && ', '}<a href="${at(e)}">${titleOf(e)}</a>`)}</p>`}
+<div class="scroll"><table class="matrix"><thead><tr><th scope="col">Role</th>${PERMISSIONS.map(p => html`<th scope="col">${MAY[p]}</th>`)}<th scope="col">Private area</th><th scope="col">People</th></tr></thead>
+<tbody>${groups.list.map(g => { const inIt = people.filter(p => p.granted.includes(g.id)); return html`<tr><th scope="row"><a href="/cms/edit/groups/${g.id}">${g.label}</a><p class="note">${g.description}</p>${g.includes.length > 0 && html`<p class="note">Includes ${g.includes.map(i => groups.get(i).label).join(', ')}</p>`}</th>
+${PERMISSIONS.map(p => { const c = can(g, p); return html`<td class="${c.toLowerCase()}">${c ? html`<span aria-hidden="true">✓</span> ${c === 'Included' ? html`<small>included</small>` : html`<span class="sr">Yes</span>`}` : html`<span class="sr">No</span>`}</td>`; })}
+<td>${g.gate ? html`<a href="${g.gate}">${g.gate}</a>` : html`<span class="note">none</span>`}</td><td>${inIt.length ? inIt.map(p => p.name || p.emails[0]).join(', ') : html`<span class="note">nobody</span>`}</td></tr>`; })}</tbody></table></div>
+<h2>On a single article</h2><p>Each entry can narrow or widen this for itself: <strong>Who can read it</strong> keeps it for a role, and <strong>Also edited by</strong> lets a person or a role change it. Both are in the editor.</p>` });
+}
+
+export const peoplePage = ({ me, collections, people, groups, error }) => shell({ me, collections, groups, active: '/account/people', title: 'People', error, body: html`
+<details class="add"${error && html` open`}><summary>Add someone</summary><form method="post" action="/account/people" class="filter"><label>Name <input name="name" required maxlength="100"></label><label>Email <input name="email" type="email" required></label>
+<label>Role <select name="group"><option value="">None yet</option>${groups.list.map(g => html`<option value="${g.id}">${g.label}</option>`)}</select></label><button>Add</button></form><p class="note">They sign in with that address, and find their role waiting. No email is sent.</p></details>
+<p>Choose each person's roles. A change works at once. Some roles include others; those are listed too.</p>
+<ul class="people">${people.map(p => { const all = groups.expand(p.granted), name = p.name || p.emails[0], may = groups.permissions(p.granted); return html`<li><h2>${p.name || '(no name yet)'} <span class="note">${p.emails.join(', ')}</span></h2>
+<div class="row" role="group" aria-label="Roles for ${name}">${groups.list.map(g => { const on = p.granted.includes(g.id); return html`<form method="post" action="/account/people">${hidden('person', p.id)}${hidden('group', g.id)}${hidden('on', on ? '' : '1')}<button aria-pressed="${on}">${g.label}</button></form>`; })}</div>
+<p class="note">Can read: ${all.length ? all.map(id => groups.get(id).label).join(', ') : 'public pages only'}${may.length > 0 && html`. May: ${may.map(m => MAY[m].toLowerCase()).join(', ')}`}</p>
+<form method="post" action="/account/people" class="row">${hidden('person', p.id)}<label for="entry-${p.id}">Their byline</label><input id="entry-${p.id}" name="entry" value="${p.entry ?? ''}" placeholder="none"> <button aria-label="Save the byline for ${name}">Save</button></form></li>`; })}</ul>` });
+
+const DID = { grant: ['gave', 'the role'], revoke: ['removed', 'from the role'], 'set-entry': ['linked', 'to the byline'], 'add-method': ['added for', 'the sign-in'], 'remove-method': ['removed for', 'the sign-in'], 'add-person': ['added', ''] };
+export const activityPage = ({ me, collections, groups, log }) => shell({ me, collections, groups, active: '/cms/activity', title: 'Activity', body: html`<p>Changes to people and roles, newest first. Changes to content are in each entry's history.</p>
+<div class="scroll"><table><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th></tr></thead><tbody>${log.map(l => { const [verb, what] = DID[l.action] ?? [l.action, '']; return html`<tr><td class="date"><time datetime="${new Date(l.at).toISOString()}">${new Date(l.at).toISOString().slice(0, 16).replace('T', ' ')} UTC</time></td><td>${l.actor || 'Setup'}</td><td>${verb} ${l.person || 'someone'} ${l.detail || l.action === 'add-person' ? what : 'to no byline'} ${l.detail && html`<strong>${groups.get(l.detail)?.label ?? l.detail}</strong>`}</td></tr>`; })}</tbody></table></div>` });
+
+export const STYLE = `:root{color-scheme:light dark;--bg:light-dark(#f4f5f3,#121719);--panel:light-dark(#fff,#1b2225);--ink:light-dark(#1a2529,#e8ebe9);--soft:light-dark(#566367,#a0adb0);--line:light-dark(#dcdfda,#2e393d);--accent:light-dark(#a33d15,#f2a071);--side:#12303d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:.95rem/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:grid;grid-template-columns:14rem minmax(0,1fr);min-height:100vh}
+a{color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}h1{font-size:1.6rem;margin:0}h2{font-size:1rem;margin:0 0 .6rem}
+.side{background:var(--side);color:#dfe8ea;padding:1.25rem 0;display:flex;flex-direction:column}.side a{color:inherit;text-decoration:none;display:block;padding:.42rem 1.25rem}.side ul{list-style:none;margin:0;padding:0}.side h2{font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:#9db4bc;padding:0 1.25rem;margin:1.4rem 0 .3rem}.side a:hover{background:#ffffff14}.side a[aria-current]{background:#ffffff1f;font-weight:600;box-shadow:inset 3px 0 #f2a071}.side .home{color:#9db4bc;margin-bottom:.6rem}.side .me{margin:auto 0 0;padding-top:2rem}.side .me span{display:block;padding:0 1.25rem;color:#9db4bc;font-size:.82rem}
+main{padding:1.75rem 2rem 4rem;max-width:80rem;width:100%}header{display:flex;flex-wrap:wrap;gap:1rem;justify-content:space-between;align-items:center;margin-bottom:1.4rem}
+button,input,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:.4rem .7rem}button{cursor:pointer}button:hover{border-color:var(--accent)}a.main{background:var(--accent);color:light-dark(#fff,#1a120d);text-decoration:none;font-weight:600;border-radius:6px;padding:.5rem 1rem}button[aria-pressed=true]{background:var(--accent);color:light-dark(#fff,#1a120d);border-color:transparent;font-weight:600}
+.note,small{color:var(--soft);font-size:.85rem;font-weight:400;margin:.2rem 0}.error{border-left:4px solid var(--accent);background:var(--panel);padding:.6rem .9rem}
+.counts{list-style:none;display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:1rem;padding:0;margin:0 0 1.5rem}.counts a{display:block;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem 1.2rem;text-decoration:none;color:var(--soft)}.counts a:hover{border-color:var(--accent)}.counts strong{display:block;font-size:2rem;line-height:1.1;color:var(--ink);font-weight:650}
+.panels{display:grid;grid-template-columns:repeat(auto-fit,minmax(21rem,1fr));gap:1rem}.panels section,.people>li,.add{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1.1rem 1.25rem}.lines{list-style:none;margin:0;padding:0}.lines li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.2rem 1rem;padding:.5rem 0;border-top:1px solid var(--line)}.lines a{font-weight:600;text-decoration:none}.lines a:hover{text-decoration:underline}
+.tag{display:inline-block;font-size:.76rem;font-weight:600;border-radius:99px;padding:.1rem .6rem;white-space:nowrap;background:var(--line)}.good{background:light-dark(#d9eedd,#1d4428);color:light-dark(#17512a,#bfeccb)}.warm{background:light-dark(#fce6c4,#50390f);color:light-dark(#6b4100,#ffdc9c)}.cool{background:light-dark(#dae8f5,#1c3b55);color:light-dark(#1b4670,#bfdcf7)}.lock{background:light-dark(#ebdff3,#40284f);color:light-dark(#542a70,#e2c6f3)}
+.filter{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center}.filter label{color:var(--soft);font-size:.85rem}.filter select,.filter input{font-size:.95rem;color:var(--ink);margin-left:.25rem;max-width:12rem}
+.scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:0 0 1.5rem}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.65rem .9rem;vertical-align:top;border-top:1px solid var(--line)}thead th{border:0;font-size:.78rem;color:var(--soft);vertical-align:bottom}tbody th{font-weight:600;min-width:13rem}tbody th a{text-decoration:none}tbody th a:hover{text-decoration:underline}.date{white-space:nowrap;color:var(--soft)}.matrix td:is(.yes,.included){color:light-dark(#17512a,#bfeccb);font-weight:700}.matrix .included{opacity:.75}
+.people{list-style:none;padding:0;display:grid;gap:1rem}.row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}.row form{margin:0}.people .row{margin:.5rem 0}.add{margin-bottom:1rem}.add summary{cursor:pointer;font-weight:600}.add form{margin-top:.8rem}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(max-width:48rem){body{grid-template-columns:1fr;grid-template-rows:auto 1fr}.side ul{display:flex;flex-wrap:wrap}.side a{padding:.35rem 1rem}.side h2{margin:.5rem 0 0;padding:0 1rem}.side .me{padding-top:.5rem}main{padding:1.25rem 1rem 3rem}}`;

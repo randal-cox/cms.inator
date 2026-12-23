@@ -73,15 +73,33 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     it's refused if someone has saved since. It needs the same permission as editing.
 33. **Fields are compared as fields, then text by paragraph and word.** "Show the file itself" gives the line-by-line view.
 
+## Publishing, roles, and the demo magazine (23 Dec 2026)
+
+34. **A draft moves through Draft, In review, and Approved,** kept as Sveltia's own three labels on its pull request.
+    Changing an approved draft sends it back to review.
+35. **Publish merges the pull request.** It needs `publish` and the right to edit that entry, is refused if the draft has
+    changed since you looked, and is refused if it touches any other file. **This gives the GitHub App the right to
+    merge to `main`.** Please check this one first.
+36. **An editor may publish without a separate Approve.** Approving is for sites that want two steps.
+37. **Taking an entry off the site** sets `draft: true` in it and publishes that. Nothing is deleted, and it can be put
+    back. "Discard draft" closes the pull request; GitHub keeps its versions.
+38. **A `published` date to come schedules an entry.** The simulator notices by itself. A real site will need a build at
+    least daily.
+39. **A new role, Staff writers,** may publish their own work and nobody else's.
+40. **Roles are edited like any entry,** and hold once published. Giving a person a role works at once.
+41. **Admins can add someone by email before they sign in.** No email is sent to them.
+42. **cms.inator can build a whole site** (front page, tags, people, search, feeds), as `src/site/`. It's optional: KR
+    keeps its own pages.
+43. **Private areas have front pages listing what's inside,** and nothing public says those entries exist.
+
 ## Still open
+
+- **Deleting an entry for good, and renaming its address.** Neither exists. Taking it off the site covers most cases.
 
 - **History of removed entries.** An entry taken off the site can't be opened, so its history can't either.
 
 - **Pictures.** The editor can't upload one yet, so the demo leaves out the Figure button.
 - **From draft.inator:** a signal when its text changes (we look once a second for now).
-
-- **Publishing from the site.** Merging still happens on GitHub. People without a GitHub account will need a Publish
-  button, and that means deciding how the App may merge.
 
 - **Which service emails the codes** (question 7). Nothing needs it until there's a real site.
 - **The licence.** `yaml.js` came from draft.inator, which is MIT. This repository has none yet.

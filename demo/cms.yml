@@ -3,11 +3,14 @@ config: admin/config.yml
 groups: content/groups
 people: people
 addresses:
-  essays: "/essays/{slug}/"
+  articles: "/articles/{slug}/"
+  tags: "/tags/{slug}/"
   people: "/people/{slug}/"
-  topics: "/topics/{slug}/"
+  pages: "/{slug}/"
 needs:
   groups: manage-people
+  settings: manage-people
+  pages: edit-others
 github:
   owners: ["@example/publishers"]
   groups: { curators: "@example/curators" }

@@ -26,6 +26,8 @@ try {
   root.replaceChildren();
   mountEntry(root, { ...entry, collection, slug, site, draft: { mountEditor, renderArticle }, editorOptions: { openFiles: true, ...host.options }, storage: localStorage,
     save: (text, sha, to) => ask(at(to), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, sha }) }),
+    act: (action, sha) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, sha }) }),
+    moved: (action, r) => { if (r.gone) location.href = `/cms/content/${name}`; else location.reload(); },
     saved: to => { if (!slug) history.replaceState(null, '', `/cms/edit/${name}/${encodeURIComponent(to)}`); } });
   document.title = `${slug || 'New ' + collection.one.toLowerCase()} · Editing`;
 } catch (e) { stop(e.message); }

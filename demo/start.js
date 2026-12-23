@@ -1,22 +1,62 @@
-// The demo site: invented people and pages, shaped like a small research site with gated areas.
+// The demo site: Low Water, an invented magazine, with its people, roles, and work in progress.
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import { folderAssets, simulateSite } from '../src/sim/site.js';
 import { listFiles, readSite } from '../tools/read-site.js';
+import { options } from './site/cms/host.js';
 
 const here = p => fileURLToPath(new URL(p, import.meta.url));
 export const PEOPLE = [
-  ['ada@example.org', 'Ada Admin', 'admins', 'ada'], ['cleo@example.org', 'Cleo Curator', 'curators', 'cleo'],
-  ['colin@example.org', 'Colin Contributor', 'contributors', 'colin'], ['mia@example.org', 'Mia Member', 'members'], ['nora@example.org', 'Nora Newcomer', null]
+  ['ada@example.org', 'Ada Quill', 'admins', 'ada'], ['cleo@example.org', 'Cleo Marsh', 'curators', 'cleo'],
+  ['wren@example.org', 'Wren Halloran', 'writers', 'wren'], ['tomas@example.org', 'Tomas Vane', 'writers', 'tomas'],
+  ['colin@example.org', 'Colin Reed', 'contributors', 'colin'], ['mia@example.org', 'Mia Sands', 'members'], ['nora@example.org', 'Nora Finch', null]
 ];
-export async function startDemo({ origin }) {
+const DRAFTS = [
+  { by: 'colin', slug: 'the-man-who-counts-geese', action: 'submit', text: `---
+title: The man who counts geese
+excerpt: Every October, one person walks out at dawn and counts to eleven thousand.
+authors: [colin]
+tags: [fieldwork, weather]
+---
+
+You don't count geese one at a time. You learn what a hundred looks like, and then you count hundreds.
+
+## A hundred
+
+He practises in summer, with rice. A handful on a dark table, a glance, a guess, and then the slow business of checking.
+
+## Dawn
+
+They leave together, and for about four minutes the sky is all geese. He doesn't write anything down until it's over. Then he writes one number, and doesn't change it.
+` },
+  { by: 'wren', slug: 'a-village-called-nowhere', text: `---
+title: A village called Nowhere
+excerpt: The first of two promising leads.
+authors: [wren]
+tags: [maps]
+---
+
+The bus driver had heard of it. That was the first good sign.
+` },
+  { by: 'colin', slug: 'the-names-of-mud', action: 'submit', change: t => t.replace('- **Sunday mud**', '- **Glimmer**: looks like water. Is mud.\n- **Sunday mud**') }
+];
+
+/** `drafts`: also start with some work in progress, for looking round. Tests leave it out. */
+export async function startDemo({ origin, drafts = false }) {
   const { site: settings, groups } = readSite(here('.')), files = Object.fromEntries(listFiles(here('.')).filter(f => /^(content|admin)\/|^cms\.yml$/.test(f)).map(f => [f, fs.readFileSync(here(f), 'utf8')]));
-  const site = simulateSite({ origin, groups: groups.definitions, assets: folderAssets(here('site')), site: settings, files });
+  const site = simulateSite({ origin, groups: groups.definitions, assets: folderAssets(here('site')), site: settings, files, render: options.render }), ids = {};
   for (const [email, name, group, entry] of PEOPLE) {
     const id = await site.people.personWithEmail(email);
+    if (entry) ids[entry] = id;
     await site.people.rename(id, name);
     if (group) await site.people.setGrant({ actor: null, person: id, group, on: true });
     if (entry) await site.people.setEntry({ actor: null, person: id, entry });
+  }
+  if (drafts) for (const d of DRAFTS) {
+    const me = await site.people.whoami(await site.people.startSession(ids[d.by])), now = d.change && await site.content.open(me, 'articles', d.slug);
+    const { sha } = await site.content.save(me, 'articles', d.slug, { text: d.text ?? d.change(now.text), sha: now?.sha ?? null });
+    if (d.action) await site.content.act(me, 'articles', d.slug, { action: d.action, sha });
+    await site.people.endAllSessions(ids[d.by]);
   }
   return site;
 }

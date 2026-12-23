@@ -123,5 +123,22 @@ export function createPeople({ db, groups, now = Date.now }) {
     return people.results.map(p => ({ ...p, emails: of(emails, p.id, 'label'), granted: of(grants, p.id, 'group_id') }));
   }
 
-  return { personFor, link, personWithEmail, methods, unlink, startSession, endSession, endAllSessions, whoami, rename, setEntry, setGrant, list };
+  /** An admin adds someone before they've ever signed in: they'll find their name and role waiting. */
+  async function add({ actor, email, name, group }) {
+    const e = normalEmail(email);
+    if (!e) throw new Refused('Enter an email address, such as name@example.org.');
+    if (await personFor('email', e)) throw new Refused('Someone with that address is already here.', 409);
+    if (group && !groups.get(group)) throw new Refused('There\'s no such role.', 404);
+    if (!String(name ?? '').trim()) throw new Refused('Enter their name.');
+    const id = await personWithEmail(e);
+    await rename(id, name); await log(actor, 'add-person', id, '').run();
+    if (group) await setGrant({ actor, person: id, group, on: true });
+    return id;
+  }
+
+  /** What was changed about who may do what, newest first. */
+  const activity = async (limit = 100) => (await q(`SELECT l.at, l.action, l.detail, a.name AS actor, p.name AS person FROM access_log l
+    LEFT JOIN people a ON a.id = l.actor LEFT JOIN people p ON p.id = l.person_id ORDER BY l.at DESC, l.rowid DESC LIMIT ?`, limit).all()).results;
+
+  return { add, activity, personFor, link, personWithEmail, methods, unlink, startSession, endSession, endAllSessions, whoami, rename, setEntry, setGrant, list };
 }

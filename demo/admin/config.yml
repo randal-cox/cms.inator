@@ -4,23 +4,37 @@ publish_mode: editorial_workflow
 media_folder: static/uploads
 public_folder: /uploads
 collections:
-  - name: essays
-    label: Essays
-    label_singular: Essay
-    folder: content/essays
+  - name: articles
+    label: Articles
+    label_singular: Article
+    folder: content/articles
     create: true
     fields:
       - { name: title, label: Title, widget: string, required: true }
-      - { name: excerpt, label: Excerpt, widget: text, required: false, hint: "One or two sentences, for lists." }
-      - { name: published, label: Published, widget: datetime, required: false }
+      - { name: subtitle, label: Subtitle, widget: string, required: false }
+      - { name: excerpt, label: Excerpt, widget: text, required: false, hint: "One or two sentences, for lists, feeds, and search engines." }
+      - { name: published, label: Published, widget: datetime, time_format: false, required: false, hint: "A date to come schedules it. Left empty, it's the day you publish." }
       - { name: authors, label: Authors, widget: relation, collection: people, value_field: "{{slug}}", display_fields: [name], multiple: true, required: true }
-      - { name: topics, label: Topics, widget: relation, collection: topics, value_field: "{{slug}}", display_fields: [title], multiple: true, required: false }
+      - { name: tags, label: Tags, widget: relation, collection: tags, value_field: "{{slug}}", display_fields: [title], multiple: true, required: false }
+      - { name: featured, label: Feature on the front page, widget: boolean, required: false }
       - { name: visibility, label: Who can read it, widget: string, required: false }
       - { name: editors, label: Also edited by, widget: list, required: false }
+      - { name: draft, label: Off the site, widget: hidden, required: false }
+      - { name: body, label: Text, widget: markdown }
+  - name: tags
+    label: Tags
+    label_singular: Tag
+    folder: content/tags
+    create: true
+    fields:
+      - { name: title, label: Title, widget: string, required: true }
+      - { name: summary, label: Summary, widget: text, required: false, hint: "One line, for the list of tags." }
+      - { name: order, label: Order, widget: number, required: false }
+      - { name: draft, label: Off the site, widget: hidden, required: false }
       - { name: body, label: Text, widget: markdown }
   - name: people
-    label: People
-    label_singular: Person
+    label: Bylines
+    label_singular: Byline
     folder: content/people
     extension: yml
     format: yaml
@@ -29,18 +43,24 @@ collections:
       - { name: name, label: Name, widget: string, required: true }
       - { name: role, label: Role, widget: string, required: false }
       - { name: bio, label: About, widget: text, required: false }
-  - name: topics
-    label: Topics
-    label_singular: Topic
-    folder: content/topics
+      - { name: draft, label: Off the site, widget: hidden, required: false }
+  - name: pages
+    label: Pages
+    label_singular: Page
+    folder: content/pages
     create: true
     fields:
       - { name: title, label: Title, widget: string, required: true }
+      - { name: excerpt, label: Excerpt, widget: text, required: false }
+      - { name: menu, label: Show in the menu, widget: boolean, required: false }
       - { name: order, label: Order, widget: number, required: false }
+      - { name: visibility, label: Who can read it, widget: string, required: false }
+      - { name: editors, label: Also edited by, widget: list, required: false }
+      - { name: draft, label: Off the site, widget: hidden, required: false }
       - { name: body, label: Text, widget: markdown }
   - name: groups
-    label: Groups
-    label_singular: Group
+    label: Roles
+    label_singular: Role
     folder: content/groups
     extension: yml
     format: yaml
@@ -48,6 +68,18 @@ collections:
     fields:
       - { name: label, label: Name, widget: string, required: true }
       - { name: description, label: Description, widget: text, required: false }
-      - { name: gate, label: Address it opens, widget: string, required: false, hint: "Such as /members/" }
-      - { name: includes, label: Also gets everything of, widget: relation, collection: groups, value_field: "{{slug}}", display_fields: [label], multiple: true, required: false }
-      - { name: may, label: May, widget: select, multiple: true, required: false, options: [open-drafts, edit-others, mark-ready, publish, manage-people] }
+      - { name: gate, label: Private area it opens, widget: string, required: false, hint: "An address such as /members/. Pages for this role live there." }
+      - { name: includes, label: Also gets everything of, label_singular: role, widget: relation, collection: groups, value_field: "{{slug}}", display_fields: [label], multiple: true, required: false }
+      - { name: may, label: May, label_singular: permission, widget: select, multiple: true, required: false, options: [{ value: open-drafts, label: Write drafts }, { value: edit-others, label: "Edit others' work" }, { value: mark-ready, label: Approve }, { value: publish, label: Publish }, { value: manage-people, label: "Manage people, roles, and settings" }] }
+  - name: settings
+    label: Settings
+    label_singular: Settings
+    folder: content/settings
+    extension: yml
+    format: yaml
+    create: false
+    fields:
+      - { name: title, label: Site name, widget: string, required: true }
+      - { name: tagline, label: Tagline, widget: string, required: false }
+      - { name: description, label: Description, widget: text, required: false, hint: "For search engines and feeds." }
+      - { name: footer, label: Footer, widget: string, required: false }

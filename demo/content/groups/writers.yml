@@ -1,0 +1,4 @@
+label: Staff writers
+description: Publish their own work without waiting for an editor
+includes: [contributors]
+may: [publish]

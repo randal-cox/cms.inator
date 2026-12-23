@@ -13,15 +13,22 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
   const app = { appId: '1', installationId: '2', privateKey: keys.privateKey.export({ type: 'pkcs1', format: 'pem' }) };
   const commits = new Map(), branches = new Map(), pulls = [], tokens = new Map(), calls = [], asked = [];
   const iso = () => new Date(now()).toISOString();
-  function commit(branch, change, { message, author }) {
+  function commit(branch, change, { message, author }, from = null) {
     const parent = branches.get(branch), sha = newSha();
-    commits.set(sha, { sha, parents: parent ? [parent] : [], files: { ...commits.get(parent)?.files, ...change }, message, author: { ...author, date: iso() } });
+    commits.set(sha, { sha, parents: [parent, from].filter(Boolean), files: { ...commits.get(parent)?.files, ...change }, message, author: { ...author, date: iso() } });
     branches.set(branch, sha);
     return sha;
   }
   commit(base, files, { message: 'The site', author: { name: 'Site', email: 'site@example.org' } });
+  // Where a branch left the site, and so what each side has changed since.
+  const line = sha => { const out = []; for (let c = commits.get(sha); c; c = commits.get(c.parents[0])) out.push(c.sha); return out; };
+  function changes(pr) {
+    const head = pr.state === 'open' ? branches.get(pr.head) : pr.headSha, site = new Set(line(branches.get(pr.base))), from = commits.get(line(head).find(s => site.has(s))).files, to = commits.get(head).files, now = at(pr.base).files;
+    const mine = Object.keys({ ...from, ...to }).filter(p => from[p] !== to[p]);
+    return { files: Object.fromEntries(mine.map(p => [p, to[p]])), clash: mine.some(p => now[p] !== from[p] && now[p] !== to[p]) };
+  }
   const at = ref => commits.get(branches.get(ref) ?? ref);
-  const show = pr => ({ ...pr, html_url: `${web}/${owner}/${repo}/pull/${pr.number}`, head: { ref: pr.head, sha: pr.state === 'open' ? branches.get(pr.head) : pr.headSha }, base: { ref: pr.base }, labels: pr.labels.map(name => ({ name })) });
+  const show = pr => ({ ...pr, node_id: `PR_${pr.number}`, html_url: `${web}/${owner}/${repo}/pull/${pr.number}`, head: { ref: pr.head, sha: pr.state === 'open' ? branches.get(pr.head) : pr.headSha }, base: { ref: pr.base }, labels: pr.labels.map(name => ({ name })) });
 
   function appSigned(jwt) {
     const [h, p, s] = jwt.split('.');
@@ -40,6 +47,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
       return json(201, { token, expires_at: new Date(expires).toISOString() });
     }
     if (!(tokens.get(bearer) > now())) return json(401, { message: 'Bad credentials' });
+    if (u.pathname === '/graphql') { const pr = pulls[body.variables.id.slice(3) - 1]; pr.draft = false; return json(200, { data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } }); }
     const root = `/repos/${owner}/${repo}`;
     if (!u.pathname.startsWith(root + '/')) return json(404, { message: 'Not Found' });
     const p = decodeURIComponent(u.pathname.slice(root.length)), q = u.searchParams;
@@ -64,7 +72,12 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     }
     if (method === 'GET' && p === '/commits') {
       const out = [], path = q.get('path');
-      for (let c = at(q.get('sha') ?? base); c; c = commits.get(c.parents[0])) if (c.files[path] !== commits.get(c.parents[0])?.files[path]) out.push({ sha: c.sha, commit: { message: c.message, author: c.author } });
+      for (let c = at(q.get('sha') ?? base); c;) {
+        // Like Git: where a merge brought in the file as it was on one side, follow that side.
+        const same = c.parents.map(p => commits.get(p)).find(p => p.files[path] === c.files[path]);
+        if (!same && (c.parents.length || c.files[path] !== undefined)) out.push({ sha: c.sha, commit: { message: c.message, author: c.author } });
+        c = same ?? commits.get(c.parents[0]);
+      }
       return json(200, out.slice(0, Number(q.get('per_page') ?? 30)));
     }
     if (method === 'GET' && p === '/pulls') {
@@ -77,20 +90,32 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
       const pr = { number: pulls.length + 1, title: body.title, body: body.body ?? '', head: body.head, base: body.base, draft: !!body.draft, state: 'open', merged_at: null, labels: [], created_at: iso() };
       pulls.push(pr); return json(201, show(pr));
     }
+    if (method === 'GET' && (m = /^\/pulls\/(\d+)\/files$/.exec(p))) return json(200, Object.keys(changes(pulls[m[1] - 1]).files).map(filename => ({ filename })));
+    if (method === 'PUT' && (m = /^\/pulls\/(\d+)\/merge$/.exec(p))) {
+      const pr = pulls[m[1] - 1];
+      if (pr.state !== 'open' || pr.draft || changes(pr).clash) return json(405, { message: 'Pull Request is not mergeable' });
+      if (body.sha !== branches.get(pr.head)) return json(409, { message: 'Head branch was modified. Review and try the merge again.' });
+      return json(200, { merged: true, sha: merge(pr, body.commit_title) });
+    }
+    if (method === 'PATCH' && (m = /^\/pulls\/(\d+)$/.exec(p))) { close(pulls[m[1] - 1]); return json(200, {}); }
+    if (method === 'DELETE' && (m = /^\/git\/refs\/heads\/(.+)$/.exec(p))) return json(branches.delete(m[1]) ? 204 : 404, { message: 'Not Found' });
+    if (method === 'PUT' && (m = /^\/issues\/(\d+)\/labels$/.exec(p))) { pulls[m[1] - 1].labels = body.labels; return json(200, []); }
     if (method === 'POST' && (m = /^\/issues\/(\d+)\/labels$/.exec(p))) { pulls[m[1] - 1].labels.push(...body.labels); return json(200, []); }
     return json(501, { message: `The simulator doesn't do ${method} ${p}` });
   }
+
+  function merge(pr, message = pr.title) {
+    const head = branches.get(pr.head), sha = commit(pr.base, changes(pr).files, { message, author: commits.get(head).author }, head);
+    Object.assign(pr, { state: 'closed', merged_at: iso(), headSha: head });
+    return sha;
+  }
+  const close = pr => { Object.assign(pr, { state: 'closed', headSha: branches.get(pr.head) }); };
 
   return {
     app, fetch, calls, asked, pulls, branches, commits,
     file: (path, ref = base) => at(ref)?.files[path],
     /** What a person does on GitHub: merge or close, usually leaving the branch behind. */
-    merge(number) {
-      const pr = pulls[number - 1], from = at(pr.head), site = at(base).files;
-      commit(base, Object.fromEntries(Object.entries(from.files).filter(([path, text]) => site[path] !== text)), { message: pr.title, author: from.author });
-      Object.assign(pr, { state: 'closed', merged_at: iso(), headSha: from.sha });
-    },
-    close(number) { const pr = pulls[number - 1]; Object.assign(pr, { state: 'closed', headSha: branches.get(pr.head) }); },
+    merge: number => merge(pulls[number - 1]), close: number => close(pulls[number - 1]),
     push: (change, author = { name: 'Someone', email: 's@example.org' }, branch = base) => commit(branch, change, { message: 'Change', author })
   };
 }

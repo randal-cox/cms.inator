@@ -1,4 +1,5 @@
 label: Admins
+description: Everything, including people, roles, and the site's settings
 gate: /admins/
 includes: [curators, studio]
-may: [publish, manage-people]
+may: [manage-people]

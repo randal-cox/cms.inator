@@ -1,4 +1,5 @@
-label: Curators
+label: Editors
+description: Change, approve, and publish anyone's work
 gate: /curators/
-includes: [contributors]
+includes: [writers]
 may: [edit-others, mark-ready]

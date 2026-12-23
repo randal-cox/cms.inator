@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = path.resolve(process.env.CMS_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..'));
 const port = Number(process.argv[2]) || 4330, origin = `http://localhost:${port}`;
 const { startDemo } = await import(pathToFileURL(path.join(root, 'demo/start.js')).href);
-const site = await startDemo({ origin });
+const site = await startDemo({ origin, drafts: true });
 
 const server = http.createServer(async (req, res) => {
   try {

@@ -64,6 +64,7 @@ export function mountEntry(root, o) {
   const status = el('span', { class: 'cms-status', role: 'status' }), prLink = el('span', { class: 'cms-pr' });
   const saveButton = mayEdit && el('button', { type: 'button', class: 'di-primary' }, 'Save');
   const bar = el('header', { class: 'cms-bar' }, el('a', { href: '/cms/' }, 'All content'), el('span', { class: 'cms-kind' }, (isNew ? 'New ' : '') + (isNew ? o.collection.one.toLowerCase() : o.collection.one)), prLink, status, saveButton);
+  const access = o.access && el('details', { class: 'cms-access' }, el('summary', {}, 'Who can see and change this'), el('p', {}, el('strong', {}, 'Can read: '), o.access.read.join(', ')), el('p', {}, el('strong', {}, 'Can change: '), [...o.access.edit.names.map(n => { const p = (o.site.entries[o.site.people] ?? []).find(x => x.slug === n); return String(p?.name ?? n); }), ...o.access.edit.roles].join(', ') || 'nobody yet'));
   const notice = el('div', { class: 'cms-notice', hidden: true }), fields = el('fieldset', { class: 'cms-fields', disabled: !mayEdit }, el('legend', { class: 'di-sr' }, 'Fields'));
   const host = el('div'), text = el('div', { class: 'cms-text' });
   fields.append(host);
@@ -71,11 +72,29 @@ export function mountEntry(root, o) {
   const address = isNew && el('input', { type: 'text', id: 'cms-slug', 'aria-describedby': 'cms-slug-error', spellcheck: 'false', autocomplete: 'off' });
   const addressError = isNew && el('p', { class: 'di-field-error', id: 'cms-slug-error', hidden: true });
   if (isNew) fields.append(el('p', { class: 'cms-slug' }, el('label', { for: 'cms-slug' }, 'Address'), address), addressError);
+  if (access) fields.append(access);
   root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, notice, fields), text);
 
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
+  // The moves this person may make with it, as the server said. It asks itself again when one is pressed.
+  const MOVES = { submit: 'Send for review', approve: 'Approve', return: 'Back to draft', publish: 'Publish', discard: 'Discard draft', unpublish: 'Take off the site', republish: 'Put back on the site' };
+  const ASKS = { discard: 'Set this draft aside? The site stays as it is.', unpublish: 'Take this off the site? You can put it back whenever you like.' };
+  const moves = el('span', { class: 'cms-moves' });
+  let actions = o.actions ?? [];
+  function showMoves() {
+    const list = o.act ? actions : [];
+    moves.replaceChildren(...(o.address ? [el('a', { href: o.address }, 'View')] : []), ...list.map(a => { const b = el('button', { type: 'button', class: a === 'publish' ? 'cms-publish' : null }, MOVES[a]); b.addEventListener('click', () => (ASKS[a] ? ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => { notice.hidden = true; }]) : move(a))); return b; }));
+  }
+  async function move(action) {
+    if (saving) return;
+    if (whole() !== base && action !== 'discard' && !(await save())) return;   // what's published is what's on the screen
+    if (whole() !== base && action === 'discard') store.set(null);
+    say(`${MOVES[action]}…`);
+    try { const r = await o.act(action, sha); base = whole(); api.close(); o.moved(action, r); }
+    catch (e) { say('Not done', 'cms-bad'); ask(e.message, ['Reload', () => location.reload()], ['Close', () => { notice.hidden = true; }]); }
+  }
   const historyAt = () => `/cms/history/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`;
-  const showPr = () => prLink.replaceChildren(...(slug ? [el('a', { href: historyAt() }, 'History')] : []), ...(pr ? [el('a', { href: pr.url, target: '_blank', rel: 'noopener' }, `Draft in review (#${pr.number})`)] : []));
+  const showPr = () => prLink.replaceChildren(...(slug ? [el('a', { href: historyAt() }, 'History')] : []), ...(pr ? [el('a', { href: pr.url, target: '_blank', rel: 'noopener' }, `${{ review: 'In review', ready: 'Approved' }[pr.stage] ?? 'Draft'} (#${pr.number})`)] : []));
   const ask = (message, ...actions) => { notice.replaceChildren(el('p', { role: 'alert' }, message), ...actions.map(([label, act]) => { const b = el('button', { type: 'button' }, label); b.addEventListener('click', act); return b; })); notice.hidden = false; };
   const whole = () => joinFrontMatter({ frontMatter: parts.frontMatter, body: article ? article.text : parts.body });
   const leadName = () => ['title', 'name', 'label'].find(n => o.collection.fields.some(f => f.name === n));
@@ -123,7 +142,7 @@ export function mountEntry(root, o) {
       const to = slug || address.value.trim(), r = await o.save(now, sha, to);
       slug = to; sha = r.sha; pr = r.pr; base = now; conflict = false; notice.hidden = true;
       if (address) address.readOnly = true;
-      store.set(null); showPr(); say('Saved'); o.saved?.(slug);
+      store.set(null); actions = r.actions ?? actions; showPr(); showMoves(); say('Saved'); o.saved?.(slug);
       return true;
     } catch (e) {
       say('Not saved', 'cms-bad');
@@ -139,7 +158,8 @@ export function mountEntry(root, o) {
   const api = { get text() { return whole(); }, get dirty() { return whole() !== base; }, save,
     close() { clearInterval(timer); removeEventListener('beforeunload', onLeave); document.removeEventListener('keydown', onKey); } };
 
-  draw(base); showPr();
+  if (saveButton) saveButton.before(moves); else bar.append(moves);
+  draw(base); showPr(); showMoves();
   if (mayEdit) {
     saveButton.addEventListener('click', save); document.addEventListener('keydown', onKey); addEventListener('beforeunload', onLeave);
     if (address) address.addEventListener('input', () => { slugTouched = true; addressError.hidden = true; });

@@ -1,3 +1,3 @@
 label: Members
-description: Signed-in members
+description: Readers with an account, who get a few longer pieces
 gate: /members/
