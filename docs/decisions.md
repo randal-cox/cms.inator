@@ -443,6 +443,14 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     who can get in, so that waits for a yes (the PRD's third question).
 178. **Someone sent to sign in is told why,** and someone who may not open a page sees who they're signed in as, and can switch. The words are the same
     whether or not a page is there, and name no group. The code page shows the address the code went to, to the browser that asked.
+179. **`cms-inator new` makes a second site** (the PRD's last measure of success). It has five roles, an article, a tag, an About page, a byline,
+    and the Cloudflare files. Most are the demo's own files, copied when it runs. It writes only into an empty folder.
+180. **A site expects cms.inator in a folder beside it,** by a relative path, because there's no published package. Moving either one breaks
+    that. Releasing cms.inator as a package would fix it, and is Randal's to decide.
+181. **`cms-inator serve` runs any site's folder on this computer,** with one made-up person in each role. Nothing is kept, unless `--keep` is
+    given: then what's published is written to the site's files. It never writes over a file changed there meanwhile, and puts its own version
+    in `.cms-inator/not-written/`. Drafts, people, and roles given to them are lost when it stops.
+182. **`leaks` passes over the CMS's own files in a built site,** while they're exactly ours. A comment in one had set off a false alarm.
 
 ## Still open
 

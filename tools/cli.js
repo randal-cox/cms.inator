@@ -6,6 +6,9 @@ import { accessFile, versionsOf } from '../src/content/access.js';
 import { codeowners } from '../src/content/codeowners.js';
 import { findLeaks, isText, unread } from '../src/content/leaks.js';
 import { listFiles, readSite } from './read-site.js';
+import { typed, writeNewSite } from './new-site.js';
+import { startSite } from './serve-site.js';
+import { listen } from '../scripts/listen.js';
 import { firstAdmin } from './first-admin.js';
 import { checkSettings } from './ready.js';
 import { checkGates, checklist } from './gates.js';
@@ -15,7 +18,12 @@ import { parseYaml } from '../src/content/yaml-tree.js';
 import { buildSite } from '../src/site/build.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const HELP = `cms-inator check                 the settings, groups, and every entry's visibility and editors
+const HELP = `cms-inator new <folder> --title "Its name" --by "Your name" [--repo owner/name]
+                                 a new site, ready to look at and change
+cms-inator serve [--port 4330] [--keep] [--no-open]
+                                 the site on this computer, with sign-in, email, and GitHub simulated. --keep: write
+                                 what's published to the site's files. Without it, nothing done there is kept
+cms-inator check                 the settings, groups, and every entry's visibility and editors
 cms-inator access [--write]      access.json: which groups open which gate
 cms-inator access --checklist <https://...>
                                  the steps for a site that Cloudflare Access guards instead of the CMS's sign-in
@@ -36,9 +44,12 @@ cms-inator first-admin <email> [--role <group>]
 
 Without --write, a command fails if its file is out of date. --root <folder> says where the site is.`;
 
+/** What the build copies from here into a site: where to, and from where. The first is for readers, the rest for the CMS. */
+const SHIPPED = [['theme', 'src/site/public'], ['cms/app/editor', 'src/editor'], ['cms/app/content', 'src/content'], ['cms/app/draft', 'vendor/draft-inator']];
+
 export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = {}) {
   const args = [...argv], take = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
-  const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), extra = take('--static'), server = take('--server'), role = take('--role'), write = args.includes('--write'), listed = args.includes('--checklist'), [command, folder, ...more_] = args.filter(a => !['--write', '--checklist'].includes(a));
+  const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), extra = take('--static'), server = take('--server'), role = take('--role'), title = take('--title'), by = take('--by'), repo = take('--repo'), port = take('--port'), write = args.includes('--write'), listed = args.includes('--checklist'), [command, folder, ...more_] = args.filter(a => !['--write', '--checklist', '--keep', '--no-open'].includes(a));
   const finish = (problems, fine) => { problems.forEach(p => log('✗ ' + p)); if (!problems.length) log('✓ ' + fine); return problems.length ? 1 : 0; };
   const generated = (file, text) => {
     const full = path.join(root, file), now = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
@@ -48,9 +59,18 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
     return finish([], `Wrote ${file}.`);
   };
   const looked = paths => { const not = unread(paths); if (not.length) log(`· The leak check can't look inside ${not.length === 1 ? 'this file' : `these ${not.length} files`}, so check by hand: ${not.slice(0, 10).join(', ')}${not.length > 10 ? ', and more' : ''}`); };
-  if (!['check', 'access', 'gates', 'codeowners', 'leaks', 'build', 'ready', 'github', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
+  if (!['new', 'serve', 'check', 'access', 'gates', 'codeowners', 'leaks', 'build', 'ready', 'github', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
-    if (command === 'ready') return finish([...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
+    if (command === 'new') {
+      if (!folder) throw new Error('Say which folder to make the site in.');
+      const { root: made, files } = writeNewSite(path.resolve(root, folder), { title, by, repo });
+      log(`✓ Made ${title.trim()}: ${files.size} files in ${folder}. Now, to look at it:\n  cd ${typed(folder)}\n  node ${typed(path.relative(fs.realpathSync(made), fileURLToPath(new URL('./cli.js', import.meta.url))))} serve`); return 0;
+    }
+    if (command === 'serve') {
+      const at = port === null ? 4330 : Number(port), keep = args.includes('--keep'); if (!Number.isInteger(at) || at < 1 || at > 65535) throw new Error('--port is a number, such as 4331.');
+      return startSite(root, { origin: `http://localhost:${at}`, keep, log, ...(extra && { statics: extra }), ...(renderer && { render: renderer }) }).then(site => { listen(site, { port: at, open: !args.includes('--no-open'), busy: `Port ${at} is in use. Try --port ${at + 1}.`, say: url => log(`✓ ${url}\n\nSign in as any of these. The code is at ${url}sim/mail\n${site.who.map(([email, label]) => `  ${email}  ${label}`).join('\n')}\n\n${keep ? 'What you publish is written to this site\'s files. Drafts, people, and roles given here are gone when you stop.' : 'Nothing done here is kept. To have what you publish written to this site\'s files, add --keep.'}\nPress Ctrl+C to stop.`) }); return 0; }).catch(e => finish([e.message]));
+    }
+    if (command === 'ready') return finish([...(readSite(root).site.repository.owner === 'example' ? ['The CMS config\'s backend still has an example repository. Put the site\'s own there, as owner/name.'] : []), ...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
     const { site, groups, entries, skipped } = readSite(root);
     if (command === 'github') {
       const restricted = entries.filter(e => visibilityOf(e.entry).kind === 'groups' || versionsOf(groups, e.collection, e.slug, e.entry).versions.length > 1).length, { problems, advice } = checkRules(readRules(site.repository, ask), { base: site.repository.base, restricted });
@@ -68,7 +88,10 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
     if (command === 'codeowners') { const { text, notes } = codeowners({ site, groups, entries }); notes.forEach(n => log('· ' + n)); return generated('.github/CODEOWNERS', text); }
     if (command === 'leaks') {
       if (!folder) throw new Error('Say which folder the built site is in.');
-      const built = path.resolve(folder), every = listFiles(built), files = every.filter(isText).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
+      const built = path.resolve(folder), all = listFiles(built);
+      // The CMS's own files, copied in by the build, have made-up addresses in their comments. Only a copy that's still exactly ours is passed over.
+      const isOurs = f => { const [to, from] = SHIPPED.find(([to]) => f.startsWith(to + '/')) ?? []; if (!to) return false; const own = fileURLToPath(new URL(`../${from}/`, import.meta.url)) + f.slice(to.length + 1); return fs.existsSync(own) && fs.readFileSync(own).equals(fs.readFileSync(path.join(built, f))); };
+      const every = all.filter(f => !isOurs(f)), files = every.filter(isText).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
       if (!files.length) throw new Error(`There are no pages in ${folder}, so there was nothing to check.`);
       looked(every);
       return finish(findLeaks({ groups, entries, files, media: site.media, others: every.map(f => '/' + f) }), `No leaks found in ${files.length} files.`);
@@ -89,10 +112,10 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
         for (const [f] of more) if (files.has('/' + f) || copies.has('/' + f) || /^(theme|cms\/app)\//.test(f)) problems.push(`${extra}/${f} has the same address as something the build makes.`);
         if (problems.length) return finish(problems);
         fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(mark, '');
-        fs.cpSync(fileURLToPath(new URL('../src/site/public', import.meta.url)), path.join(out, 'theme'), { recursive: true });
+        fs.cpSync(fileURLToPath(new URL('../' + SHIPPED[0][1], import.meta.url)), path.join(out, SHIPPED[0][0]), { recursive: true });
         for (const [f, from] of more) { const full = path.join(out, f); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.copyFileSync(from, full); }
         if (apart) {
-          for (const [to, from] of [['editor', 'src/editor'], ['content', 'src/content'], ['draft', 'vendor/draft-inator']]) fs.cpSync(fileURLToPath(new URL('../' + from, import.meta.url)), path.join(out, 'cms/app', to), { recursive: true });
+          for (const [to, from] of SHIPPED.slice(1)) fs.cpSync(fileURLToPath(new URL('../' + from, import.meta.url)), path.join(out, to), { recursive: true });
           const text = f => fs.readFileSync(path.join(root, f), 'utf8'), cms = parseYaml(text('cms.yml'));
           fs.mkdirSync(path.dirname(apart), { recursive: true });
           fs.writeFileSync(apart, `// Made by cms-inator build. Private: it holds the restricted entries. Never publish or commit it.\nexport default ${JSON.stringify({ cms, config: parseYaml(text(cms?.config ?? 'admin/config.yml')), groups: groups.definitions, entries: entries.map(e => ({ collection: e.collection.name, slug: e.slug, text: text(e.path) })) })};\n`);

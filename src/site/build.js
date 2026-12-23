@@ -213,7 +213,7 @@ ${related.length > 0 && html`<section class="related"><h2>You might like</h2>${c
 ${lead ? html`<section class="lead"><a href="${lead.address}" tabindex="-1" aria-hidden="true"><img src="${picture(lead)}" alt=""></a><div>${chips(lead, 3)}<h2><a href="${lead.address}">${lead.title}</a></h2>${lead.subtitle && html`<p class="sub">${lead.subtitle}</p>`}<p>${lead.excerpt}</p>${byline(lead)}</div></section>` : html`<p>Nothing is published yet.</p>`}
 ${recent.length > 0 && html`<section><h2>Latest</h2>${cards(recent)}</section>`}
 ${series.length > 0 && html`<section><h2>Series</h2>${seriesList('h3')}</section>`}
-<section class="topics"><h2>Browse by tag</h2><ul class="tagcloud">${tags.filter(t => t.articles.length).map(t => html`<li><a href="${t.address}"><strong>${t.title}</strong> <span>${t.articles.length}</span></a></li>`)}</ul></section>` }));
+${tags.some(t => t.articles.length) && html`<section class="topics"><h2>Browse by tag</h2><ul class="tagcloud">${tags.filter(t => t.articles.length).map(t => html`<li><a href="${t.address}"><strong>${t.title}</strong> <span>${t.articles.length}</span></a></li>`)}</ul></section>`}` }));
 
   const years = Map.groupBy(articles, a => (a.at === null ? 'Undated' : new Date(a.at).getUTCFullYear()));
   put('/articles/index.html', () => layout({ title: 'Articles', description: `Everything published in ${name}.`, address: '/articles/', active: '/articles/', body: html`<h1>Articles</h1><p class="sub">${many(articles.length, 'article')}, newest first.</p>
@@ -266,7 +266,7 @@ ${list.slice(0, 20).map(a => html`<entry><title>${a.title}</title><id>${origin +
   put('/sitemap.xml', () => html`${trusted('<?xml version="1.0" encoding="utf-8"?>')}
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/', '/articles/', '/tags/', '/people/', ...(series.length ? [SERIES[0]] : []), ...(cited.size ? ['/sources/'] : []), ...everything.map(e => e.address)].map(a => html`<url><loc>${origin + a}</loc></url>`)}</urlset>`);
   put('/robots.txt', () => `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
-  put('/404.html', () => layout({ title: 'Page not found', address: '/404.html', index: false, body: html`<h1>Nothing at this address</h1><p class="sub">It may have moved with the tide.</p><p>Try the <a href="/articles/">list of articles</a>, or <a href="/search/">search</a>.</p>` }));
+  put('/404.html', () => layout({ title: 'Page not found', address: '/404.html', index: false, body: html`<h1>Nothing at this address</h1><p class="sub">It may have moved, or never been here.</p><p>Try the <a href="/articles/">list of articles</a>, or <a href="/search/">search</a>.</p>` }));
   // Where entries used to be: a page that sends readers on, unless something else has that address now. It's behind the
   // same gate as the entry, so an old address doesn't tell anyone that a restricted page exists.
   for (const e of on) for (const a of e.was) if (!files.has(`${a}index.html`)) put(`${a}index.html`, () => html`<!doctype html>

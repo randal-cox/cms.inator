@@ -26,6 +26,21 @@ Sign in as anyone below; the code is at `/sim/mail`.
 
 The simulator's own pages are `/sim/mail` (the codes it "sent") and `/sim/github` (the drafts it saved).
 
+## Start a site of your own
+
+```sh
+node tools/cli.js new ../my-site --title "Tide Notes" --by "Ana Reyes"
+```
+
+It makes a small, whole site in a new folder: settings, roles, a first article, and what Cloudflare needs. Then, in that folder, look at it
+and try its CMS, with everything outside simulated as above:
+
+```sh
+node ../cms.inator/tools/cli.js serve
+```
+
+Add `--keep` to have what you publish written to the site's files. Its own README has the rest.
+
 `npm test` runs the tests, in a few seconds. There's nothing to install or build.
 
 ## Where things are
@@ -38,7 +53,7 @@ The simulator's own pages are `/sim/mail` (the codes it "sent") and `/sim/github
 | `src/site/` | Builds a public site from the content: front page, articles, tags, people, search, and feeds |
 | `src/server/` | The site's front door: sign-in, people, gates, and saving to GitHub. Runs on Cloudflare or Node |
 | `src/sim/` | The local simulator. Never part of a deployed site |
-| `tools/` | The `cms-inator` command: `check`, `access`, `codeowners`, `leaks`, `build`, and `first-admin` |
+| `tools/` | The `cms-inator` command. Run it alone for the list: `node tools/cli.js` |
 | `migrations/` | The database, for Cloudflare D1 and the simulator alike |
 | `demo/` | The invented site, with its groups in `demo/content/groups/` |
 

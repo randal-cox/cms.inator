@@ -20,7 +20,7 @@ set -euo pipefail
 if [[ -z "${CMS_SERVE_COPY:-}" ]]; then
   repo="$(cd "$(dirname "$0")/.." && pwd)"
   copy="$(mktemp -d)"
-  cp "$repo/bin/serve" "$repo/bin/setup" "$repo/scripts/demo.js" "$copy/"   # this version of each, whatever the branch has
+  cp "$repo/bin/serve" "$repo/bin/setup" "$repo/scripts/demo.js" "$repo/scripts/listen.js" "$copy/"   # this version of each, whatever the branch has
   CMS_SERVE_COPY="$copy" CMS_ROOT="$repo" exec bash "$copy/serve" "$@"
 fi
 say() { printf '\033[1m%s\033[0m\n' "$*"; }

@@ -5,7 +5,7 @@ demo has run on Cloudflare's own runtime, on one machine: its database, files, e
 local versions, and GitHub was our simulation. Google and GitHub sign-in have only met simulations. `./bin/serve` needs
 none of this.
 
-The example is the demo, Low Water, in `demo/`. A real site has the same files of its own.
+The example is the demo, Low Water, in `demo/`. `cms-inator new` makes a site of your own with the same files (see the README).
 
 ## What you need
 
