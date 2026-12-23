@@ -181,7 +181,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     address from GitHub, is proven once with an emailed code.
 80. **Codes are sent with Cloudflare's own email service,** which can now write to anyone, on the paid plan, in beta.
     Another service needs one small function. For Randal to confirm (question 7).
-81. **One visitor may ask for five codes a minute,** counted by Cloudflare. Nothing about them is stored.
+81. **One visitor may ask for five codes a minute,** counted by Cloudflare. (Since 140, a scrambled mark is stored for up to 15 minutes.)
 82. **Public pages run only the site's own scripts and styles.** Pictures may come from any https address. A site can set
     its own policy: KR's would need to allow Hypothesis.
 83. **The first admin is made by a database command,** which only the Cloudflare account's owner can run, and which does
@@ -335,16 +335,16 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     collection with authors or editors. So a staff writer can't make a new tag or byline.
 138. **An entry that would stop the site from building isn't saved**, such as one for a role with no private area. The editor no longer offers those.
 139. **An approval is for the text that was read.** If someone saves in that moment, the draft goes back to review.
+140. **One visitor can't use up another person's sign-in codes** (Randal agreed, 23 Dec 2026). One visitor gets three codes for an address in 10
+    minutes, and an address gets 15 in 15 minutes from everyone together. To count that, we keep the visitor's internet address and the email
+    asked for, scrambled together with a secret key (`VISITOR_KEY`) that isn't in the database. The same visitor asking about two people leaves two marks
+    that can't be matched. A mark is cleared within 15 minutes, by a clock on Cloudflare that runs every 5. That also clears unfinished
+    sign-ins, which used to wait for the next one. Still possible: someone with five or more networks, or on the same one as the person.
 
 ## Still open
 
 - **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the
   simulator builds at once. Making it private here doesn't have this gap in the editor, but the public page still waits for the build.
-- **Stopping someone from blocking another person's codes.** Five codes in 15 minutes to one address, whoever asks, is the limit. So anyone
-  who knows an address can use them up, and keep that person from getting a code. Being signed in already, or using Google or GitHub, still
-  works. Counting by visitor as well would fix most of it, but means keeping a scrambled form of each visitor's address for 15 minutes,
-  and decision 81 says nothing about visitors is kept. I'd do it. It's Randal's call.
-
 - **How long to keep old notes.**
 
 - **From draft.inator:** a way to put text at the cursor, so a part for some readers can go where the writer is. For now it goes at the end.

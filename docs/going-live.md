@@ -49,11 +49,17 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
    npx wrangler secret put GITHUB_APP_KEY
    ```
 
-5. **Sign-in with Google or GitHub, if you want it.** Their return addresses are `<ORIGIN>/account/back/google` and
+5. **Make a secret for counting sign-in codes.** It scrambles who asked for one. Nobody needs to know it, and changing it later does no harm:
+
+   ```sh
+   openssl rand -hex 32 | npx wrangler secret put VISITOR_KEY
+   ```
+
+6. **Sign-in with Google or GitHub, if you want it.** Their return addresses are `<ORIGIN>/account/back/google` and
    `<ORIGIN>/account/back/github`. The values are `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, or `GITHUB_CLIENT_ID`
    and `GITHUB_CLIENT_SECRET`, set the same way.
 
-6. **Build and publish.**
+7. **Build and publish.**
 
    ```sh
    node ../tools/cli.js build .cms-inator/public --server .cms-inator/site.js --static site --render site/cms/host.js --origin https://low-water.example
@@ -67,7 +73,7 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
 
    `ready` reads `wrangler.jsonc`, and says if something isn't filled in or would open the private areas. Stop if it does.
 
-7. **Make yourself the first admin,** with the address you'll sign in with. It does nothing if there's an admin already.
+8. **Make yourself the first admin,** with the address you'll sign in with. It does nothing if there's an admin already.
 
    ```sh
    npx wrangler d1 execute low-water --remote --command "$(node ../tools/cli.js first-admin you@example.org)"

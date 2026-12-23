@@ -3,6 +3,12 @@ const hex = bytes => Array.from(new Uint8Array(bytes), b => b.toString(16).padSt
 export const randomToken = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 export const sha256 = async text => hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 
+/** A text scrambled with a key. Without the key, it can't be found by trying every text there is, as an internet address could be. */
+export async function keyed(key, text) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return hex(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(text)));
+}
+
 /** Eight random digits, each equally likely. */
 export function randomCode() {
   const n = new Uint32Array(1);

@@ -29,7 +29,7 @@ function start({ env: more = {}, ...o } = {}) {
   const files = Object.fromEntries(listFiles('demo').filter(f => /^(content|admin|static)\/|^cms\.yml$/.test(f)).map(f => ['demo/' + f, f]).map(([from, f]) => [f, f.startsWith('static/') ? fs.readFileSync(from) : fs.readFileSync(from, 'utf8')]));
   const hub = simulateGitHub({ owner: 'example', repo: 'demo-site', files }), sent = [], db = simulateD1();
   const env = { ORIGIN, DB: db, ASSETS: folderAssets(out), EMAIL: { send: async m => { sent.push(m); return { messageId: '1' }; } }, MAIL_FROM: 'sign-in@low-water.example',
-    GITHUB_APP_ID: hub.app.appId, GITHUB_APP_INSTALLATION_ID: hub.app.installationId, GITHUB_APP_KEY: hub.app.privateKey, ...more };
+    VISITOR_KEY: 'k'.repeat(32), GITHUB_APP_ID: hub.app.appId, GITHUB_APP_INSTALLATION_ID: hub.app.installationId, GITHUB_APP_KEY: hub.app.privateKey, ...more };
   const worker = createWorker({ site, render: options.render, fetch: hub.fetch, ...o });
   function browser() {
     const jar = new Map();
@@ -96,7 +96,7 @@ test('the first admin is only ever the first', async () => {
 });
 
 test('missing or half-done settings: nothing is served, and visitors aren\'t told why', async t => {
-  for (const env of [{ ORIGIN: '' }, { DB: undefined }, { ASSETS: undefined }, { MAIL_FROM: undefined }, { EMAIL: undefined, MAIL_FROM: undefined }, { GITHUB_APP_KEY: undefined }, { GOOGLE_CLIENT_ID: 'x' }, { ORIGIN: 'http://low-water.example' }]) {
+  for (const env of [{ ORIGIN: '' }, { VISITOR_KEY: undefined }, { VISITOR_KEY: 'short' }, { DB: undefined }, { ASSETS: undefined }, { MAIL_FROM: undefined }, { EMAIL: undefined, MAIL_FROM: undefined }, { GITHUB_APP_KEY: undefined }, { GOOGLE_CLIENT_ID: 'x' }, { ORIGIN: 'http://low-water.example' }]) {
     const { worker, env: all } = start({ env }); let r; const said = await quietly(t, async () => { r = await worker.fetch(new Request(ORIGIN + '/members/'), all); }); t.mock.restoreAll();
     assert.equal(r.status, 503, JSON.stringify(Object.keys(env))); assert.equal(await r.text(), 'This site isn\'t set up yet.'); assert.match(said, /can't start: .*(isn't|aren't) set|must use https/);
   }
@@ -111,6 +111,16 @@ test('one address for the site, and one visitor can\'t ask for codes without end
   for (const n of [1, 2, 3]) await b.send('/account/email', { form: { email: `a${n}@example.org` }, headers: { 'cf-connecting-ip': '2001:db8:0:7::1' } });
   assert.equal(sent.length, 2); assert.deepEqual(asked, Array(3).fill('2001:db8:0:7'));
   assert.equal(visitorOf('2001:db8:0:7:aaaa:1:2:3'), visitorOf('2001:0db8::7:0:0:0:9')); assert.equal(visitorOf('192.0.2.1'), '192.0.2.1'); assert.equal(visitorOf('::1'), '0:0:0:0'); assert.equal(visitorOf(null), 'unknown');
+});
+
+test('who asked for a code is kept scrambled, and cleared within 15 minutes, even if nobody else signs in', async () => {
+  let now = Date.UTC(2026, 11, 23); const { worker, env, db, browser } = start({ now: () => now }), b = browser(), ip = '192.0.2.7', rows = async () => (await db.prepare('SELECT * FROM flows').bind().all()).results;
+  for (const email of ['mia@example.org', 'cleo@example.org']) await b.send('/account/email', { form: { email }, headers: { 'cf-connecting-ip': ip } });
+  const [one, two] = await rows(); assert.match(one.visitor, /^[0-9a-f]{64}$/); assert.notEqual(one.visitor, two.visitor, 'nor can it be told that one visitor asked for both');
+  const plain = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip + ' ' + one.email))).toString('hex'); assert.ok(!JSON.stringify([one, two]).includes(ip) && ![one.visitor, two.visitor].includes(plain), 'needs the key');
+  now += 9 * 60 * 1000; await worker.scheduled({}, env); assert.ok((await rows()).every(r => r.visitor));
+  now += 60 * 1000; await worker.scheduled({}, env); assert.deepEqual((await rows()).map(r => r.visitor), [null, null]);
+  now += 5 * 60 * 1000; await worker.scheduled({}, env); assert.deepEqual(await rows(), []);
 });
 
 test('an email that can\'t be sent says so, and its address stays out of the log', async t => {

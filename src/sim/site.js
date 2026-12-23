@@ -50,7 +50,7 @@ export function folderAssets(root) {
  * @param {{ origin?: string, groups: object, assets: object, now?: () => number, site?: object, files?: Record<string, string> }} o
  *   `groups`: definitions, by id. `site` (createSite) and `files` (its repository) turn on the CMS.
  */
-export function simulateSite({ origin = 'http://localhost:4330', groups: defs, assets, now, site = null, files = {}, render = null, works, cite }) {
+export function simulateSite({ origin = 'http://localhost:4330', groups: defs, assets, now, site = null, files = {}, visitorOf = null, render = null, works, cite }) {
   // Roles are read from the site's own files, so publishing a change to one changes what people may do, as a new build would.
   let current = createGroups(defs);
   const groups = render ? new Proxy({}, { get: (_, key) => current[key] }) : current, db = simulateD1(), mail = simulateMail();
@@ -82,7 +82,7 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
     if (files.has(p + '/index.html')) return new Response(null, { status: 307, headers: { location: encodeURI(p) + '/' } });
     return Promise.resolve(assets.fetch(request)).then(r => (r.status === 404 && !p.startsWith('/cms/') ? answer(files.get('/404.html'), 404, TYPES['.html']) : r));
   } };
-  const app = createApp({ origin, groups, db, mailer: mail, providers, assets: site ? withEditor(render ? pages : assets) : assets, content, now });
+  const app = createApp({ origin, groups, db, mailer: mail, providers, assets: site ? withEditor(render ? pages : assets) : assets, content, now, visitorOf });
   const sim = simulatorPages({ mail, providers, hub });
   async function fetch(request) {
     const { pathname } = new URL(request.url);

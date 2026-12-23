@@ -10,7 +10,10 @@
      EMAIL and MAIL_FROM           needed, unless the worker passes its own `mailer`.
      GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, GITHUB_APP_KEY      to edit. Without them the site can only be read.
      GOOGLE_CLIENT_ID and _SECRET, GITHUB_CLIENT_ID and _SECRET     more ways to sign in
+     VISITOR_KEY                   needed: a long random secret, which scrambles who asked for a code
      CODES_LIMIT                   a rate limiter, for how many codes one visitor may ask for
+
+   Its clock (triggers.crons) runs scheduled() every 5 minutes, which clears who asked.
 
    Nothing here may import the simulator, or anything only Node has: test/worker.test.js checks. */
 import { createGroups } from '../content/groups.js';
@@ -21,10 +24,12 @@ import { createApp } from './app.js';
 import { createContent } from './content.js';
 import { createAppToken, createRepository } from './github.js';
 import { cloudflareMail } from './mail.js';
+import { keyed } from './crypto.js';
 import { createNotes } from './notes.js';
 import { createNotices } from './notices.js';
 import { createPeople } from './people.js';
 import { github, google } from './providers.js';
+import { tidy } from './sign-in.js';
 
 /** One visitor, for counting. An IPv6 visitor has a whole /64 to themselves, so that's what's counted. */
 export function visitorOf(address) {
@@ -50,12 +55,14 @@ export function createWorker({ site: built, render = null, works, cite, mailer =
     const missing = ['ORIGIN', 'DB', 'ASSETS'].filter(n => !env[n]); if (missing.length) throw new Error(`${missing.join(', ')} isn't set.`);
     const mail = together(env, 'EMAIL', 'MAIL_FROM'), withGoogle = together(env, 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'), withGitHub = together(env, 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET'), app = together(env, 'GITHUB_APP_ID', 'GITHUB_APP_INSTALLATION_ID', 'GITHUB_APP_KEY');
     if (!mailer && !mail) throw new Error('EMAIL and MAIL_FROM aren\'t set, so nobody could sign in.');
+    if (String(env.VISITOR_KEY ?? '').length < 32) throw new Error('VISITOR_KEY isn\'t set, or is shorter than 32 characters.');
     const db = env.DB, origin = env.ORIGIN, post = mailer ? mailer(env) : cloudflareMail({ binding: mail[0], from: mail[1], site: title });
     const later = context?.waitUntil ? p => { context.waitUntil(p); } : undefined;
     const repository = app && createRepository({ ...site.repository, fetch: f, token: createAppToken({ appId: app[0], installationId: app[1], privateKey: app[2], fetch: f, now, cache: token }) });
     const content = repository && createContent({ site, groups, repository, index, render, works, cite, origin, now, notes: createNotes({ db, now }), activity: createActivity({ db, now }), later, notices: createNotices({ db, people: createPeople({ db, groups, now }), mailer: post, origin, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
     return createApp({ origin, groups, db, content, now, publicPolicy, assets: env.ASSETS, mailer: post,
       providers: [withGoogle && google({ clientId: withGoogle[0], clientSecret: withGoogle[1], fetch: f, now }), withGitHub && github({ clientId: withGitHub[0], clientSecret: withGitHub[1], fetch: f })].filter(Boolean),
+      visitorOf: (request, email) => keyed(env.VISITOR_KEY, visitorOf(request.headers.get('cf-connecting-ip')) + ' ' + email),
       mayAsk: env.CODES_LIMIT ? async request => (await env.CODES_LIMIT.limit({ key: visitorOf(request.headers.get('cf-connecting-ip')) })).success : null });
   }
 
@@ -66,6 +73,7 @@ export function createWorker({ site: built, render = null, works, cite, mailer =
       const url = new URL(request.url);
       if (url.origin !== env.ORIGIN) return ['GET', 'HEAD'].includes(request.method) ? new Response(null, { status: 308, headers: { location: env.ORIGIN + url.pathname + url.search } }) : new Response(null, { status: 421 });
       return app.fetch(request);
-    }
+    },
+    async scheduled(event, env) { await tidy(env.DB, now()); }
   };
 }

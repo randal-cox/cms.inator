@@ -4,7 +4,7 @@
 /** JSON with comments and trailing commas, as wrangler reads it. */
 export const readJsonc = text => JSON.parse(text.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, s) => s ?? ' ').replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, (_, s) => s ?? ''));
 
-const SECRETS = ['GITHUB_APP_KEY', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_SECRET'], INVENTED = /(^|\.)(example|test|invalid|localhost)$|(^|\.)example\.(com|org|net)$/i;
+const SECRETS = ['VISITOR_KEY', 'GITHUB_APP_KEY', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_SECRET'], INVENTED = /(^|\.)(example|test|invalid|localhost)$|(^|\.)example\.(com|org|net)$/i;
 
 /**
  * @param {string} text  The settings file.
@@ -30,6 +30,7 @@ export function checkSettings(text, { origin = null } = {}) {
     const from = /^[^@\s]+@([^@\s]+)$/.exec(vars.MAIL_FROM ?? '')?.[1];
     if (!from) say('vars.MAIL_FROM must be the address codes come from.'); else if (INVENTED.test(from)) say(`vars.MAIL_FROM is still an example: ${vars.MAIL_FROM}.`);
     if (!(s.ratelimits ?? []).some(r => r.name === 'CODES_LIMIT')) say('ratelimits has no "CODES_LIMIT", so one visitor could ask for codes without end.');
+    if (!(s.triggers?.crons ?? []).includes('*/5 * * * *')) say('triggers.crons needs "*/5 * * * *", or who asked for a code is kept until someone next signs in.');
     for (const k of SECRETS) if (k in vars) say(`${k} is in vars. Anyone who can read this file has it. Take it out, make a new one, and use "wrangler secret put".`);
   }
   return out;

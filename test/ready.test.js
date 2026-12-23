@@ -13,7 +13,7 @@ const DEMO = fs.readFileSync('demo/wrangler.jsonc', 'utf8'), GOOD = DEMO.replace
 test('settings that are filled in and safe pass; each mistake is named', () => {
   assert.deepEqual(checkSettings(GOOD, { origin: 'https://low-water.press' }), []); assert.equal(checkSettings(DEMO).length, 3, 'the demo\'s are an example, and say so');
   for (const [from, to, why] of [['"run_worker_first": true', '"run_worker_first": false', /private areas to anyone/], ['"run_worker_first": true', '"run_worker_first": ["/members/*"]', /must be true/], ['"run_worker_first": true', '"x": 1', /must be true/],
-    ['"ORIGIN": "https:', '"ORIGIN": "http:', /https/], ['low-water.press"', 'low-water.press/"', /nothing after it/], ['"binding": "DB"', '"binding": "D"', /"DB"/], ['"name": "EMAIL"', '"name": "MAIL"', /nobody can sign in/], ['"MAIL_FROM"', '"FROM"', /MAIL_FROM/], ['"CODES_LIMIT"', '"X"', /without end/], ['"vars": {', '"vars": { "GITHUB_APP_KEY": "x",', /GITHUB_APP_KEY is in vars/]]) {
+    ['"ORIGIN": "https:', '"ORIGIN": "http:', /https/], ['low-water.press"', 'low-water.press/"', /nothing after it/], ['"binding": "DB"', '"binding": "D"', /"DB"/], ['"name": "EMAIL"', '"name": "MAIL"', /nobody can sign in/], ['"MAIL_FROM"', '"FROM"', /MAIL_FROM/], ['*/5 * * * *', '0 0 * * *', /triggers\.crons/], ['"CODES_LIMIT"', '"X"', /without end/], ['"vars": {', '"vars": { "GITHUB_APP_KEY": "x",', /GITHUB_APP_KEY is in vars/]]) {
     assert.ok(GOOD.includes(from), from); assert.match(checkSettings(GOOD.replace(from, to)).join('\n'), why, to);
   }
   assert.match(checkSettings(GOOD, { origin: 'https://other.press' }).join(), /built for https:\/\/other\.press/); assert.match(checkSettings('{').join(), /can't be read/);

@@ -28,8 +28,9 @@ export const PUBLIC_CSP = "default-src 'none'; script-src 'self'; style-src 'sel
 /**
  * `publicPolicy`: the Content Security Policy for the site's own pages, or null to leave them as `assets` gives them.
  * `mayAsk(request)`: whether this visitor may ask for another code yet, where the host can count.
+ * `visitorOf(request, email)`: a mark for this visitor asking about this address, that can't be turned back into either.
  */
-export function createApp({ origin, groups, db, mailer, providers = [], assets, content = null, now = Date.now, publicPolicy = PUBLIC_CSP, mayAsk = null }) {
+export function createApp({ origin, groups, db, mailer, providers = [], assets, content = null, now = Date.now, publicPolicy = PUBLIC_CSP, mayAsk = null, visitorOf = null }) {
   const site = new URL(origin), local = ['localhost', '127.0.0.1'].includes(site.hostname);
   if (site.origin !== origin) throw new Error('`origin` must be only the site\'s address, such as https://example.org.');
   if (site.protocol !== 'https:' && !local) throw new Error('The site must use https.');
@@ -84,7 +85,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
 
       if (path === '/account/email') {
         try { if (mayAsk && !await mayAsk(request)) throw new Refused('That\'s a lot of codes. Wait a minute, then try again.', 429);
-          return redirect('/account/code', cookie(FLOW, await signIn.startEmail({ email: form.get('email'), returnTo: returnTo(form.get('to')), linkPerson: link ? me.person.id : null }), FLOW_MS)); }
+          return redirect('/account/code', cookie(FLOW, await signIn.startEmail({ email: form.get('email'), returnTo: returnTo(form.get('to')), linkPerson: link ? me.person.id : null, visitor: visitorOf && (email => visitorOf(request, email)) }), FLOW_MS)); }
         catch (e) { if (!(e instanceof Refused)) throw e; return link ? you({ me, token, tab: 'access', error: e.message, status: e.status }) : signInPage(e.message, form.get('to'), e.status); }
       }
       if (path === '/account/code') {
@@ -148,7 +149,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (route === 'GET /account/code') return respond(pages.codePage({}));
     const back = /^GET \/account\/back\/([a-z]+)$/.exec(route);
     if (back) {
-      const r = await signIn.finishProvider({ id: back[1], flow, state: url.searchParams.get('state'), code: url.searchParams.get('code'), current: me?.person.id });
+      const r = await signIn.finishProvider({ id: back[1], flow, state: url.searchParams.get('state'), code: url.searchParams.get('code'), current: me?.person.id, visitor: visitorOf && (email => visitorOf(request, email)) });
       return r.flow ? redirect('/account/code', cookie(FLOW, r.flow, FLOW_MS)) : enter(r);
     }
     if (route === 'GET /account' || route === 'GET /account/') return redirect('/you/');

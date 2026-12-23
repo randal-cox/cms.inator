@@ -48,7 +48,8 @@ TODO: ring the second lead back.
 /** `drafts`: also start with some work in progress, for looking round. Tests leave it out. */
 export async function startDemo({ origin, drafts = false }) {
   const { site: settings, groups } = readSite(here('.')), files = Object.fromEntries(listFiles(here('.')).filter(f => /^(content|admin|static)\/|^cms\.yml$/.test(f)).map(f => [f, f.startsWith('static/') ? fs.readFileSync(here(f)) : fs.readFileSync(here(f), 'utf8')]));
-  const site = simulateSite({ origin, groups: groups.definitions, assets: folderAssets(here('site')), site: settings, files, render: options.render, works }), ids = {};
+  const site = simulateSite({ origin, groups: groups.definitions, assets: folderAssets(here('site')), site: settings, files, render: options.render, works,
+    visitorOf: async () => crypto.randomUUID() }), ids = {};   // each a new visitor, so signing in over and over while testing isn't held up
   for (const [email, name, group, entry] of PEOPLE) {
     const id = await site.people.personWithEmail(email);
     if (entry) ids[entry] = id;

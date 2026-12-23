@@ -36,10 +36,18 @@ test('a code works once, for ten minutes, in the browser that asked, with five t
 test('only so many codes per address, however fast they are asked for', async () => {
   const site = newSite(), b = newBrowser(site);
   const all = await Promise.all(Array.from({ length: 8 }, () => b.post('/account/email', { email: 'mia@example.org' })));
-  assert.deepEqual(all.map(r => r.status).sort(), [303, 303, 303, 303, 303, 429, 429, 429]);
-  assert.equal(site.mail.sent.length, 5);
-  site.clock.now += 15 * 60 * 1000 + 1;
+  assert.deepEqual(all.map(r => r.status).sort(), [303, 303, 303, 429, 429, 429, 429, 429]);
+  assert.equal(site.mail.sent.length, 3);
+  site.clock.now += 10 * 60 * 1000 + 1;
   assert.equal((await b.post('/account/email', { email: 'mia@example.org' })).status, 303);
+});
+
+test('one visitor can\'t use up another person\'s codes; many together are held to a limit', async () => {
+  const site = newSite({ visitorOf: async (r, email) => r.headers.get('x-test-visitor') + email }), b = newBrowser(site), ask = async (who, email = 'mia@example.org') => (await b.post('/account/email', { email }, { headers: { 'x-test-visitor': who } })).status;
+  for (let i = 0; i < 8; i++) assert.equal(await ask('mallory'), i < 3 ? 303 : 429);
+  assert.equal(await ask('mia'), 303, 'Mia still gets a code'); assert.equal(await ask('mallory', 'cleo@example.org'), 303);
+  for (let i = 0; i < 20; i++) await ask('bot' + i);
+  assert.equal(site.mail.sent.filter(m => m.to === 'mia@example.org').length, 15);
 });
 
 test('every way in reaches the same person, and a provider\'s word for an address isn\'t enough', async () => {

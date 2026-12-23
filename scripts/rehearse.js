@@ -36,7 +36,7 @@ const cloud = new Miniflare({ telemetry: { enabled: false }, ...convertV4Minifla
   rootPath: root, modulesRoot: root, modules, name: settings.name, compatibilityDate: settings.compatibility_date, cf: false, log: new Quiet(LogLevel.INFO),
   d1Databases: { DB: settings.name }, email: { send_email: settings.send_email }, ratelimits: Object.fromEntries(settings.ratelimits.map(({ name, ...r }) => [name, r])),
   assets: { directory: at(settings.assets.directory), binding: settings.assets.binding, run_worker_first: settings.assets.run_worker_first, routerConfig: { has_user_worker: true }, assetConfig: { not_found_handling: settings.assets.not_found_handling } },
-  bindings: { ...settings.vars, GITHUB_APP_ID: hub.app.appId, GITHUB_APP_INSTALLATION_ID: hub.app.installationId, GITHUB_APP_KEY: hub.app.privateKey },
+  bindings: { ...settings.vars, VISITOR_KEY: 'rehearsal-only-'.repeat(3), GITHUB_APP_ID: hub.app.appId, GITHUB_APP_INSTALLATION_ID: hub.app.installationId, GITHUB_APP_KEY: hub.app.privateKey },
   async outboundService(r) { calls++; const a = await hub.fetch(r.url, { method: r.method, headers: new Headers([...r.headers]), ...(!['GET', 'HEAD'].includes(r.method) && { body: await r.text() }) }); return new Answer(await a.arrayBuffer(), { status: a.status, headers: [...a.headers] }); }
 }) });
 
@@ -81,6 +81,9 @@ try {
   await ada('publishes it', e + 'night-ferry/act', 200, { json: { action: 'publish', sha: saved.sha } }); check('it\'s in the repository', /One more line/.test(hub.file('content/articles/night-ferry.md')));
   await ada('a save over a newer version is refused', e + 'night-ferry', 409, { method: 'PUT', json: { text: 'x', sha: ferry.sha } });
   for (let i = 1; i <= 6; i++) await out(i < 6 ? `a visitor's code ${i}` : 'and no sixth in a minute', '/account/email', i < 6 ? 303 : 429, { form: { email: `p${i}@example.org` }, headers: { 'cf-connecting-ip': '192.0.2.7' } });
+  const marks = async () => (await db.prepare('SELECT count(*) AS n FROM flows WHERE visitor IS NOT NULL').first('n'));
+  const kept = await marks(); await db.prepare('UPDATE flows SET created_at = created_at - 600001').run();
+  await (await cloud.getWorker()).scheduled({ cron: settings.triggers.crons[0] }); check('who asked for a code is cleared by the clock', kept > 0 && await marks() === 0, `${kept}, then ${await marks()}`);
   await ada('signs out', '/account/sign-out', 303, { form: {} }); await ada('and is out', '/cms/', 303);
   console.log(`Most calls to GitHub for one page, with 13 drafts open: ${most.calls}, for ${most.on}. Cloudflare allows 50 on the free plan.`);
 } catch (error) { failed++; console.error(error); } finally { await cloud.dispose(); }

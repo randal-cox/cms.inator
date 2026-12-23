@@ -12,6 +12,7 @@
   "d1_databases": [{ "binding": "DB", "database_name": "low-water", "database_id": "FILL-IN", "migrations_dir": "../migrations" }],
   "send_email": [{ "name": "EMAIL" }],
   "ratelimits": [{ "name": "CODES_LIMIT", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }],
+  "triggers": { "crons": ["*/5 * * * *"] },   // clears who asked for a sign-in code
   "vars": {
     "ORIGIN": "https://low-water.example",
     "MAIL_FROM": "sign-in@low-water.example"

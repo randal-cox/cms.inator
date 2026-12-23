@@ -15,8 +15,18 @@ import { Refused, normalEmail } from './people.js';
 
 export const FLOW_MS = 10 * 60 * 1000;
 export const MAX_ATTEMPTS = 5;
-export const MAX_CODES = 5;                     // per address…
+export const MAX_CODES = 15;                    // to one address, whoever asks…
 export const CODES_WINDOW_MS = 15 * 60 * 1000;  // …in this long
+export const VISITOR_CODES = 3;                 // to one address, for one visitor…
+export const VISITOR_MS = 10 * 60 * 1000;       // …in this long. After it, who asked is cleared.
+
+/**
+ * Clear what's no longer needed: who asked for a code, and then the sign-in itself. Every new sign-in does this, and so does Cloudflare's
+ * clock every 5 minutes, so on a quiet site too nothing about a visitor is kept for more than 15.
+ */
+export const tidy = (db, now) => db.batch([
+  db.prepare('DELETE FROM flows WHERE created_at <= ?').bind(now - CODES_WINDOW_MS),
+  db.prepare('UPDATE flows SET visitor = NULL WHERE visitor IS NOT NULL AND created_at <= ?').bind(now - VISITOR_MS)]);
 
 const EXPIRED = 'That sign-in has expired or was already used. Please start again.';
 
@@ -26,18 +36,19 @@ export function createSignIn({ db, people, mailer, providers, redirectUri, now =
   // PKCE: ties the provider's answer to the browser that asked. Made from the flow's secret, so there's no more to keep.
   const verifierFor = flow => sha256(flow + ':verifier');
 
-  /** Send a code. Says the same thing whether or not the address is known here. Returns the flow's secret, for a cookie. */
-  async function startEmail({ email: typed, returnTo, linkPerson = null, link = null }) {
+  /** Send a code. `visitor(email)`: who's asking, scrambled, or null where that can't be told; those count as one. Says the same thing whether or not the address is known here. Returns the flow's secret, for a cookie. */
+  async function startEmail({ email: typed, returnTo, linkPerson = null, link = null, visitor = null }) {
     const email = normalEmail(typed);
     if (!email) throw new Refused('That doesn\'t look like an email address.');
-    await q('DELETE FROM flows WHERE created_at <= ?', now() - CODES_WINDOW_MS).run();
-    const flow = randomToken(), code = randomCode(), id = await sha256(flow);
+    await tidy(db, now());
+    const flow = randomToken(), code = randomCode(), id = await sha256(flow), who = await visitor?.(email) ?? null;
     // Count and add in one statement, so a burst of requests can't slip past the limit.
-    const r = await q(`INSERT INTO flows (id_hash, kind, email, code_hash, provider, subject, label, link_person, return_to, created_at, expires_at)
-      SELECT ?1, 'email', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
-      WHERE (SELECT count(*) FROM flows WHERE email = ?2 AND created_at > ?11) < ?12`,
+    const r = await q(`INSERT INTO flows (id_hash, kind, email, code_hash, provider, subject, label, link_person, return_to, created_at, expires_at, visitor)
+      SELECT ?1, 'email', ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?13
+      WHERE (SELECT count(*) FROM flows WHERE email = ?2 AND created_at > ?11) < ?12
+        AND (SELECT count(*) FROM flows WHERE email = ?2 AND visitor IS ?13 AND created_at > ?14) < ?15`,
       id, email, await sha256(flow + ':' + code), link?.provider ?? null, link?.subject ?? null, link?.label ?? null, linkPerson,
-      returnTo, now(), now() + FLOW_MS, now() - CODES_WINDOW_MS, MAX_CODES).run();
+      returnTo, now(), now() + FLOW_MS, now() - CODES_WINDOW_MS, MAX_CODES, who, now() - VISITOR_MS, VISITOR_CODES).run();
     if (!r.meta.changes) throw new Refused('Several codes were just sent to that address. Wait 15 minutes, then try again.', 429);
     await mailer.send({ to: email, code });
     return flow;
@@ -72,7 +83,7 @@ export function createSignIn({ db, people, mailer, providers, redirectUri, now =
   /** Begin with a provider. Gives the address to send the browser to, and the flow's secret, for a cookie. */
   async function startProvider({ id, returnTo, linkPerson = null }) {
     const p = provider(id), flow = randomToken(), state = await sha256(flow);
-    await q('DELETE FROM flows WHERE created_at <= ?', now() - CODES_WINDOW_MS).run();
+    await tidy(db, now());
     await q('INSERT INTO flows (id_hash, kind, provider, link_person, return_to, created_at, expires_at) VALUES (?, \'provider\', ?, ?, ?, ?, ?)', state, p.id, linkPerson, returnTo, now(), now() + FLOW_MS).run();
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(await verifierFor(flow)));
     const challenge = btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
@@ -80,7 +91,7 @@ export function createSignIn({ db, people, mailer, providers, redirectUri, now =
   }
 
   /** The browser is back from a provider. Gives { person, returnTo }, or { flow } when a code was sent to finish. */
-  async function finishProvider({ id, flow, state, code, current = null }) {
+  async function finishProvider({ id, flow, state, code, current = null, visitor = null }) {
     const p = provider(id);
     if (!flow || !state || !code || state !== await sha256(flow)) throw new Refused(EXPIRED);
     const row = (await q('DELETE FROM flows WHERE id_hash = ? AND kind = \'provider\' AND provider = ? AND expires_at > ? RETURNING *', state, p.id, now()).all()).results[0];
@@ -99,7 +110,7 @@ export function createSignIn({ db, people, mailer, providers, redirectUri, now =
       await people.link(person, method);
       return { person, returnTo: row.return_to };
     }
-    return { flow: await startEmail({ email, returnTo: row.return_to, link: method }) };
+    return { flow: await startEmail({ email, returnTo: row.return_to, link: method, visitor }) };
   }
 
   return { startEmail, finishEmail, startProvider, finishProvider };
