@@ -47,7 +47,7 @@ class Lazy extends Map {
  *   `preview`: { collection, slug, back, pictureAt, versions } to see one entry as if it were on the site today. Its page then says
  *   it's a preview, and links to `back`; pictureAt(address) says where to get a picture the site doesn't have yet.
  *   `lazy`: make each page only when it's asked for, for someone who wants one of them. `copies` and `problems` are then incomplete.
- * @returns {{ files: Map<string, string>, copies: Map<string, string>, problems: string[] }}  `files`: by address, such as
+ * @returns {{ files: Map<string, string>, copies: Map<string, string>, problems: string[], alone: (address: string) => object | null }}  `files`: by address, such as
  *   "/articles/x/index.html". `copies`: pictures to copy, by address, from their files. Only ones a page uses are
  *   there, and one a restricted page uses is behind the same gate as the page.
  */
@@ -253,5 +253,11 @@ ${list.slice(0, 20).map(a => html`<entry><title>${a.title}</title><id>${origin +
   for (const e of on) for (const a of e.was) if (!files.has(`${a}index.html`)) put(`${a}index.html`, () => html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Moved</title><meta http-equiv="refresh" content="0; url=${e.address}"><meta name="robots" content="noindex"><link rel="canonical" href="${origin + e.address}"></head>
 <body><p>This page has moved to <a href="${e.address}">a new address</a>.</p></body></html>`);
-  return { files, copies, problems: [...new Set(problems)] };
+  /** One entry's page without the site around it, to put in a file: { title, subtitle, by, body }. Its links lead back to the site. */
+  const alone = address => {
+    const e = on.find(x => x.address === address), text = e && texts.get(address); if (!text) return null;
+    const src = typeof e.image === 'string' && picture(e), whole = String(html`${src && html`<p><img src="${src}" alt=""></p>`}${text.body}${sources(text)}`);
+    return { title: e.title, subtitle: e.subtitle, by: credits(e).map(id => personOf(id)?.title ?? id).join(', '), body: trusted(whole.replace(/ href="\/(?!\/)/g, ` href="${origin}/`)) };
+  };
+  return { files, copies, problems: [...new Set(problems)], alone };
 }

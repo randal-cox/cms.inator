@@ -359,6 +359,12 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 147. **A part someone can't read isn't named or counted.** To the public, "After dark" has three parts. On the members' own fourth part it says
     "Part 4 of 4". The series page itself still shows members the public three. In the CMS, a part's address is visible to anyone who may open the
     series there, even if they can't open the part.
+148. **"Download a copy" makes one file of one version, for one set of readers** (PRD, section 6). It holds its own pictures and has what those
+    readers may read, no more. At the end it says which version it is, when that was saved, and who it's for. It names the authors, not who saved it.
+    Whoever may open the entry in the CMS can make one. If the readers chosen don't fit that version, it's refused.
+149. **A copy can't be called back.** A restricted one says so at the top, and so does an old version that was open to more people than the entry is now.
+    Downloads aren't in the activity log, since reading isn't either. Randal may want them there.
+150. **Limits on a copy:** 25 pictures, and 15 MB of them. Pictures from other sites stay there, so they need a connection.
 
 ## Still open
 

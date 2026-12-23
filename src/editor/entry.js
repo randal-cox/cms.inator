@@ -171,7 +171,8 @@ export function mountEntry(root, o) {
     };
     const more = list.filter(a => MORE.includes(a));
     const copy = slug && o.collection.create && !data && el('a', { href: `/cms/new/${encodeURIComponent(o.collection.name)}?from=${encodeURIComponent(slug)}` }, 'Start a copy');
-    const menu = (more.length || copy) && el('details', { class: 'cms-more' }, el('summary', {}, 'More'), el('div', {}, ...(copy ? [copy] : []), ...more.map(button)));
+    const take = slug && o.preview && !data && el('a', { href: `/cms/export/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}` }, 'Download a copy');
+    const menu = (more.length || copy || take) && el('details', { class: 'cms-more' }, el('summary', {}, 'More'), el('div', {}, ...(copy ? [copy] : []), ...(take ? [take] : []), ...more.map(button)));
     if (menu) menu.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { e.preventDefault(); menu.open = false; menu.querySelector('summary').focus(); } });
     moves.replaceChildren(...(o.address ? [el('a', { href: o.address }, 'View')] : []), ...list.filter(a => !MORE.includes(a)).map(button), ...(menu ? [menu] : []));
   }

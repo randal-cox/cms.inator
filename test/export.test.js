@@ -1,0 +1,45 @@
+// A copy of an entry in one file: which version, for whom, with its pictures, and nothing those readers may not read.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { startDemo } from '../demo/start.js';
+import { newBrowser, ORIGIN } from './browser.js';
+
+async function start(...names) {
+  const site = await startDemo({ origin: ORIGIN }), as = {};
+  for (const n of names) { const b = as[n] = newBrowser(site); await b.signIn(`${n}@example.org`);
+    b.copy = (p, q = '') => b.get(`/cms/export/${p}?file=1${q}`); b.open = async p => JSON.parse((await b.get('/cms/api/entry/' + p)).text); b.versions = async p => (await b.open(p + '/history')).versions;
+    b.save = async (p, text) => { const r = await b.put('/cms/api/entry/' + p, { text, sha: (await b.open(p).catch(() => ({}))).sha ?? null }); assert.equal(r.status, 200, r.text); }; }
+  return { site, as, out: newBrowser(site) };
+}
+const FOG = 'articles/a-short-history-of-fog';
+
+test('a file that stands alone: its pictures inside, links to the site, and which version it is', async () => {
+  const { as: { cleo } } = await start('cleo'), r = await cleo.copy('articles/small-lights'), [v] = await cleo.versions('articles/small-lights');
+  assert.equal(r.status, 200); assert.equal(r.headers.get('content-disposition'), `attachment; filename="small-lights-${v.id.slice(0, 7)}.html"`); assert.match(r.headers.get('content-security-policy'), /sandbox/);
+  assert.match(r.text, /<h1>Small lights<\/h1>/); assert.match(r.text, /src="data:image\/jpeg;base64,\/9j/); assert.match(r.text, new RegExp(`Version ${v.id.slice(0, 12)}, saved on `)); assert.match(r.text, /everyone can read/);
+  assert.match(r.text, new RegExp(`href="${ORIGIN}/articles/letter-from-the-mill/"`)); assert.ok(!/<script|<link|(?:src|href)="\/|cms-copy|You might like/.test(r.text)); assert.ok(!r.text.includes('@example.org'));
+});
+
+test('each audience\'s copy has only what they may read, and an audience it hasn\'t is refused', async () => {
+  const { as: { cleo } } = await start('cleo'), page = (await cleo.get('/cms/export/' + FOG)).text;
+  assert.match(page, /value="" checked> Everyone/); assert.match(page, /value="members"> Members/);
+  const open = (await cleo.copy(FOG)).text, full = await cleo.copy(FOG, '&as=members');
+  assert.ok(!/Slept in turns|eleven times|Only for/.test(open)); assert.match(full.text, /Slept in turns/); assert.match(full.text, /eleven times that winter/); assert.match(full.text, /Only for Members\. Please don&#39;t pass it on/); assert.match(full.headers.get('content-disposition'), /-members\.html/);
+  for (const as of ['studio', 'nobody', 'admins']) { const r = await cleo.copy(FOG, '&as=' + as); assert.equal(r.status, 400, as); assert.ok(!/turns/.test(r.text)); }
+  assert.match((await cleo.copy('articles/the-long-listen', '&as=members')).text, /Only for Members/); assert.equal((await cleo.copy('articles/the-long-listen')).status, 400, 'never quietly the wrong readers');
+});
+
+test('only people who may open the entry, and that version, get a copy', async () => {
+  const { as: { mia, colin, cleo }, out } = await start('mia', 'colin', 'cleo');
+  for (const b of [mia, out]) for (const p of ['/cms/export/articles/small-lights', '/cms/export/articles/small-lights?file=1']) { const r = await b.get(p); assert.ok(r.status !== 200 || !/Small lights/.test(r.text), p); }
+  for (const p of ['/cms/export/articles/plans-for-the-spring-issue', '/cms/export/articles/plans-for-the-spring-issue?file=1&as=curators']) assert.equal((await colin.get(p)).status, 404, p);
+  assert.equal((await cleo.get('/cms/export/people/ada')).status, 404); assert.equal((await cleo.copy('articles/nowhere')).status, 404); assert.equal((await cleo.copy('articles/small-lights', '&v=' + '0'.repeat(40))).status, 404);
+});
+
+test('a draft says so, an older version is that version, and one that was opener than the entry is now says that', async () => {
+  const { as: { cleo } } = await start('cleo'), P = 'articles/geese', text = (words, more = '') => `---\ntitle: Counting geese\nauthors: [cleo]\n${more}---\n${words} <img src=x onerror=alert(1)>\n`;
+  await cleo.save(P, text('First words.')); await cleo.save(P, text('Second words.', 'visibility: curators\n'));
+  const [now, was] = await cleo.versions(P), r = (await cleo.copy(P, '&as=curators')).text; assert.match(r, /Second words/); assert.match(r, /This version is a draft, and isn&#39;t on the site/); assert.ok(!/<img src=x/.test(r)); assert.ok(!r.includes(`${ORIGIN}/curators/articles/geese`));
+  const old = (await cleo.copy(P, '&v=' + was.id)).text; assert.match(old, /First words/); assert.ok(!/Second/.test(old)); assert.match(old, /Now only for .*, though this version wasn&#39;t/); assert.notEqual(now.id, was.id);
+  assert.match((await cleo.get(`/cms/export/${P}?v=${was.id}`)).text, /> Everyone/);
+});

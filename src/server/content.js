@@ -1,4 +1,5 @@
 /* cms.inator: opening and saving entries as the signed-in person. Decides who may; the repository does the writing. */
+import { trusted } from '../html.js';
 import { createGroups, parseGroup } from '../content/groups.js';
 import { mayEdit, mayOpen, readEntry, visibilityOf } from '../content/entries.js';
 import { addressOf, versionsOf } from '../content/access.js';
@@ -11,9 +12,11 @@ import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddre
 import { figuresIn } from '../content/figure.js';
 import { acceptText, creditText } from '../content/credit.js';
 import { findUnfinished, placesIn } from '../content/check.js';
-import { blobSha, PublishRefused, SaveConflict } from './github.js';
+import { blobSha, PublishRefused, SaveConflict, toBase64 } from './github.js';
+import { copyFile } from './export.js';
 import { Refused } from './people.js';
 
+const MAX_COPY_PICTURES = 25, MAX_COPY_BYTES = 15e6;   // in one exported file
 export const MAX_BYTES = 1024 * 1024, MAX_PICTURES = 10, MAX_AT_ONCE = 20;
 const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
 
@@ -400,14 +403,49 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { sha: now.sha, mayEdit: now.mayEdit, draft: now.draft, deleted: now.deleted ?? null, versions: saves.map(({ path, ...v }) => v) };
   }
 
-  /** One version's text. It has to be this entry's, and an older version's own limits still hold. */
+  /** One version's text; the latest, if `id` is null. It has to be this entry's, and an older version's own limits still hold. */
   async function version(me, name, slug, id) {
     const at = locate(name, slug); await past(me, name, slug);
-    const { path, ...found } = (await savesOf(me, at)).saves.find(v => v.id === id) ?? {};
+    const { path, ...found } = (await savesOf(me, at)).saves.find(v => id === null || v.id === id) ?? {};
     if (!path) throw new Refused('There\'s no such version.', 404);
-    const text = await repository.version({ path }, id);
+    const text = await repository.version({ path }, found.id);
     if (text !== null && !mayOpen(me, { site, collection: at.of, slug, entry: readEntry(at.of, text) })) throw new Refused('This version was only for a group you\'re not in.', 403);
     return { ...found, text };
+  }
+
+  /** Who an entry's page could be exported for, as { id, label }: the ones who read the least first. `chosen`: which version, or null for the latest. */
+  async function exporting(me, name, slug, chosen = null) {
+    const { of } = locate(name, slug); if (!render || !of.address || of.kind === 'data') throw new Refused('This has no text of its own to export.', 404);
+    const { versions } = await history(me, name, slug), v = versions.find(x => x.id === chosen) ?? versions[0], { text } = await version(me, name, slug, v?.id ?? null);
+    if (text === null) throw new Refused('The entry wasn\'t there in that version.', 409);
+    const entry = readEntry(of, text), told = versionsOf(groups, of, slug, entry);
+    return { of, slug, title: String(entry.values.title ?? slug), versions: versions.slice(0, 100), chosen: v.id, error: told.problem && `This version can't be exported: ${told.problem}.`, readers: told.versions.map(x => ({ id: x.gate?.id ?? '', label: x.gate?.label ?? 'Everyone' })) };
+  }
+  /**
+   * One version of an entry, as some readers get it, in one file: { name, body }. It has only what those readers may read, and
+   * says which version it is and for whom. `as` must be one of exporting()'s readers: nothing stands in for one that isn't.
+   */
+  async function exported(me, name, slug, { id = null, as = '' } = {}) {
+    const at = locate(name, slug); if (!render || !at.of.address || at.of.kind === 'data') throw new Refused('This has no text of its own to export.', 404);
+    const saved = await version(me, name, slug, id); if (saved.text === null) throw new Refused('The entry wasn\'t there in that version.', 409);
+    const entry = readEntry(at.of, saved.text), { versions, problem } = versionsOf(groups, at.of, slug, entry); if (problem) throw new Refused(`This version can't be exported: ${problem}.`);
+    const mine = versions.find(v => (v.gate?.id ?? '') === as); if (!mine) throw new Refused('This version has no page for those readers. Choose again.');
+    const others = (await onSite()).filter(e => !(e.collection === at.of && e.slug === slug) && (visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }))), pictures = picturesOf(saved.text);
+    const built = buildSite({ site, groups, entries: [...others, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin, lazy: true, preview: { collection: name, slug, back: '', pictureAt: p => (pictures.includes(p) ? `/cms-copy/${pictures.indexOf(p)}` : null) } });
+    const page = built.alone(mine.address), used = [...new Set([...String(page.body).matchAll(/ src="\/cms-copy\/(\d+)"/g)].map(m => Number(m[1])))];
+    if (used.length > MAX_COPY_PICTURES) throw new Refused(`It has more than ${MAX_COPY_PICTURES} pictures, too many for one file.`);
+    const data = new Map(); let size = 0;
+    for (const n of used) {
+      const bytes = await repository.bytesIn(stored(pictures[n]), saved.id), kind = bytes && kindOf(bytes); size += bytes?.length ?? 0;
+      if (size > MAX_COPY_BYTES) throw new Refused('Its pictures are too big together for one file (over 15 MB).');
+      data.set(n, kind ? `data:${TYPES[kind]};base64,${toBase64(bytes)}` : '');
+    }
+    // Since then, it may have been kept for fewer readers. Whoever gets the copy should know.
+    const now = await past(me, name, slug), today = now.text && versionsOf(groups, at.of, slug, readEntry(at.of, now.text)).versions[0]?.gate, isNow = today && today.id !== mine.gate?.id ? `Now only for ${today.label}, though this version wasn't.` : null;
+    const site_ = (await index()).find(e => e.collection === 'settings' && e.slug === 'site'), siteName = String((site_ && readEntry(site.collection('settings'), site_.text).values.title) ?? site.repository.repo);
+    const body = copyFile({ ...page, body: trusted(String(page.body).replace(/ src="\/cms-copy\/(\d+)"/g, (_, n) => ` src="${data.get(Number(n))}"`)), from: { site: siteName, address: saved.where !== 'draft' && now.address && !now.draft ? origin + now.address : null, id: saved.id.slice(0, 12), at: saved.at, now: clock(),
+      state: saved.where === 'draft' ? 'This version is a draft, and isn\'t on the site.' : '', readers: `It has what ${mine.gate ? `${mine.gate.label} can` : 'everyone can'} read.`, only: [mine.gate && `Only for ${mine.gate.label}. Please don't pass it on.`, isNow].filter(Boolean).join(' ') || null } });
+    return { name: `${slug}-${saved.id.slice(0, 7)}${mine.gate ? `-${mine.gate.id}` : ''}.html`, body };
   }
 
   async function save(me, name, slug, { text, sha, restore, pictures = [] }, { ours = false } = {}) {
@@ -598,5 +636,5 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
   }
-  return { open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, list, reach, describe, collections };
+  return { open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, list, reach, describe, collections };
 }

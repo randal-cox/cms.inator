@@ -12,6 +12,7 @@ import { blobSha, SaveConflict } from './github.js';
 import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
 import { createActivity } from './activity.js';
+import { COPY_CSP, exportPage } from './export.js';
 import { calendarPage, monthOf } from './calendar.js';
 import { contentPage } from './list-page.js';
 import { askOf } from './listing.js';
@@ -254,6 +255,15 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       try { return respond(await content.preview(me, looking[1], looking[2], { as: url.searchParams.get('as') }), 200, undefined, PREVIEW_CSP); }
       catch (e) { if (!(e instanceof Refused)) throw e; return respond(pages.noticePage('No preview', e.message, { href: '/cms/', text: 'Go to the dashboard' }), e.status); }
     }
+    const taking = /^\/cms\/export\/([^/]+)\/([^/]+)$/.exec(path);
+    if (taking) {
+      const [, name, slug] = taking, q = url.searchParams;
+      try {
+        if (!q.get('file')) return respond(exportPage({ me, collections, groups, ...await content.exporting(me, name, slug, q.get('v')) }));
+        const file = await content.exported(me, name, slug, { id: q.get('v'), as: q.get('as') ?? '' }), res = respond(file.body, 200, undefined, COPY_CSP + '; sandbox');
+        res.headers.set('content-disposition', `attachment; filename="${file.name.replace(/[^\w.-]/g, '_')}"`); return res;
+      } catch (e) { if (!(e instanceof Refused)) throw e; return respond(pages.noticePage('No copy', e.message, { href: '/cms/', text: 'Go to the dashboard' }), e.status); }
+    }
     const moving = /^\/cms\/rename\/([^/]+)\/([^/]+)$/.exec(path);
     if (moving) {
       const [, name, slug] = moving, to = String(sent?.get('to') ?? slug).trim();
@@ -299,7 +309,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
     if (content && request.method === 'POST' && /^\/cms\/((media|views)$|(content|rename)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
-    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview)\/.*|\/(roles|activity|media|to-fix|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview|export)\/.*|\/(roles|activity|media|to-fix|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);
