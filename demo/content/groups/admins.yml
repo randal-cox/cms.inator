@@ -1,0 +1,4 @@
+label: Admins
+gate: /admins/
+includes: [curators, studio]
+may: [publish, manage-people]

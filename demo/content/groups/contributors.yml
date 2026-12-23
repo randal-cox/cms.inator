@@ -1,0 +1,4 @@
+label: Contributors
+gate: /contributors/
+includes: [members]
+may: [open-drafts]

@@ -1,0 +1,116 @@
+/* cms.inator: people, the ways they sign in, their sessions, and the groups they're in. `db` is a Cloudflare D1
+   database, or the local simulator's stand-in; `now` gives the time in milliseconds. */
+import { randomToken, sha256 } from './crypto.js';
+
+export const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** A problem the person can be told about in these words. */
+export class Refused extends Error { constructor(message, status = 400) { super(message); this.name = 'Refused'; this.status = status; } }
+
+/** An address as we compare it, or null if it isn't one. Dots and +tags are kept: they can be different people. */
+export function normalEmail(text) {
+  const s = String(text ?? '').trim().toLowerCase();
+  return s.length <= 254 && /^[^\s@<>"',;:\\()[\]]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(s) ? s : null;
+}
+
+export function createPeople({ db, groups, now = Date.now }) {
+  const q = (sql, ...args) => db.prepare(sql).bind(...args);
+  const log = (actor, action, person, detail) => q('INSERT INTO access_log (at, actor, action, person_id, detail) VALUES (?, ?, ?, ?, ?)', now(), actor, action, person, detail);
+
+  const personFor = async (provider, subject) => q('SELECT person_id FROM methods WHERE provider = ? AND subject = ?', provider, subject).first('person_id');
+  const addMethod = (m, person) => q('INSERT INTO methods (provider, subject, person_id, label, added_at) VALUES (?, ?, ?, ?, ?)', m.provider, m.subject, person, m.label, now());
+
+  /** Link a proven method to a person. Fine if it's already theirs; refused if it's someone else's. */
+  async function link(person, method) {
+    const owner = await personFor(method.provider, method.subject);
+    if (owner === person) return;
+    if (owner) throw new Refused('That sign-in already belongs to another account here, so it can\'t be added to this one.', 409);
+    try { await db.batch([addMethod(method, person), log(person, 'add-method', person, method.provider)]); }
+    catch (error) { if (await personFor(method.provider, method.subject) !== person) throw error; }   // two tabs at once
+  }
+
+  /** The person with this proven email, made if new. */
+  async function personWithEmail(email) {
+    const found = await personFor('email', email);
+    if (found) return found;
+    const id = 'p_' + randomToken().slice(0, 20);
+    try {
+      await db.batch([q('INSERT INTO people (id, created_at) VALUES (?, ?)', id, now()), addMethod({ provider: 'email', subject: email, label: email }, id)]);
+      return id;
+    } catch (error) {
+      const other = await personFor('email', email);   // someone finished signing in with it a moment ago
+      if (other) return other;
+      throw error;
+    }
+  }
+
+  const methods = async person => (await q('SELECT provider, subject, label FROM methods WHERE person_id = ? ORDER BY added_at, provider', person).all()).results;
+
+  /** Remove a way of signing in. The last email stays: it's everyone's way back in. */
+  async function unlink(person, provider, subject) {
+    const r = await q(`DELETE FROM methods WHERE person_id = ?1 AND provider = ?2 AND subject = ?3
+      AND (provider <> 'email' OR (SELECT count(*) FROM methods WHERE person_id = ?1 AND provider = 'email') > 1)`, person, provider, subject).run();
+    if (!r.meta.changes) throw new Refused('Keep at least one email address, so there\'s always a way back in.');
+    await log(person, 'remove-method', person, provider).run();
+  }
+
+  async function startSession(person) {
+    const token = randomToken();
+    await db.batch([
+      q('DELETE FROM sessions WHERE expires_at <= ?', now()),
+      q('INSERT INTO sessions (token_hash, person_id, created_at, expires_at) VALUES (?, ?, ?, ?)', await sha256(token), person, now(), now() + SESSION_MS)
+    ]);
+    return token;
+  }
+  const endSession = async token => { await q('DELETE FROM sessions WHERE token_hash = ?', await sha256(token)).run(); };
+  const endAllSessions = async person => { await q('DELETE FROM sessions WHERE person_id = ?', person).run(); };
+
+  const grantsOf = async person => (await q('SELECT group_id FROM grants WHERE person_id = ?', person).all()).results.map(r => r.group_id);
+
+  /** Who a session belongs to, and what they may do now. Read afresh each time, so removing a group works at once. */
+  async function whoami(token) {
+    if (!token) return null;
+    const p = await q('SELECT p.id, p.name FROM sessions s JOIN people p ON p.id = s.person_id WHERE s.token_hash = ? AND s.expires_at > ?', await sha256(token), now()).first();
+    if (!p) return null;
+    const granted = await grantsOf(p.id);
+    return { person: { id: p.id, name: p.name }, granted, groups: groups.expand(granted), may: groups.permissions(granted) };
+  }
+
+  const rename = async (person, name) => {
+    const s = String(name ?? '').replace(/\s+/g, ' ').trim();
+    if (!s || s.length > 100) throw new Refused('Enter a name of up to 100 characters.');
+    await q('UPDATE people SET name = ? WHERE id = ?', s, person).run();
+  };
+
+  /** Put someone in a group, or take them out. `actor` is who did it, or null for setting up the first admin. */
+  async function setGrant({ actor, person, group, on }) {
+    if (!groups.get(group)) throw new Refused('There\'s no such group.', 404);
+    if (!await q('SELECT 1 AS yes FROM people WHERE id = ?', person).first()) throw new Refused('There\'s no such person.', 404);
+    let r;
+    if (on) r = await q('INSERT INTO grants (person_id, group_id, granted_by, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', person, group, actor, now()).run();
+    else {
+      const admin = groups.groupsThatMay('manage-people');
+      if (!admin.includes(group)) r = await q('DELETE FROM grants WHERE person_id = ? AND group_id = ?', person, group).run();
+      else {
+        // One statement, so two admins removing each other at the same moment can't leave nobody.
+        r = await q(`DELETE FROM grants WHERE person_id = ?1 AND group_id = ?2 AND EXISTS (SELECT 1 FROM grants
+          WHERE group_id IN (${admin.map((_, i) => '?' + (i + 3)).join(', ')}) AND NOT (person_id = ?1 AND group_id = ?2))`, person, group, ...admin).run();
+        if (!r.meta.changes && (await grantsOf(person)).includes(group)) throw new Refused('That would leave nobody able to manage people. Add another admin first.', 409);
+      }
+    }
+    if (r.meta.changes) await log(actor, on ? 'grant' : 'revoke', person, group).run();
+  }
+
+  /** Everyone, for the people page: their name, emails, and the groups they were put in. */
+  async function list() {
+    const [people, emails, grants] = await Promise.all([
+      q('SELECT id, name FROM people ORDER BY name = \'\', name COLLATE NOCASE, created_at').all(),
+      q('SELECT person_id, label FROM methods WHERE provider = \'email\' ORDER BY added_at').all(),
+      q('SELECT person_id, group_id FROM grants').all()
+    ]);
+    const of = (rows, id, key) => rows.results.filter(r => r.person_id === id).map(r => r[key]);
+    return people.results.map(p => ({ ...p, emails: of(emails, p.id, 'label'), granted: of(grants, p.id, 'group_id') }));
+  }
+
+  return { personFor, link, personWithEmail, methods, unlink, startSession, endSession, endAllSessions, whoami, rename, setGrant, list };
+}

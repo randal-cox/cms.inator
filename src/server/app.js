@@ -1,0 +1,137 @@
+/* cms.inator: the site's front door. One function from a request to a response, using only what Cloudflare Workers,
+   Pages Functions, and Node share, so the same code runs in all three.
+
+     const app = createApp({ origin, groups, db, mailer, providers, assets });
+     const response = await app.fetch(request);
+
+   Everything outside is passed in: `db` (D1), `mailer`, `providers` (see sign-in.js), and `assets.fetch(request)`, which
+   serves the built site. Every page request goes through the gate here; a host must not serve gated files any other way
+   (on Workers that means run_worker_first). */
+import { canonicalPath } from '../content/groups.js';
+import { createPeople, Refused, SESSION_MS } from './people.js';
+import { createSignIn, FLOW_MS } from './sign-in.js';
+import * as pages from './pages.js';
+
+const cookies = request => Object.fromEntries((request.headers.get('cookie') ?? '').split(';').map(c => c.trim().split('=')).filter(c => c.length === 2));
+
+export function createApp({ origin, groups, db, mailer, providers = [], assets, now = Date.now }) {
+  const site = new URL(origin), local = ['localhost', '127.0.0.1'].includes(site.hostname);
+  if (site.origin !== origin) throw new Error('`origin` must be only the site\'s address, such as https://example.org.');
+  if (site.protocol !== 'https:' && !local) throw new Error('The site must use https.');
+  // __Host- makes the browser refuse the cookie unless it's Secure and this host's alone. Not possible on http://localhost.
+  const secure = site.protocol === 'https:', SESSION = secure ? '__Host-session' : 'session', FLOW = secure ? '__Host-flow' : 'flow';
+  const cookie = (name, value, ms) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ms / 1000)}${secure ? '; Secure' : ''}`;
+
+  const people = createPeople({ db, groups, now });
+  const signIn = createSignIn({ db, people, mailer, providers, now, redirectUri: id => `${origin}/account/back/${id}` });
+
+  const CSP = `default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${providers.map(p => p.origin).join(' ')}`.trim();
+  const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' };
+  const respond = (body, status = 200, type = 'text/html; charset=utf-8') => new Response(String(body), { status, headers: { ...headers, 'content-type': type, 'content-security-policy': CSP } });
+  const redirect = (to, ...set) => { const h = new Headers({ ...headers, location: new URL(to, origin).href }); set.forEach(c => h.append('set-cookie', c)); return new Response(null, { status: 303, headers: h }); };
+
+  /** Where to go after signing in: an address on this site, or the account page. Always sent whole, so "//evil" can't leave. */
+  function returnTo(text) {
+    try { const u = new URL(String(text || '/account'), origin); if (u.origin === origin) return origin + u.pathname + u.search; } catch { /* not an address */ }
+    return origin + '/account';
+  }
+
+  async function account(request, path) {
+    const jar = cookies(request), url = new URL(request.url), route = `${request.method === 'HEAD' ? 'GET' : request.method} ${path}`;
+    const token = jar[SESSION], flow = jar[FLOW];
+    if (route === 'GET /account/style.css') return respond(pages.STYLE, 200, 'text/css; charset=utf-8');
+    const me = await people.whoami(token);
+    const signInPage = (error, to, status) => respond(pages.signInPage({ providers, to: returnTo(to), error }), status);
+    const accountPage = async (error, status) => respond(pages.accountPage({ me, methods: await people.methods(me.person.id), providers, groups, error }), status);
+    const peoplePage = async (error, status) => respond(pages.peoplePage({ people: await people.list(), groups, error }), status);
+    // A new session for every sign-in; the one this browser had is ended, not left behind.
+    const enter = async ({ person, returnTo: to }) => {
+      if (token) await people.endSession(token);
+      return redirect(to, cookie(SESSION, await people.startSession(person), SESSION_MS), cookie(FLOW, '', 0));
+    };
+    const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(path));
+
+    if (request.method === 'POST') {
+      // Browsers always say where a form was sent from. Another site's form, or no answer, is refused.
+      if (request.headers.get('origin') !== origin) return respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
+      let form; try { form = await request.formData(); } catch { throw new Refused('That form couldn\'t be read.'); }
+      const link = !!form.get('link');
+      if (link && !me) return needSignIn();
+
+      if (path === '/account/email') {
+        try { return redirect('/account/code', cookie(FLOW, await signIn.startEmail({ email: form.get('email'), returnTo: returnTo(form.get('to')), linkPerson: link ? me.person.id : null }), FLOW_MS)); }
+        catch (e) { if (!(e instanceof Refused)) throw e; return link ? accountPage(e.message, e.status) : signInPage(e.message, form.get('to'), e.status); }
+      }
+      if (path === '/account/code') {
+        try { return await enter(await signIn.finishEmail({ flow, code: form.get('code'), current: me?.person.id })); }
+        catch (e) { if (!(e instanceof Refused)) throw e; return respond(pages.codePage({ error: e.message }), e.status); }
+      }
+      const start = /^\/account\/with\/([a-z]+)$/.exec(path);
+      if (start) {
+        const r = await signIn.startProvider({ id: start[1], returnTo: returnTo(form.get('to')), linkPerson: link ? me.person.id : null });
+        return redirect(r.url, cookie(FLOW, r.flow, FLOW_MS));
+      }
+      if (path === '/account/sign-out') {
+        if (me && form.get('everywhere')) await people.endAllSessions(me.person.id);
+        else if (token) await people.endSession(token);
+        return redirect('/account/sign-in', cookie(SESSION, '', 0));
+      }
+      if (!me) return needSignIn();
+      try {
+        if (path === '/account/name') { await people.rename(me.person.id, form.get('name')); return redirect('/account'); }
+        if (path === '/account/remove-method') { await people.unlink(me.person.id, String(form.get('provider')), String(form.get('subject'))); return redirect('/account'); }
+      } catch (e) { if (!(e instanceof Refused)) throw e; return accountPage(e.message, e.status); }
+      if (path === '/account/people') {
+        if (!me.may.includes('manage-people')) return forbidden();
+        try { await people.setGrant({ actor: me.person.id, person: String(form.get('person')), group: String(form.get('group')), on: !!form.get('on') }); return redirect('/account/people'); }
+        catch (e) { if (!(e instanceof Refused)) throw e; return peoplePage(e.message, e.status); }
+      }
+      return notFound();
+    }
+
+    if (route === 'GET /account/whoami') return respond(JSON.stringify(me && { person: me.person, groups: me.groups, may: me.may }), 200, 'application/json; charset=utf-8');
+    if (route === 'GET /account/sign-in') return signInPage(null, url.searchParams.get('to'));
+    if (route === 'GET /account/code') return respond(pages.codePage({}));
+    const back = /^GET \/account\/back\/([a-z]+)$/.exec(route);
+    if (back) {
+      const r = await signIn.finishProvider({ id: back[1], flow, state: url.searchParams.get('state'), code: url.searchParams.get('code'), current: me?.person.id });
+      return r.flow ? redirect('/account/code', cookie(FLOW, r.flow, FLOW_MS)) : enter(r);
+    }
+    if (route === 'GET /account' || route === 'GET /account/') return me ? accountPage() : needSignIn();
+    if (route === 'GET /account/people') return !me ? needSignIn() : me.may.includes('manage-people') ? peoplePage() : forbidden();
+    return notFound();
+  }
+
+  const notFound = () => respond(pages.noticePage('Page not found', 'There\'s nothing at this address.', { href: '/', text: 'Go to the front page' }), 404);
+  const forbidden = () => respond(pages.noticePage('You don\'t have access to this page', 'Your account isn\'t in a group that can open it.', { href: '/account', text: 'Your account' }), 403);
+
+  async function handle(request) {
+    const url = new URL(request.url), path = canonicalPath(url.pathname);
+    if (path === null) return respond(pages.noticePage('Bad address', 'This address can\'t be read.'), 400);
+    if (/^\/account(\/|$)/i.test(path)) return account(request, path);
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
+
+    const gates = groups.gatesFor(path);
+    if (!gates.length) return assets.fetch(new Request(new URL(encodeURI(path) + url.search, origin), request));
+    const me = await people.whoami(cookies(request)[SESSION]);
+    if (!me) return redirect('/account/sign-in?to=' + encodeURIComponent(url.pathname + url.search));
+    if (!groups.mayRead(path, me.granted)) return forbidden();
+    // Ask for the canonical address, so the file served is the one that was checked, and never let it be cached.
+    const file = await assets.fetch(new Request(new URL(encodeURI(path) + url.search, origin), request));
+    const h = new Headers(file.headers);
+    h.set('cache-control', 'private, no-store');
+    return new Response(file.body, { status: file.status, headers: h });
+  }
+
+  return {
+    people,
+    async fetch(request) {
+      try { return await handle(request); }
+      catch (error) {
+        if (error instanceof Refused) return respond(pages.noticePage('That didn\'t work', error.message, { href: '/account/sign-in', text: 'Sign in' }), error.status);
+        console.error('cms.inator:', error?.stack ?? error);   // the cause is for the log, never the page
+        return respond(pages.noticePage('Something went wrong', 'Please try again in a moment.'), 500);
+      }
+    }
+  };
+}
