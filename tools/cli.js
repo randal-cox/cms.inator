@@ -48,16 +48,16 @@ export function run(argv, { log = console.log } = {}) {
       return finish(findLeaks({ groups, entries, files, media: site.media, others: every.map(f => '/' + f) }), `No leaks found in ${files.length} files.`);
     }
     if (command === 'build') {
-      if (!folder || !origin || !renderer) throw new Error('Say which folder to build into, --origin (the site\'s address), and --render (the module whose `options.render` turns text into HTML).');
+      if (!folder || !origin || !renderer) throw new Error('Say which folder to build into, --origin (the site\'s address), and --render (the module whose `options.render` turns text into HTML, and whose `works` it can cite).');
       const out = path.resolve(folder), mark = path.join(out, '.cms-inator');
       // It empties the folder first, so only one it made itself.
       if (fs.existsSync(out) && fs.readdirSync(out).length && !fs.existsSync(mark)) throw new Error(`${folder} has files this didn't make. Choose an empty or new folder.`);
       const apart = server && path.resolve(server), within = apart && path.relative(out, apart);
       if (apart && within !== '..' && !within.startsWith('..' + path.sep)) throw new Error('--server has to be outside the public folder. It holds the restricted entries.');
       const more = extra ? listFiles(path.resolve(root, extra)).map(f => [f, path.join(path.resolve(root, extra), f)]) : [];
-      return import(pathToFileURL(path.resolve(root, renderer)).href).then(({ options }) => {
+      return import(pathToFileURL(path.resolve(root, renderer)).href).then(({ options, works, cite }) => {
         const kept = site.media && path.join(root, site.media.folder), pictures = kept ? (fs.existsSync(kept) ? listFiles(kept) : []).map(f => `${site.media.folder}/${f}`) : null;
-        const { files, copies, problems } = buildSite({ pictures, site, groups, entries, render: options.render, now: Date.now(), origin: new URL(origin).origin });
+        const { files, copies, problems } = buildSite({ pictures, site, groups, entries, render: options.render, works, cite, now: Date.now(), origin: new URL(origin).origin });
         problems.push(...findLeaks({ groups, entries, media: site.media, others: [...copies.keys(), ...more.map(([f]) => '/' + f)], files: [...[...files].map(([p, text]) => ({ path: p, text })), ...more.filter(([f]) => isText(f)).map(([f, from]) => ({ path: '/' + f, text: fs.readFileSync(from, 'utf8') }))] }));
         for (const [f] of more) if (files.has('/' + f) || copies.has('/' + f) || /^(theme|cms\/app)\//.test(f)) problems.push(`${extra}/${f} has the same address as something the build makes.`);
         if (problems.length) return finish(problems);

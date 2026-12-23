@@ -22,7 +22,7 @@ const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
  *   a draft in the site's design; `origin` is the site's address.
  *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
  */
-export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, activity = null, render = null, origin = '' }) {
+export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, activity = null, render = null, works, cite, origin = '' }) {
   function locate(name, slug) {
     const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
     if (!path) throw new Refused('There\'s no such entry.', 404);
@@ -119,7 +119,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       .map(e => ({ ...e, entry: readEntry(e.collection, e.text) })).filter(e => visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }));
     const entry = readEntry(at.of, seen.text), mine = picturesOf(seen.text), { address, problem } = at.of.address ? addressOf(groups, at.of, slug, entry) : { address: '/' };
     if (problem) throw new Refused(`This can't be shown: ${problem}.`);
-    const { files } = buildSite({ site, groups, entries: [...entries, { collection: at.of, slug, entry }], render, now: clock(), origin,
+    const { files } = buildSite({ site, groups, entries: [...entries, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin,
       preview: { collection: at.of.name, slug, back: `/cms/edit/${name}/${encodeURIComponent(slug)}`, pictureAt: p => (mine.includes(p) ? `/cms/media/${name}/${encodeURIComponent(slug)}/${p.slice(site.media.address.length + 1)}` : null) } });
     const html = files.get(`${address}index.html`), cover = files.get(`${address}cover.svg`);
     if (!html) throw new Refused('This has no page of its own to preview.', 404);

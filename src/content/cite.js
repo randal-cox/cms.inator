@@ -1,0 +1,58 @@
+/* cms.inator: citations on public pages. The writing is draft.inator's Cite block's:
+     {cite marsh-1987-tides | note:"Marsh 1987" | locator:12 | prefix:"see also" | form:narrative; quill-2004-harbours}
+   This shows it plainly, with a list of sources. cite.inator does it properly, in a site's own citation style: a site
+   that has it gives its own `cite` instead of this one, with the same answer. */
+import { html } from '../html.js';
+
+/** One marker. The same test as the Cite block's, but this also finds the directives (endnote, list…), to leave them out. */
+export const CITE = /\{\s*cite\s+((?:[^{}\\]|\\.)*?)\s*\}/g;
+const DIRECTIVE = /^(?:(?:endnote|evidence|credit)(?=[\s|]|$)|(?:list|nocite|tags)\s)/;
+
+/** The works one marker cites: { id, note, locator, prefix, form }[]. What's between "{cite " and "}" goes in. */
+export function readCite(inside) {
+  // Quoted and escaped pieces are set aside first, so what's in them can't be taken for a separator.
+  const kept = [], back = s => s.replace(/\u0001(\d+)\u0001/g, (_, n) => kept[n]);
+  const bare = inside.replace(/\u0001/g, '').replace(/"((?:[^"\\]|\\.)*)"|\\([\s\S])/g, (_, quoted, one) => `\u0001${kept.push(quoted === undefined ? one : quoted.replace(/\\([\s\S])/g, '$1')) - 1}\u0001`);
+  return bare.split(';').map(s => s.trim()).filter(Boolean).map(item => {
+    const [id, ...rest] = item.split(/\s*\|\s*|\s+(?=[a-z][a-z-]*:)/), out = { id: back(id).trim().replace(/^local:/, ''), note: '', locator: '', prefix: '', form: '' };
+    for (const part of rest) { const m = /^(note|locator|prefix|form):([\s\S]*)$/.exec(part); if (m) out[m[1]] = back(m[2]).trim(); }
+    return out;
+  });
+}
+
+const anchor = id => 'source-' + id.replace(/[^\p{L}\p{N}]+/gu, '-');
+const page = l => (/^\d+$/.test(l) ? `p. ${l}` : /^\d+\s*[-–]\s*\d+$/.test(l) ? `pp. ${l.replace(/\s*[-–]\s*/, '–')}` : l);
+
+/**
+ * @param {{ id: string, note: string, title?: string, reference?: string, url?: string }[]} works  What the site can cite.
+ *   `reference` is the whole line for the list of sources; `url`, an https address where a reader can find it.
+ * @returns {(marker: string) => { html: string, text: string, works: { id, anchor, sort, html }[] }}  `html` and `text`: what goes in the
+ *   sentence, as a link to the list and as words alone. `works`: what goes in the list. Everything in `html` is escaped.
+ */
+export function createCite(works = []) {
+  const known = new Map(works.map(w => [w.id, w]));
+  return marker => {
+    const inside = marker.replace(/^\{\s*cite\s+|\s*\}$/g, '');
+    if (DIRECTIVE.test(inside)) return { html: '', text: '', works: [] };
+    const items = readCite(inside).map(i => {
+      const w = known.get(i.id), note = w?.note || i.note || i.id, [, who, when] = /^(.*\S)\s+(\S*\d{4}\S*|n\.d\.|forthcoming)$/.exec(note) ?? [null, note, ''];
+      return { ...i, who, when, at: anchor(i.id), work: { id: i.id, anchor: anchor(i.id), sort: (w?.reference ?? note).toLowerCase(), html: String(html`${w?.reference ?? (w?.title ? `${note}. ${w.title}.` : note)}${/^https:\/\//.test(w?.url ?? '') && html` <a href="${w.url}">Find it</a>`}`) } };
+    });
+    // One pair of brackets around a run of them; a work named in the sentence stands on its own.
+    const out = [], link = (i, words) => [html`<a class="cite" href="#${i.at}">${words}</a>`, words], say = (...parts) => out.push(...parts.map(p => (Array.isArray(p) ? p : [p, p])));
+    let open = false; const close = () => { if (open) say(')'); open = false; };
+    items.forEach((i, n) => {
+      const where = page(i.locator), pre = i.prefix ? i.prefix + ' ' : '', list = (...x) => x.filter(Boolean).join(', ');
+      if (i.form === 'narrative' || i.form === 'author-only') {
+        close(); if (n) say('; ');
+        const rest = i.form === 'narrative' ? list(i.when, where) : where;
+        say(pre, link(i, i.who)); if (rest) say(` (${rest})`);
+      } else {
+        if (n) say('; '); if (!open) say('('); open = true;
+        say(pre, link(i, i.form === 'suppress-author' ? i.when || i.who : i.form === 'suppress-year' ? i.who : [i.who, i.when].filter(Boolean).join(' ')), where ? `, ${where}` : '');
+      }
+    });
+    close();
+    return { html: String(html`${out.map(([h]) => h)}`), text: out.map(([, t]) => t).join(''), works: items.map(i => i.work) };
+  };
+}

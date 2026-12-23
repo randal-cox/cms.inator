@@ -2,8 +2,8 @@
 
      import { createWorker } from 'cms-inator/src/server/worker.js';
      import site from './.cms-inator/site.js';                      // written by `cms-inator build --server`
-     import { options } from './site/cms/host.js';
-     export default createWorker({ site, render: options.render });
+     import { options, works } from './site/cms/host.js';
+     export default createWorker({ site, render: options.render, works });
 
    What it's given to work with (docs/going-live.md says how to set each one up):
      ORIGIN, DB, ASSETS            needed. Without them nothing is served, since the gates couldn't be kept.
@@ -38,8 +38,8 @@ function together(env, ...names) {
   return there.length ? names.map(n => env[n]) : null;
 }
 
-/** @param {{ site: object, render?: Function, mailer?: (env: object) => { send: Function }, publicPolicy?: string, fetch?: typeof fetch, now?: () => number }} o `site`: what the build wrote. */
-export function createWorker({ site: built, render = null, mailer = null, publicPolicy, fetch: f = (...a) => globalThis.fetch(...a), now = Date.now }) {
+/** @param {{ site: object, render?: Function, works?: object[], cite?: Function, mailer?: (env: object) => { send: Function }, publicPolicy?: string, fetch?: typeof fetch, now?: () => number }} o `site`: what the build wrote. */
+export function createWorker({ site: built, render = null, works, cite, mailer = null, publicPolicy, fetch: f = (...a) => globalThis.fetch(...a), now = Date.now }) {
   const site = createSite(built.cms, built.config), groups = createGroups(built.groups), index = async () => built.entries;
   const settings = built.entries.find(e => e.collection === 'settings'), title = String((settings && readYaml(settings.text).values.title) ?? site.repository.repo);
   const token = {};   // GitHub's, kept between requests. Only the text of it: Workers don't let requests share work under way.
@@ -50,7 +50,7 @@ export function createWorker({ site: built, render = null, mailer = null, public
     if (!mailer && !mail) throw new Error('EMAIL and MAIL_FROM aren\'t set, so nobody could sign in.');
     const db = env.DB, origin = env.ORIGIN;
     const repository = app && createRepository({ ...site.repository, fetch: f, token: createAppToken({ appId: app[0], installationId: app[1], privateKey: app[2], fetch: f, now, cache: token }) });
-    const content = repository && createContent({ site, groups, repository, index, render, origin, now, notes: createNotes({ db, now }), activity: createActivity({ db, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
+    const content = repository && createContent({ site, groups, repository, index, render, works, cite, origin, now, notes: createNotes({ db, now }), activity: createActivity({ db, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
     return createApp({ origin, groups, db, content, now, publicPolicy, assets: env.ASSETS, mailer: mailer ? mailer(env) : cloudflareMail({ binding: mail[0], from: mail[1], site: title }),
       providers: [withGoogle && google({ clientId: withGoogle[0], clientSecret: withGoogle[1], fetch: f, now }), withGitHub && github({ clientId: withGitHub[0], clientSecret: withGitHub[1], fetch: f })].filter(Boolean),
       mayAsk: env.CODES_LIMIT ? async request => (await env.CODES_LIMIT.limit({ key: visitorOf(request.headers.get('cf-connecting-ip')) })).success : null });

@@ -48,7 +48,7 @@ export function folderAssets(root) {
  * @param {{ origin?: string, groups: object, assets: object, now?: () => number, site?: object, files?: Record<string, string> }} o
  *   `groups`: definitions, by id. `site` (createSite) and `files` (its repository) turn on the CMS.
  */
-export function simulateSite({ origin = 'http://localhost:4330', groups: defs, assets, now, site = null, files = {}, render = null }) {
+export function simulateSite({ origin = 'http://localhost:4330', groups: defs, assets, now, site = null, files = {}, render = null, works, cite }) {
   // Roles are read from the site's own files, so publishing a change to one changes what people may do, as a new build would.
   let current = createGroups(defs);
   const groups = render ? new Proxy({}, { get: (_, key) => current[key] }) : current, db = simulateD1(), mail = simulateMail();
@@ -59,7 +59,7 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
   const repository = site && createRepository({ ...site.repository, fetch: hub.fetch, token: createAppToken({ ...hub.app, fetch: hub.fetch, now }) });
   // A real site's build writes this list; here it's read from the simulated repository as it stands.
   const index = async () => Object.keys(hub.commits.get(hub.branches.get(site.repository.base)).files).map(path => ({ path, at: site.entryAt(path) })).filter(x => x.at).map(({ path, at }) => ({ collection: at.collection.name, slug: at.slug, text: hub.file(path) }));
-  const content = site && createContent({ site, groups, repository, index, now, render, origin, notes: createNotes({ db, now }), activity: createActivity({ db, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
+  const content = site && createContent({ site, groups, repository, index, now, render, works, cite, origin, notes: createNotes({ db, now }), activity: createActivity({ db, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
   // The public site, built from the simulated repository whenever that changes, and once a minute for what's scheduled.
   let built = { key: null, files: new Map(), copies: new Map(), problems: [] };
   function build() {
@@ -68,7 +68,7 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
     const { files } = hub.commits.get(head), at = Object.keys(files).map(p => ({ path: p, at: site.entryAt(p) })).filter(x => x.at);
     try { current = createGroups(Object.fromEntries(at.filter(x => x.at.collection.folder === site.groupsFolder).map(x => [x.at.slug, parseGroup(x.at.slug, files[x.path])]))); }
     catch (e) { console.error('The roles have a mistake, so the last good ones still hold:', e.message); }
-    const made = buildSite({ site, groups: current, entries: at.map(x => ({ ...x.at, path: x.path, entry: readEntry(x.at.collection, files[x.path]) })), render, now: t, origin, pictures: Object.keys(files) });
+    const made = buildSite({ site, groups: current, entries: at.map(x => ({ ...x.at, path: x.path, entry: readEntry(x.at.collection, files[x.path]) })), render, works, cite, now: t, origin, pictures: Object.keys(files) });
     made.problems.forEach(p => console.error('Building the site:', p));
     return built = { key, ...made };
   }

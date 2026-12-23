@@ -1,5 +1,6 @@
 // What the demo site tells the entry editor: how it turns Markdown into a page, and the works it can cite.
 import { marked } from './marked/marked.esm.js';
+import { works } from './work-list.js';
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Raw HTML in the Markdown is shown as text, and links go only to the web, mail, or this site.
@@ -11,4 +12,7 @@ marked.use({ gfm: true, renderer: {
   }
 } });
 export const options = { render: md => marked.parse(md), blocks: ['citation', 'figure'] };
-export const scripts = ['/cms/works.js', '/cms/app/draft/blocks/citation.js', '/cms/app/draft/blocks/figure.js'];
+export { works };
+// draft.inator's Cite block looks for the works here.
+if (globalThis.window) Object.assign(window, { DRAFT_WORKS: works.map(w => ({ ...w })), DRAFT_TOPICS: [] });
+export const scripts = ['/cms/app/draft/blocks/citation.js', '/cms/app/draft/blocks/figure.js'];

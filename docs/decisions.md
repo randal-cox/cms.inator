@@ -187,6 +187,13 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 83. **The first admin is made by a database command,** which only the Cloudflare account's owner can run, and which does
     nothing once there's an admin.
 
+## Citations (23 Dec 2026)
+
+84. **Public pages show citations in words, with a list of sources,** and one page, `/sources/`, says which pages cite each
+    work. It never names a work that only a restricted or unlisted entry cites.
+85. **cite.inator still does this properly.** The version here is plain, and always reads as author and year. A site with
+    cite.inator gives its own `cite` in its host file, and it's used instead. That hasn't been tried with cite.inator.
+
 ## Still open
 
 - **How long to keep old notes.**

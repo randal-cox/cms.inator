@@ -62,9 +62,10 @@ export function mountEntry(root, o) {
   const data = o.collection.kind === 'data', { mayEdit } = o;
   let { slug, sha, pr } = o, base = o.text, saving = false, parts, panel, article = null, slugTouched = false, conflict = false, offered = false;
   const isNew = sha === null, split = t => (data ? { frontMatter: t, body: '' } : splitFrontMatter(t));
-  const key = `cms:${o.site.me.person.id}:${o.collection.name}/${slug}`, storage = o.storage ?? null;
-  const store = { get() { try { return JSON.parse(storage?.getItem(key) ?? 'null'); } catch { return null; } },
-    set(v) { try { if (v) storage?.setItem(key, JSON.stringify(v)); else storage?.removeItem(key); return !!storage; } catch { return false; } } };
+  // By the address it has now: a new entry gets one at its first save.
+  const key = () => `cms:${o.site.me.person.id}:${o.collection.name}/${slug}`, storage = o.storage ?? null;
+  const store = { get() { try { return JSON.parse(storage?.getItem(key()) ?? 'null'); } catch { return null; } },
+    set(v) { try { if (v) storage?.setItem(key(), JSON.stringify(v)); else storage?.removeItem(key()); return !!storage; } catch { return false; } } };
 
   const status = el('span', { class: 'cms-status', role: 'status' }), prLink = el('span', { class: 'cms-pr' });
   const saveButton = mayEdit && el('button', { type: 'button', class: 'di-primary' }, 'Save');
@@ -128,9 +129,8 @@ export function mountEntry(root, o) {
   async function move(action, note) {
     if (saving) return;
     if (whole() !== base && action !== 'discard' && !(await save())) return;   // what's published is what's on the screen
-    if (whole() !== base && action === 'discard') store.set(null);
     say(`${MOVES[action]}…`);
-    try { const r = await o.act(action, sha, note); base = whole(); api.close(); o.moved(action, r); }
+    try { const r = await o.act(action, sha, note); if (action === 'discard') store.set(null); base = whole(); api.close(); o.moved(action, r); }
     catch (e) { say('Not done', 'cms-bad'); ask(e.message, ['Reload', () => location.reload()], ['Close', () => { notice.hidden = true; }]); }
   }
   const historyAt = () => `/cms/history/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`;
@@ -181,7 +181,7 @@ export function mountEntry(root, o) {
     saving = true; saveButton.setAttribute('aria-disabled', 'true'); say('Saving…');
     try {
       const to = slug || address.value.trim(), r = await o.save(now, sha, to);
-      slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; conflict = false; notice.hidden = true;
+      store.set(null); slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; conflict = false; notice.hidden = true;
       if (address) address.readOnly = true;
       if (r.renamed) { let t = whole(); for (const [from, to_] of Object.entries(r.renamed)) t = t.replaceAll(from, to_); draw(t); }   // and anything typed meanwhile stays
       store.set(null); actions = r.actions ?? actions; if (o.note) { o.mayNote = true; showNotes(r.created ? [] : noted, true); } showPr(); showMoves(); say('Saved'); o.saved?.(slug);

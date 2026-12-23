@@ -12,7 +12,7 @@ Every mapmaker is afraid of the same thing: that someone will copy the map and c
 
 ## Paper places
 
-These are called trap streets, and the good ones are very dull. An exciting lie gets noticed. The art is to invent a cul-de-sac so uninteresting that nobody will ever go looking for it.
+These are called trap streets, and the good ones are very dull. An exciting lie gets noticed. The art is to invent a cul-de-sac so uninteresting that nobody will ever go looking for it. {cite venn-1958-islands | note:"Venn 1958" | form:narrative} thought the best one ever drawn was a car park.
 
 Now and then, somebody does.
 

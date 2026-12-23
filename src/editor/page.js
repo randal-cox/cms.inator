@@ -2,7 +2,8 @@
    editor. What only this site knows (how it renders Markdown, its images, the works it cites) comes from its own
    module, /cms/host.js, if it has one:
      export const options = { render, previewClass, images, blocks, citations, math }   for draft.inator's mountEditor
-     export const scripts = ['/cms/works.js', '/cms/app/draft/blocks/citation.js']      loaded first, in this order */
+     export const scripts = ['/cms/app/draft/blocks/citation.js']      loaded first, in this order
+     export const works = [{ id, note, title, reference, url }]        what public pages show for a citation */
 import { mountEditor, renderArticle } from '../draft/editor/editor.js';
 import { mountEntry, newEntry } from './entry.js';
 import { ask } from './ask.js';
