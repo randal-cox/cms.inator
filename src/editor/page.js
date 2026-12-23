@@ -54,10 +54,10 @@ try {
       const to = upload(cut.file); cuts.set(to, { from, source, turns: cut.turns, box: cut.box });
       return to;
     } };
-  async function save(text, sha, to, arrived = []) {
+  async function save(text, sha, to, arrived = [], used = []) {
     const mine = folder ? picturesIn(text, folder).filter(p => waiting.has(p)) : [], pictures = [];
     for (const path of mine) pictures.push({ path, data: await readyPicture(waiting.get(path)) });
-    const r = await ask(at(to), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, sha, ...(pictures.length && { pictures }), ...(arrived.length && { arrived }) }) });
+    const r = await ask(at(to), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, sha, ...(pictures.length && { pictures }), ...(arrived.length && { arrived }), ...(used.length && { used }) }) });
     for (const [from, lasting] of Object.entries(r.renamed ?? {})) {
       const url = forms.assets[from], named = i => i.path === from;
       forms.assets[lasting] = url; files.set(lasting, files.get(from)); waiting.delete(from);   // the file stays at hand, as the page may not read it back from `url`
@@ -74,6 +74,7 @@ try {
   const mountOne = (at, options) => { const was = forms.onUpload, e = mountEditor(at, options); if (was) forms.onUpload = was; return e; };
   const editor = mountEntry(root, { ...entry, did, collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { openFiles: true, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
     note: site.notes && (text => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })),
+    decline: (id, reply) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/decline`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, reply }) }),
     check: async () => (await ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/check`)).found,
     preview: entry.preview ?? collection.preview,
     act: (action, sha, note) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, sha, note }) }),

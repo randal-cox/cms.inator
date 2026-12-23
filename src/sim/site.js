@@ -6,6 +6,7 @@ import { createApp } from '../server/app.js';
 import { createContent } from '../server/content.js';
 import { createActivity } from '../server/activity.js';
 import { createNotes } from '../server/notes.js';
+import { createSuggestions } from '../server/suggestions.js';
 import { createNotices } from '../server/notices.js';
 import { createPeople } from '../server/people.js';
 import { createAppToken, createRepository } from '../server/github.js';
@@ -61,7 +62,7 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
   const repository = site && createRepository({ ...site.repository, fetch: hub.fetch, token: createAppToken({ ...hub.app, fetch: hub.fetch, now }) });
   // A real site's build writes this list; here it's read from the simulated repository as it stands.
   const index = async () => Object.keys(hub.commits.get(hub.branches.get(site.repository.base)).files).map(path => ({ path, at: site.entryAt(path) })).filter(x => x.at).map(({ path, at }) => ({ collection: at.collection.name, slug: at.slug, text: hub.file(path) }));
-  const content = site && createContent({ site, groups, repository, index, now, render, works, cite, origin, notes: createNotes({ db, now }), activity: createActivity({ db, now }), notices: createNotices({ db, people: createPeople({ db, groups, now }), mailer: mail, origin, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
+  const content = site && createContent({ site, groups, repository, index, now, render, works, cite, origin, notes: createNotes({ db, now }), suggestions: createSuggestions({ db, now }), activity: createActivity({ db, now }), notices: createNotices({ db, people: createPeople({ db, groups, now }), mailer: mail, origin, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
   // The public site, built from the simulated repository whenever that changes, and once a minute for what's scheduled.
   let built = { key: null, files: new Map(), copies: new Map(), problems: [] };
   function build() {

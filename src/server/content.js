@@ -29,11 +29,12 @@ const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
  *   `activity` (createActivity) notes who did what.
  *   `notices` (createNotices) emails the people a draft is waiting for. `later(promise)`: how to let that finish without
  *   keeping the person waiting, where the host can.
+ *   `suggestions` (createSuggestions) lets readers suggest changes to what's on the site.
  *   `notes` (createNotes) lets people leave notes on drafts. `render`, how the site turns Markdown into HTML, lets them see
  *   a draft in the site's design; `origin` is the site's address.
  *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
  */
-export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, activity = null, notices = null, later = p => p, render = null, works, cite, origin = '' }) {
+export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, suggestions = null, activity = null, notices = null, later = p => p, render = null, works, cite, origin = '' }) {
   function locate(name, slug) {
     const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
     if (!path) throw new Refused('There\'s no such entry.', 404);
@@ -53,7 +54,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const editable = all.every(v => mayEdit(me, v)), site_ = now.published === null ? null : standing(all[0].entry, clock()), trashed = now.published !== null && inTrash(all[0].entry);
     const { address } = now.published === null ? { address: null } : addressOf(groups, at.of, slug, all[0].entry);
     const seen = { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)),
-      notes: notes && now.draft && editable ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, preview: !!render && previewable(at.of) };
+      notes: notes && now.draft && editable ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, suggestions: suggestions && now.published !== null && editable && !trashed ? await suggestions.on(at) : [], preview: !!render && previewable(at.of) };
     return { seen, all };
   }
 
@@ -111,6 +112,8 @@ export function createContent({ site, groups, repository, index, authorEmail, no
         decided = await publishWith(me, at, seen, changes);
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
+    // It's done by now, so nothing that goes wrong here may say it wasn't.
+    if (suggestions && ['publish', 'discard', 'rename'].includes(action)) await (action === 'publish' ? suggestions.published(at) : action === 'discard' ? suggestions.discarded(at) : suggestions.moved(at, slug)).catch(e => console.error('cms.inator: suggestions weren\'t brought up to date:', action, e?.message));
     await noted(me, action, name, slug, action === 'rename' ? from : '', ['approve', 'return', 'publish'].includes(action) ? decided : null);
     const after = await open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
     await tell(me, action, at, all, { after, noted: !!said });
@@ -122,7 +125,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
    * Each has to be able to open every version of it, by the same rules as when they ask for it themselves.
    */
   async function tell(me, event, at, all, { after = null, noted = false } = {}) {
-    if (!notices || !['submit', 'approve', 'return', 'publish', 'discard', 'note'].includes(event)) return;
+    if (!notices || !['submit', 'approve', 'return', 'publish', 'discard', 'note', 'suggest'].includes(event)) return;
     const work = async () => {
       const { entry } = all.at(-1), names = ['authors', 'author', 'editors'].flatMap(k => (entry.unreadable.includes(k) ? [] : [].concat(entry.values[k] ?? []).map(String)));
       const busy = new Set([...await activity?.workers(at) ?? [], ...(event === 'note' ? await notes.writers(at) : [])]);
@@ -137,6 +140,38 @@ export function createContent({ site, groups, repository, index, authorEmail, no
 
   const noted = (me, action, collection, slug, detail = '', revision = null) => activity?.add({ actor: me.person.id, action, collection, slug, detail, revision });
   const named = me => { if (!me.person.name) throw new Refused('Add your name on your profile first, so people know who wrote this.', 403); };
+  /** Suggest a change to something on the site. Anyone signed in may, about any page they can read: `quote` is what it says, `text` what it could. */
+  async function suggest(me, name, slug, { quote, text, why }) {
+    const gone = new Refused('There\'s no such page.', 404), at = locate(name, slug), now = suggestions && await repository.load(at); if (!now || now.published === null) throw gone;
+    const [v] = versions(at, now); if (standing(v.entry, clock()) !== 'published') throw gone;
+    // Their page is one of the entry's versions, and which one makes no difference. The answer's the same as for a page that isn't there.
+    if (!versionsOf(groups, at.of, slug, v.entry).versions.some(x => !x.gate || groups.mayRead(x.address, me.granted))) throw gone;
+    named(me);
+    const said = { quote: suggestions.words(quote, 'What it says now'), text: suggestions.words(text, 'What it should say'), why: suggestions.words(why, 'Your reason') };
+    if (!said.quote) throw new Refused('Say which words you mean.');
+    if (said.quote === said.text && !said.why) throw new Refused('Change the words, or say what\'s wrong with them.');
+    await suggestions.add(at, { person: me.person.id, ...said });
+    await tell(me, 'suggest', at, versions(at, now));
+    return { sent: true };
+  }
+  /** Turn one down, with a few words for whoever sent it, or none. */
+  async function decline(me, name, slug, { id, reply }) {
+    const at = locate(name, slug), { seen } = await look(me, name, slug);
+    if (!suggestions || !seen.mayEdit) throw new Refused('Only people who may change this can answer a suggestion.', 403);
+    if (!await suggestions.decline(at, { id, by: me.person.id, reply: suggestions.words(reply, 'Your answer') })) throw new Refused('That suggestion isn\'t waiting any more.', 409);
+    return { suggestions: await suggestions.on(at) };
+  }
+  /** What became of this person's own, each with its page if they can still read it. */
+  async function suggested(me) {
+    const [own, published] = suggestions ? await Promise.all([suggestions.of(me.person.id), index()]) : [[], []];
+    return own.map(({ collection, slug, ...s }) => {
+      const of = site.collection(collection), e = of && published.find(x => x.collection === collection && x.slug === slug), entry = e && readEntry(of, e.text);
+      const seen = entry && standing(entry, clock()) === 'published' ? versionsOf(groups, of, slug, entry).versions.filter(x => !x.gate || groups.mayRead(x.address, me.granted)) : [];
+      return { ...s, page: seen.length ? { title: String(entry.values.title ?? entry.values.name ?? slug), address: seen.at(-1).address } : null };
+    });
+  }
+  const withdraw = async (me, id) => !!await suggestions?.withdraw(me.person.id, id);
+
   /** Leave a note on a draft, for the others who may change it. */
   async function note(me, name, slug, { text }) {
     const at = locate(name, slug), { seen, all } = await look(me, name, slug);
@@ -458,7 +493,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { name: `${slug}-${saved.id.slice(0, 7)}${mine.gate ? `-${mine.gate.id}` : ''}.html`, body };
   }
 
-  async function save(me, name, slug, { text, sha, restore, pictures = [], arrived = [] }, { ours = false } = {}) {
+  async function save(me, name, slug, { text, sha, restore, pictures = [], arrived = [], used = [] }, { ours = false } = {}) {
     const at = locate(name, slug), back = [];
     if (restore !== undefined) {
       if (text !== undefined || typeof restore !== 'string') throw new Refused('Send either a text or a version to restore.');
@@ -511,6 +546,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       const lasting = arrived.map(a => (typeof a?.text === 'string' ? { ...a, text: Object.entries(added.renamed).reduce((t, [from, to]) => t.replaceAll(from, to), a.text) } : a));
       await activity?.arrived(saved.sha, placeArrivals(lasting, splitFrontMatter(text).body, now.text ?? ''));
     }
+    if (restore === undefined && Array.isArray(used) && used.length) await suggestions?.used(at, { ids: used.slice(0, 100), by: me.person.id, revision: saved.sha }).catch(e => console.error('cms.inator: this was saved, but a suggestion wasn\'t marked as used:', e?.message));
     if (saved.created) await notes?.close(at);   // they were about the last draft, wherever it ended
     if (saved.created && !ours) await noted(me, 'start', at.collection, slug);
     return { sha: saved.sha, pr: saved.pr, created: saved.created, ...(added.files.length && { text, renamed: added.renamed }), actions: (await open(me, name, slug).catch(() => null))?.actions ?? [] };
@@ -606,7 +642,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
 
   /** The entries this person may open, with their fields and text: the published ones, and drafts of new ones. */
   async function list(me, work = waiting()) {
-    const [published, drafts, said] = await Promise.all([index(), work, notes?.latest()]), out = [];
+    const [published, drafts, said, asked] = await Promise.all([index(), work, notes?.latest(), suggestions?.counts()]), out = [];
     const add = (name, slug, text, pr, isNew = false) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
       const at = { site, collection, slug, entry: readEntry(collection, text) };
@@ -617,6 +653,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const draftOf = (c, s) => drafts.find(d => d.collection === c && d.slug === s)?.pr;
     for (const e of published) add(e.collection, e.slug, e.text, draftOf(e.collection, e.slug));
     for (const d of drafts) if (d.text !== null && !published.some(e => e.collection === d.collection && e.slug === d.slug)) add(d.collection, d.slug, d.text, d.pr, true);
+    for (const e of out) e.suggestions = e.mayEdit && !e.trashed ? asked?.get(`${e.collection}/${e.slug}`) ?? 0 : 0;
     for (const e of out) if (e.onSite !== null && texts.has(`${e.collection}/${e.slug}`)) { e.draftText = texts.get(`${e.collection}/${e.slug}`); const c = site.collection(e.collection); e.draftDate = readEntry(c, e.draftText).values[c.dates] ?? null; }
     return out;
   }
@@ -651,5 +688,5 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address, part, dates }) => ({ name, label, one, kind, fields, create, address, part, dates, preview: !!render && previewable({ name, address }) })) };
   }
-  return { open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, list, reach, describe, collections };
+  return { suggest, decline, suggested, withdraw, open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, list, reach, describe, collections };
 }

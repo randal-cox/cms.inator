@@ -26,14 +26,39 @@ if ('keep' in document.body.dataset) for (const ref of document.querySelectorAll
   ref.after(make('p', { className: 'keeping' }, copying('Copy', text), ' ', copying('Copy as BibTeX', bibtex), ' ', button, ' ', make('a', { href: '/you/reading/', textContent: 'What you\'ve kept' }), ' ', said));
 }
 
+/** Suggesting a change to this page, for anyone signed in. Select some words, or type them in. */
+function suggesting(at, main) {
+  let picked = '';
+  const area = (id, label, rows) => { const box = make('textarea', { id, rows, maxLength: 2000 }), name = make('label', { textContent: label }); name.htmlFor = id; return [box, make('p', {}, name, box)]; };
+  const [quote, q] = area('suggest-quote', 'What it says now', 3), [text, t] = area('suggest-text', 'What it should say', 3), [why, w] = area('suggest-why', 'Why (optional)', 2);
+  const said = make('p', {}), send = make('button', { textContent: 'Send' }), close = make('button', { type: 'button', textContent: 'Cancel' }), form = make('form', {}, q, t, w, make('p', { className: 'by', textContent: 'The people who can edit this page will see it, with your name.' }), said, make('p', { className: 'keeping' }, send, ' ', close));
+  const title = make('h2', { id: 'suggest-title', textContent: 'Suggest an edit' }), box = make('dialog', { className: 'suggest' }, title, form); box.setAttribute('aria-labelledby', 'suggest-title'); said.setAttribute('role', 'alert'); quote.required = true;
+  const start = words => { quote.value = text.value = words; why.value = said.textContent = ''; form.hidden = false; box.querySelector('.sent')?.remove(); box.showModal(); (words ? text : quote).focus(); };
+  const pill = make('button', { type: 'button', className: 'edit pick', textContent: 'Suggest an edit', hidden: true }), always = make('button', { type: 'button', className: 'save', textContent: 'Suggest an edit' });
+  document.addEventListener('selectionchange', () => { if (box.open) return; const s = getSelection(), words = s.toString().trim(); pill.hidden = !words || words.length > 2000 || !main.contains(s.anchorNode) || !main.contains(s.focusNode); if (!pill.hidden) picked = words; });
+  pill.addEventListener('pointerdown', e => e.preventDefault());   // or the words would no longer be selected
+  pill.addEventListener('click', () => { pill.hidden = true; start(picked); }); always.addEventListener('click', () => start(''));
+  quote.addEventListener('change', () => { if (!text.value) text.value = quote.value; });
+  close.addEventListener('click', () => box.close());
+  form.addEventListener('submit', async e => {
+    e.preventDefault(); if (send.disabled) return; send.disabled = true; said.textContent = '';
+    const r = await fetch(`/cms/api/entry/${at.split('/').map(encodeURIComponent).join('/')}/suggest`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ quote: quote.value, text: text.value, why: why.value }) }).then(async r => ({ ok: r.ok, ...await r.json() })).catch(() => ({ error: 'That didn\'t arrive. Check your connection, then try again.' }));
+    send.disabled = false; if (!r.ok) { said.textContent = r.error; return; }
+    const done = make('button', { type: 'button', textContent: 'Close' }); done.addEventListener('click', () => box.close());
+    form.hidden = true; box.append(make('div', { className: 'sent' }, make('p', {}, 'Sent. Thank you. ', make('a', { href: '/you/suggestions/', textContent: 'See what becomes of it' }), '.'), done)); done.focus();
+  });
+  (main.querySelector('.prose') ?? main).append(make('p', { className: 'keeping' }, always)); document.body.append(pill, box);
+}
+
 const me = await fetch('/account/whoami').then(r => (r.ok ? r.json() : null)).catch(() => null);
 if (me) {
   const link = document.querySelector('#account');
   link.href = '/you/'; link.textContent = me.person.name || 'Your account';
+  const at = document.body.dataset.edit, main = document.querySelector('main');
+  if (at) suggesting(at, main);
   if (me.may.includes('open-drafts')) {
     link.before(make('a', { href: '/cms/', textContent: 'Dashboard' }));
-    const at = document.body.dataset.edit;
-    if (at) document.querySelector('main').append(make('a', { className: 'edit', href: `/cms/edit/${at}`, textContent: 'Edit this page' }));
+    if (at) main.append(make('a', { className: 'edit', href: `/cms/edit/${at}`, textContent: 'Edit this page' }));
   }
   // A page may have a fuller version for a group this person is in. Which do is told only behind each group's gate, so the
   // page itself gives nothing away. Remembered for a few minutes, and forgotten with the tab.

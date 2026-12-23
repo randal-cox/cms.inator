@@ -1,7 +1,7 @@
 /* cms.inator: words that came into a text from somewhere other than typing: pasted, dragged in, or read from a file. The editor sees them
    arrive; what's kept, once the text is saved, is only where they are in that exact version. What the words said isn't kept again, nor where
    they came from. It's what one browser reported, so no mark means "not known", never "typed here". Runs anywhere. */
-export const ARRIVED = { paste: 'Pasted in', drop: 'Dragged in', 'open-file': 'From a file' };
+export const ARRIVED = { paste: 'Pasted in', drop: 'Dragged in', 'open-file': 'From a file', suggestion: 'Suggested by a reader' };
 const LEAST = 5, MOST = 500, SEEN = 20;   // fewer words than this is a name, a link, or a turn of phrase
 
 const enough = s => (s.match(/[\p{L}\p{N}'’]+/gu)?.length ?? 0) >= LEAST;

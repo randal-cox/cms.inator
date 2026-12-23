@@ -81,6 +81,12 @@ try {
   const copy = await ada('downloads a copy of the draft', '/cms/export/articles/night-ferry?file=1', 200);
   check('with its new picture inside, as a file', /attachment/.test(copy.headers.get('content-disposition') ?? '') && copy.text.includes(`base64,${picture.toString('base64').slice(0, 40)}`) && /One more line/.test(copy.text));
   await ada('publishes it', e + 'night-ferry/act', 200, { json: { action: 'publish', sha: saved.sha } }); check('it\'s in the repository', /One more line/.test(hub.file('content/articles/night-ferry.md')));
+  // A suggestion used in a save, with pasted words noted beside it, and then published.
+  await ada('suggests an edit', e + 'small-lights/suggest', 200, { json: { quote: 'x', text: 'y' } });
+  const lights = (await ada('sees it in the editor', e + 'small-lights', 200)).json, long = 'These six words were pasted in.';
+  const lit = (await ada('uses it', e + 'small-lights', 200, { method: 'PUT', json: { text: `${lights.text}\n${long}\n`, sha: lights.sha, used: lights.suggestions.map(s => s.id), arrived: [{ kind: 'paste', text: long }] } })).json;
+  check('what was pasted is noted', (await ada('sees who added what', e + 'small-lights/credit', 200)).json.paragraphs.flat().some(p => p.arrived?.kind === 'paste'));
+  await ada('publishes that', e + 'small-lights/act', 200, { json: { action: 'publish', sha: lit.sha } }); check('and the suggestion says so', /On the site/.test((await ada('looks at their suggestions', '/you/suggestions/', 200)).text));
   await ada('a save over a newer version is refused', e + 'night-ferry', 409, { method: 'PUT', json: { text: 'x', sha: ferry.sha } });
   for (let i = 1; i <= 6; i++) await out(i < 6 ? `a visitor's code ${i}` : 'and no sixth in a minute', '/account/email', i < 6 ? 303 : 429, { form: { email: `p${i}@example.org` }, headers: { 'cf-connecting-ip': '192.0.2.7' } });
   const marks = async () => (await db.prepare('SELECT count(*) AS n FROM flows WHERE visitor IS NOT NULL').first('n'));

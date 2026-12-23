@@ -43,7 +43,7 @@ export const codePage = ({ error }) => page('Enter your code', html`${problem(er
 <p><button class="main">Continue</button></p></form><p><a href="/account/sign-in">Start again</a></p>`);
 
 export const closePage = ({ me, error }) => page('Close your account', html`${problem(error)}
-<p>This removes your name here, the ways you sign in, your roles, and the notes you've written on drafts. It can't be undone. You could make a new account later, but it would start with nothing.</p>
+<p>This removes your name here, the ways you sign in, your roles, the notes you've written on drafts, and the changes you've suggested. It can't be undone. You could make a new account later, but it would start with nothing.</p>
 <p>What you wrote for the site stays, with your name in its history, and so does your public page if you have one. Ask someone who runs the site about those.</p>
 ${me.person.entry && html`<p>Drafts of yours that aren't published stay for others to finish or discard.</p>`}
 <form method="post" action="/account/close"><label class="choice"><input type="checkbox" name="sure" value="1" required> Close my account</label><p><button class="main">Close it</button> <a href="/you/access/">Keep it</a></p></form>`);

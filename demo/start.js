@@ -46,6 +46,9 @@ TODO: ring the second lead back.
   { by: 'colin', slug: 'the-names-of-mud', action: 'submit', change: t => t.replace('- **Sunday mud**', '- **Glimmer**: looks like water. Is mud.\n- **Sunday mud**') }
 ];
 
+const ASKED = [['mia@example.org', 'how-to-read-a-chart-by-touch', 'worn through at two of the buoys', 'worn through at three of the buoys', 'I went and counted. The north one has gone too.'],
+  ['nora@example.org', 'how-to-read-a-chart-by-touch', 'the depth at the lowest tide anyone expects', 'the depth at the lowest tide anyone expects', 'Is this the same everywhere? My chart is Dutch.']];
+
 /** `drafts`: also start with some work in progress, for looking round. Tests leave it out. */
 export async function startDemo({ origin, drafts = false }) {
   const { site: settings, groups } = readSite(here('.')), files = Object.fromEntries(listFiles(here('.')).filter(f => /^(content|admin|static)\/|^cms\.yml$/.test(f)).map(f => [f, f.startsWith('static/') ? fs.readFileSync(here(f)) : fs.readFileSync(here(f), 'utf8')]));
@@ -75,5 +78,7 @@ export async function startDemo({ origin, drafts = false }) {
     if (d.action) await site.content.act(me, 'articles', d.slug, { action: d.action, sha, note: d.note });
     await site.people.endAllSessions(ids[d.by]);
   }
+  // And two readers have written in.
+  if (drafts) for (const [email, slug, quote, text, why] of ASKED) await site.content.suggest(await site.people.whoami(await site.people.startSession(await site.people.personWithEmail(email))), 'articles', slug, { quote, text, why });
   return site;
 }

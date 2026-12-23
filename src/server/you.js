@@ -8,7 +8,7 @@ import { MAY, standingOf } from './admin.js';
 import { titleOf } from './listing.js';
 import { longDate as when } from '../content/words.js';
 
-const TABS = [['', 'Profile'], ['reading', 'Reading & citations'], ['roles', 'Roles'], ['contributing', 'Contributing'], ['appearance', 'Appearance'], ['emails', 'Emails'], ['access', 'Access']];
+const TABS = [['', 'Profile'], ['reading', 'Reading & citations'], ['roles', 'Roles'], ['contributing', 'Contributing'], ['suggestions', 'Suggestions'], ['appearance', 'Appearance'], ['emails', 'Emails'], ['access', 'Access']];
 /** The tabs that say something about an account, so they need one. */
 export const needsAccount = tab => !['reading', 'appearance'].includes(tab);
 export const isTab = tab => TABS.some(([t]) => t === tab);
@@ -21,6 +21,8 @@ export function youPage({ tab, me, error, ...o }) {
 <ul>${TABS.filter(([t]) => me || !needsAccount(t)).map(([t, l]) => html`<li><a href="${addressFor(t)}"${t === tab && html` aria-current="page"`}>${l}</a></li>`)}</ul><p><a href="/">Back to the site</a></p></nav>
 <div class="tab" id="tab" tabindex="-1"><h1>${label}</h1>${problem(error)}${body}</div>`, { you: true });
 }
+
+const STATES = { waiting: 'Waiting', used: 'Taken up, and not on the site yet', published: 'On the site', declined: 'Not used' };
 
 const VIEWS = {
   profile: ({ me, byline }) => html`<p>${me.person.name ? html`Signed in as <strong>${me.person.name}</strong>.` : 'You\'re signed in. Add your name so others know who you are.'}</p>
@@ -39,6 +41,11 @@ ${byline && html`<h2>Your page</h2><p>${byline.address ? html`<a href="${byline.
     return html`<p class="row"><a class="button main" href="/cms/">Write and edit</a></p>${!me.person.entry && !me.may.includes('edit-others') && html`<p class="error">Your account isn't linked to a byline yet, so you can't start anything new. Ask someone who runs the site.</p>`}
 <h2>Under way</h2>${open.length ? rows(open) : html`<p>No drafts.</p>`}<h2>Yours</h2>${done.length ? rows(done) : html`<p>Nothing yet.</p>`}`;
   },
+
+  suggestions: ({ suggested }) => html`<p>Changes you've suggested to pages here. The people who can edit the page see them, with your name. To suggest one, select some words on a page and press "Suggest an edit".</p>
+${suggested.length ? html`<ul class="plain">${suggested.map(s => html`<li><p>${s.page ? html`<a href="${s.page.address}">${s.page.title}</a>` : 'A page you can\'t open now'} <strong>${s.state === 'declined' && s.text === s.quote ? 'Answered' : STATES[s.state]}</strong> <span class="note">${when(s.at)}</span></p>
+<p>${s.text === s.quote ? s.quote : html`<del>${s.quote}</del> ${s.text && html`<ins>${s.text}</ins>`}`}</p>${s.why && html`<p class="note">You said: ${s.why}</p>`}${s.reply && html`<p>Their answer: ${s.reply}</p>`}
+${s.state === 'waiting' && html`<form method="post" action="/account/withdraw">${hidden('id', String(s.id))}<button aria-label="Take back: ${s.quote.slice(0, 60)}">Take it back</button></form>`}</li>`)}</ul>` : html`<p>None yet.</p>`}`,
 
   reading: () => html`<h2>Saved for later</h2><p>Articles you've saved for later. The list is kept in this browser only: it isn't sent to us, and it won't be on your other devices.</p>
 <ul class="plain" id="saved"></ul><p id="saved-note" role="status"></p><p><button type="button" id="saved-clear" hidden>Clear the list</button></p><noscript><p>Saving articles needs JavaScript.</p></noscript>
@@ -63,5 +70,5 @@ ${m.provider === 'email' && methods.filter(x => x.provider === 'email').length =
 <div class="row">${providers.map(p => html`<form method="post" action="/account/with/${p.id}">${hidden('link', '1')}${hidden('to', '/you/access/')}<button>Add ${p.label}</button></form>`)}</div>
 <h2>Where you're signed in</h2><ul class="plain">${sessions.map(s => html`<li>${s.here ? html`<strong>This browser</strong>` : 'Another browser'}, since ${when(s.created_at)}. <span class="note">Ends ${when(s.expires_at)}.</span></li>`)}</ul>
 <div class="row"><form method="post" action="/account/sign-out"><button>Sign out</button></form><form method="post" action="/account/sign-out">${hidden('everywhere', '1')}<button>Sign out everywhere</button></form></div>
-<h2>What we keep about you</h2><p>Your name, the ways you sign in, your roles and when they changed, where you're signed in, the notes you've written on drafts, which emails you've turned off, and what you've published or changed here. <a href="/you/data.json" download="about-me.json">Download it all</a>, or <a href="/account/close">close your account</a>.</p>`
+<h2>What we keep about you</h2><p>Your name, the ways you sign in, your roles and when they changed, where you're signed in, the notes you've written on drafts, the changes you've suggested, which emails you've turned off, and what you've published or changed here. <a href="/you/data.json" download="about-me.json">Download it all</a>, or <a href="/account/close">close your account</a>.</p>`
 };

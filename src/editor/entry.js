@@ -7,6 +7,7 @@ import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../conte
 import { checkDetails, drawDetails } from './details.js';
 import { BUILT_IN, SERIES } from '../content/menu.js';
 import { watchArrivals } from '../content/arrivals.js';
+import { changeFor } from '../content/quote.js';
 import { readPassages } from '../content/passages.js';
 
 /** An address made from a title: "Reading the tide!" → "reading-the-tide". */
@@ -111,6 +112,37 @@ export function mountEntry(root, o) {
   noteButton.addEventListener('click', async () => {
     try { const r = await o.note(noteBox.value); noteBox.value = ''; showNotes(r.notes, true); say('Note added'); } catch (e) { say(e.message, 'cms-bad'); }
   });
+  // What readers have suggested. Using one changes the text here, as if it had been typed; it's marked as used with the next save.
+  const asked = el('details', { class: 'cms-notes cms-asked', hidden: true }), askedSummary = el('summary'), askedList = el('ul'), used = new Map(); let suggested = o.suggestions ?? [];
+  asked.append(askedSummary, askedList);
+  function showSuggested() {
+    asked.hidden = !suggested.length; askedSummary.textContent = `Suggestions from readers (${suggested.length})`;
+    askedList.replaceChildren(...suggested.map(s => {
+      const change = s.text !== s.quote, button = (label, act) => { const b = el('button', { type: 'button', 'data-id': String(s.id), 'aria-label': `${label}: ${s.quote.slice(0, 60)}` }, label); b.addEventListener('click', () => { if (saving) say('Wait for the save to finish, then try again.'); else act(b); }); return b; };
+      return el('li', {}, el('strong', {}, s.by), ' ', el('time', { datetime: new Date(s.at).toISOString() }, new Date(s.at).toLocaleDateString(undefined, { dateStyle: 'medium' })), el('p', {}, change ? el('del', {}, s.quote) : s.quote, change && s.text ? ' ' : null, change && s.text ? el('ins', {}, s.text) : null), s.why ? el('p', { class: 'cms-because' }, s.why) : null,
+        used.has(s.id) ? el('p', {}, 'Marked as used. That counts once you save a change. ', button('Undo', () => unuse(s))) : el('p', { class: 'cms-answers' }, change && article ? button('Use it', () => use(s)) : null, button('I\'ve done it by hand', () => { used.set(s.id, null); showSuggested(); stayAt(s.id); say('Marked as used once you save a change'); }), button(change ? 'Decline' : 'Answer', () => turnDown(s, change))));
+    }));
+  }
+  const stayAt = id => ([...askedList.querySelectorAll('button')].find(b => b.getAttribute('data-id') === String(id)) ?? askedSummary).focus();
+  function use(s) {
+    const was = article.text, c = changeFor(was, s.quote, s.text);
+    if (!('put' in c)) { say(c.found ? `Those words are in the text ${c.found} times. Make the change by hand.` : 'Those words aren\'t in the text as it is now. Make the change by hand, if it still applies.', 'cms-bad'); return; }
+    article.text = was.slice(0, c.start) + c.put + was.slice(c.end); arrivals.changed(article.text); if (c.put) arrivals.add({ kind: 'suggestion', text: c.put });
+    used.set(s.id, { was, now: article.text }); seen = null; check(); showSuggested(); stayAt(s.id); say('Changed in the text. Save to keep it');
+  }
+  function unuse(s) {
+    const did = used.get(s.id);
+    if (did && article.text !== did.now) { say('The text has changed since, so put it back by hand.', 'cms-bad'); used.delete(s.id); showSuggested(); stayAt(s.id); return; }
+    if (did) article.text = did.was;
+    used.delete(s.id); seen = null; check(); showSuggested(); stayAt(s.id);
+  }
+  function turnDown(s, change) {
+    const reply = el('textarea', { rows: 2, id: 'cms-reply', maxlength: 2000 });
+    ask(change ? 'Decline this suggestion?' : 'Answer this?', [change ? 'Decline' : 'Send', async () => {
+      try { const r = await o.decline(s.id, reply.value); suggested = r.suggestions; notice.hidden = true; showSuggested(); say(change ? 'Declined' : 'Answered'); (askedList.querySelector('button') ?? heading).focus(); } catch (e) { say(e.message, 'cms-bad'); }
+    }], ['Cancel', () => { notice.hidden = true; stayAt(s.id); }]);
+    notice.firstChild.after(el('div', { class: 'cms-why' }, el('label', { for: 'cms-reply' }, 'A few words for whoever sent it (optional)'), reply)); reply.focus();
+  }
   const access = o.access && el('details', { class: 'cms-access' }, el('summary', {}, 'Who can see and change this'), el('p', {}, el('strong', {}, 'Can read: '), o.access.read.join(', ')), o.access.parts && el('p', {}, el('strong', {}, 'Can read every part of it: '), o.access.parts.join(', ')), el('p', {}, el('strong', {}, 'Can change: '), [...o.access.edit.names.map(n => { const p = (o.site.entries[o.site.people] ?? []).find(x => x.slug === n); return String(p?.name ?? n); }), ...o.access.edit.roles].join(', ') || 'nobody yet'));
   const notice = el('div', { class: 'cms-notice', hidden: true }), fields = el('fieldset', { class: 'cms-fields', disabled: !mayEdit }, el('legend', { class: 'di-sr' }, 'Fields'));
   const host = el('div'), text = el('div', { class: 'cms-text' });
@@ -160,7 +192,7 @@ export function mountEntry(root, o) {
       el('p', { class: 'cms-only-for' }, el('label', { for: 'cms-only' }, 'For'), who, add), sample));
   }
   if (access) fields.append(access);
-  root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, notice, notes, fields), text);
+  root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, notice, notes, asked, fields), text);
 
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
   // The moves this person may make with it, as the server said. It asks itself again when one is pressed.
@@ -278,8 +310,8 @@ export function mountEntry(root, o) {
     }
     saving = true; saveButton.setAttribute('aria-disabled', 'true'); say('Saving…');
     try {
-      const to = slug || address.value.trim(), r = await o.save(now, sha, to, arrivedIn());
-      store.set(null); slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; conflict = false; notice.hidden = true;
+      const to = slug || address.value.trim(), r = await o.save(now, sha, to, arrivedIn(), [...used.keys()]);
+      store.set(null); slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; suggested = suggested.filter(s => !used.has(s.id)); used.clear(); showSuggested(); conflict = false; notice.hidden = true;
       if (address) address.readOnly = true;
       if (r.renamed) { let t = whole(); for (const [from, to_] of Object.entries(r.renamed)) t = t.replaceAll(from, to_); draw(t); }   // and anything typed meanwhile stays
       store.set(null); actions = r.actions ?? actions; if (o.note) { o.mayNote = true; showNotes(r.created ? [] : noted, true); } showPr(); showMoves(); showHeading(); say('Saved'); o.saved?.(slug);
@@ -299,7 +331,7 @@ export function mountEntry(root, o) {
     close() { clearInterval(timer); removeEventListener('beforeunload', onLeave); document.removeEventListener('keydown', onKey); } };
 
   if (saveButton) saveButton.before(moves); else bar.append(moves);
-  draw(base); showHeading(); showPictures(); showPr(); showMoves(); showNotes(o.notes ?? [], o.mayNote);
+  draw(base); showSuggested(); showHeading(); showPictures(); showPr(); showMoves(); showNotes(o.notes ?? [], o.mayNote);
   if (mayEdit) {
     saveButton.addEventListener('click', save); document.addEventListener('keydown', onKey); addEventListener('beforeunload', onLeave);
     if (address && values()[leadName()]) address.value = slugFrom(String(values()[leadName()]));   // a copy has a title already

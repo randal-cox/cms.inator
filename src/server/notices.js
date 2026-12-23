@@ -7,7 +7,7 @@
 /** The kinds of email, and what each is for. Everyone gets both until they turn one off. */
 export const KINDS = {
   review: ['Drafts waiting for me', 'When someone asks for a review, or a draft is ready to publish.'],
-  work: ['Work of mine', 'When someone else approves, returns, publishes, or discards a draft I\'m working on, or leaves a note on it.']
+  work: ['Work of mine', 'When someone else approves, returns, publishes, or discards a draft I\'m working on, or leaves a note on it. Also when a reader suggests a change to something of mine.']
 };
 /** Whether this person could ever get this kind. */
 export const canGet = (me, kind) => (kind === 'review' ? ['mark-ready', 'publish'].some(p => me.may.includes(p)) : me.may.includes('open-drafts'));
@@ -21,7 +21,8 @@ const WORDS = {   // [the subject, what happened]. `it` is the entry's title in 
   'work:return': (it, who) => [`${it} was sent back to draft`, `${who} sent it back, so you can go on working on it.`],
   'work:publish': (it, who, on) => (on ? [`${it} is scheduled`, `${who} published it, to appear on ${on}.`] : [`${it} is published`, `${who} published it.`]),
   'work:discard': (it, who) => [`A draft of ${it.replace(/^An? /, m => m.toLowerCase())} was discarded`, `${who} discarded the draft. Whatever was already on the site is still there.`],
-  'work:note': (it, who) => [`A note on ${it.replace(/^An? /, m => m.toLowerCase())}`, `${who} left a note.`]
+  'work:note': (it, who) => [`A note on ${it.replace(/^An? /, m => m.toLowerCase())}`, `${who} left a note.`],
+  'work:suggest': (it, who) => [`A suggestion for ${it.replace(/^An? /, m => m.toLowerCase())}`, `${who} suggested a change. You can use it or decline it in the editor.`]
 };
 const oneLine = (s, most) => { const t = String(s ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim(), all = [...t]; return all.length > most ? all.slice(0, most - 1).join('') + '…' : t; };
 

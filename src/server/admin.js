@@ -35,7 +35,7 @@ export const marks = (e, groups) => html`${tag(standingOf(e))}${e.onSite && e.dr
 
 export function dashboard({ me, collections, groups, entries, now }) {
   const can = p => me.may.includes(p), partOf = e => collections.find(c => c.name === e.collection)?.part, mainly = entries.filter(e => partOf(e) === 'articles'), articles = mainly.length ? mainly : entries.filter(e => !OWN.includes(partOf(e)));
-  const waiting = entries.filter(e => e.draft && e.draft.stage !== 'draft' && e.mayEdit), mine = entries.filter(e => e.draft && e.mine), soon = entries.filter(e => e.onSite === 'scheduled');
+  const waiting = entries.filter(e => e.draft && e.draft.stage !== 'draft' && e.mayEdit), mine = entries.filter(e => e.draft && e.mine), soon = entries.filter(e => e.onSite === 'scheduled'), asked = entries.filter(e => e.suggestions);
   const latest = articles.filter(e => e.onSite === 'published' && dateOf(e)).sort((a, b) => Date.parse(dateOf(b)) - Date.parse(dateOf(a))).slice(0, 5);
   const rows = (list, none) => list.length ? html`<ul class="lines">${list.map(e => html`<li><a href="${at(e)}">${titleOf(e)}</a> <span>${marks(e, groups)}</span>${e.note && html`<p class="said"><strong>${e.note.by}${{ return: ' sent it back', submit: ' asked for a review', approve: ' approved it' }[e.note.action] ?? ''}:</strong> ${e.note.text.length > 160 ? e.note.text.slice(0, 157) + '…' : e.note.text}</p>`}</li>`)}</ul>` : html`<p class="note">${none}</p>`;
   const n = (label, count, to) => html`<li><a href="${to}"><strong>${count}</strong> ${label}</a></li>`, first = collections.find(c => c.part === 'articles') ?? collections.find(c => !OWN.includes(c.part)), to = q => `/cms/content/${first?.name}${q}`;
@@ -43,6 +43,7 @@ export function dashboard({ me, collections, groups, entries, now }) {
 ${!me.person.name && html`<p class="error">Add your name on <a href="/you/">your profile</a>, so your edits carry it.</p>`}
 <ul class="counts">${n('published', articles.filter(e => e.onSite === 'published').length, to('?status=published'))}${n('in review', articles.filter(e => e.draft?.stage === 'review').length, to('?status=review'))}${n('drafts', articles.filter(e => e.draft?.stage === 'draft').length, to('?status=draft'))}${n('scheduled', articles.filter(e => e.onSite === 'scheduled').length, to('?status=scheduled'))}</ul>
 <div class="panels">${(can('edit-others') || can('mark-ready')) && html`<section><h2>Waiting for you</h2>${rows(waiting, 'Nothing is waiting for review.')}</section>`}
+${asked.length > 0 && html`<section><h2>Suggestions from readers</h2><ul class="lines">${asked.map(e => html`<li><a href="${at(e)}">${titleOf(e)}</a> <span>${tag([e.suggestions === 1 ? '1 suggestion' : `${e.suggestions} suggestions`, 'warm'])}</span></li>`)}</ul></section>`}
 <section><h2>Your work in progress</h2>${rows(mine, 'No drafts. A good day to start one.')}</section>
 <section><h2>Coming up</h2>${rows(soon, 'Nothing is scheduled.')}</section><section><h2>Latest on the site</h2>${rows(latest, 'Nothing is published yet.')}</section></div>` });
 }

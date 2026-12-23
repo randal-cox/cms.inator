@@ -302,7 +302,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 128. **An approval or a publishing is tied to the exact text it was about** (PRD, 6a), by the file's Git blob, in the database
     (`0007_decisions.sql`). "Show who added what" names the first of each on record for every paragraph, and says "partly" when a
     paragraph has changed since. An approval that was then sent back doesn't count. Merges made on GitHub itself leave no record here.
-129. **What was pasted, and what a model suggested, isn't recorded.** The editor would have to report it, so it needs draft.inator. Until
+129. **What was pasted, and what a model suggested, isn't recorded.** (What's pasted is, since 166, and what readers suggest, since 167.) The editor would have to report it, so it needs draft.inator. Until
     then the history says that whoever saved words may not have composed them.
 130. **Readers can keep citations:** an article's own, or any work in a list of sources, on the You page's "Reading & citations" tab. Like
     saved articles they stay in the browser, and aren't offered on restricted pages.
@@ -416,7 +416,19 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     within the entry. It's what one browser reported, so no mark means "not known". Proofread and imported citations aren't marked, since the
     editor reports those with the writer's own words mixed in. The word "pasted" is a fact, not a judgement: it's shown only in History.
 
+167. **Readers can suggest an edit** (PRD 9 and 6a). Anyone signed in with a name can, on any page they can read: select some words, say what they should
+    be, and why. It goes to whoever can edit the page, with the reader's name, and the page's authors get an email with none of the words. Nobody
+    who isn't signed in can, which keeps out most spam. This doesn't replace comments: it's about fixing the page.
+168. **An editor uses it, does it by hand, declines it, or answers it.** "Use it" changes only the words that differ, and only when it's sure which are
+    meant. It counts as used with the next save, waits again if that draft is thrown away, and shows as "On the site" once published. History marks
+    longer pieces as suggested by a reader.
+169. **A reader sees what became of theirs** on the You page, with any answer, but not who decided. They can take one back while it waits.
+    Suggestions are in the database only, go when the account is closed, and are limited to 5 waiting on a page and 20 in all.
+
 ## Still open
+
+- **Suggestions from readers (167):** should only some roles be able to, such as members?
+
 
 - **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the
   simulator builds at once. Making it private here doesn't have this gap in the editor, but the public page still waits for the build.

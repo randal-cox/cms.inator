@@ -26,6 +26,7 @@ import { createAppToken, createRepository } from './github.js';
 import { cloudflareMail } from './mail.js';
 import { keyed } from './crypto.js';
 import { createNotes } from './notes.js';
+import { createSuggestions } from './suggestions.js';
 import { createNotices } from './notices.js';
 import { createPeople } from './people.js';
 import { github, google } from './providers.js';
@@ -59,7 +60,7 @@ export function createWorker({ site: built, render = null, works, cite, mailer =
     const db = env.DB, origin = env.ORIGIN, post = mailer ? mailer(env) : cloudflareMail({ binding: mail[0], from: mail[1], site: title });
     const later = context?.waitUntil ? p => { context.waitUntil(p); } : undefined;
     const repository = app && createRepository({ ...site.repository, fetch: f, token: createAppToken({ appId: app[0], installationId: app[1], privateKey: app[2], fetch: f, now, cache: token }) });
-    const content = repository && createContent({ site, groups, repository, index, render, works, cite, origin, now, notes: createNotes({ db, now }), activity: createActivity({ db, now }), later, notices: createNotices({ db, people: createPeople({ db, groups, now }), mailer: post, origin, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
+    const content = repository && createContent({ site, groups, repository, index, render, works, cite, origin, now, notes: createNotes({ db, now }), suggestions: createSuggestions({ db, now }), activity: createActivity({ db, now }), later, notices: createNotices({ db, people: createPeople({ db, groups, now }), mailer: post, origin, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
     return createApp({ origin, groups, db, content, now, publicPolicy, assets: env.ASSETS, mailer: post,
       providers: [withGoogle && google({ clientId: withGoogle[0], clientSecret: withGoogle[1], fetch: f, now }), withGitHub && github({ clientId: withGitHub[0], clientSecret: withGitHub[1], fetch: f })].filter(Boolean),
       visitorOf: (request, email) => keyed(env.VISITOR_KEY, visitorOf(request.headers.get('cf-connecting-ip')) + ' ' + email),

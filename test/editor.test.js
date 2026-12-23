@@ -25,7 +25,7 @@ const leaving = e => e.page.window.dispatch('beforeunload').defaultPrevented;
 test('saving sends the whole file, with only what was changed changed', async t => {
   const e = open(t); assert.equal(e.api.text, TEXT); assert.equal(leaving(e), false);
   e.type('.di-lead', 'Fog, again'); e.body.text += 'More.\n'; e.second(); assert.match(e.status(), /kept in this browser/); assert.equal(leaving(e), true);
-  await e.press('Save'); assert.deepEqual(e.sent, [['---\ntitle: Fog, again\n# kept\nmood: "grey"\n---\nHello.\nMore.\n', 'a1', 'fog', []]]);
+  await e.press('Save'); assert.deepEqual(e.sent, [['---\ntitle: Fog, again\n# kept\nmood: "grey"\n---\nHello.\nMore.\n', 'a1', 'fog', [], []]]);
   assert.equal(e.status(), 'Saved'); assert.equal(leaving(e), false); assert.deepEqual(e.kept(), []); assert.match(e.page.root.querySelector('.cms-pr').textContent, /Draft \(#7\)/);
   e.body.text += 'x'; await e.press('Save'); assert.equal(e.sent[1][1], 's1', 'the next save names the revision this one made');
   await e.press('Save'); assert.equal(e.sent.length, 2); assert.match(e.status(), /Nothing has changed/);
@@ -46,7 +46,7 @@ test('a new entry: its address follows its title, and typing after the first sav
   const e = open(t, { slug: '', text: '', sha: null }); e.type('.di-lead', 'A Fine Day!'); assert.equal(e.page.root.querySelector('#cms-slug').value, 'a-fine-day');
   e.type('#cms-slug', 'fine'); e.type('.di-lead', 'A Fine Day'); assert.equal(e.page.root.querySelector('#cms-slug').value, 'fine', 'until it\'s been changed by hand');
   e.second(); assert.deepEqual(e.kept().map(k => k[0]), ['articles/']);
-  await e.press('Save'); assert.deepEqual(e.sent[0].slice(1), [null, 'fine', []]); assert.deepEqual(e.saved, ['fine']); assert.deepEqual(e.kept(), []);
+  await e.press('Save'); assert.deepEqual(e.sent[0].slice(1), [null, 'fine', [], []]); assert.deepEqual(e.saved, ['fine']); assert.deepEqual(e.kept(), []);
   e.body.text = 'After the save'; e.second(); assert.deepEqual(e.kept().map(k => k[0]), ['articles/fine']); e.api.close();
   // Another new entry isn't offered it, and this one is.
   const next = open(t, { slug: '', text: '', sha: null, storage: e.storage }); assert.equal(next.notice(), null); next.api.close();
@@ -188,4 +188,20 @@ test('what\'s pasted is said with the save, and survives a reload before it', as
   const long = 'Words from another place, more than five of them.', e = parted(t); e.text.sel = [24, 24]; e.text.paste(long + ' '); e.second();
   assert.deepEqual([...e.storage.all.values()].map(v => JSON.parse(v).arrived), [[{ kind: 'paste', text: long }]]);
   await e.press('Save'); assert.deepEqual(e.sent[0][3], [{ kind: 'paste', text: long }]);
+});
+
+const asking = (t, suggestions, o) => { const text = typing(), e = open(t, { text: '---\ntitle: T\n---\nThe *old* tide came in, and the tide went out.\n', suggestions: suggestions.map((s, i) => ({ id: i + 1, at: 1, by: 'Mia', why: '', ...s })), draft: { mountEditor: (host, x) => { text.text = x.text; return text; }, renderArticle: () => ({ html: '' }) }, ...o }); return Object.assign(e, { text, asked: () => e.page.root.querySelector('.cms-asked') }); };
+
+test('a reader\'s suggestion is used in the text, can be put back, and goes with the save', async t => {
+  const e = asking(t, [{ quote: 'old tide came', text: 'old tide crept' }, { quote: 'the tide', text: 'it' }]); assert.match(e.asked().textContent, /readers \(2\)/);
+  await e.press('Use it'); assert.equal(e.text.text, 'The *old* tide crept in, and the tide went out.\n'); assert.match(e.status(), /Save to keep it/);
+  await e.press('Undo'); assert.equal(e.text.text, 'The *old* tide came in, and the tide went out.\n'); assert.equal(e.api.dirty, false);
+  await e.press('Use it'); await e.press('Save'); assert.deepEqual(e.sent[0][4], [1]); assert.match(e.asked().textContent, /readers \(1\)/);
+});
+
+test('words that can\'t be found once are left to the editor, and declining takes an answer', async t => {
+  const said = []; const e = asking(t, [{ quote: 'tide', text: 'sea' }], { decline: async (...a) => { said.push(a); return { suggestions: [] }; } });
+  await e.press('Use it'); assert.match(e.status(), /in the text 2 times/); assert.equal(e.api.dirty, false);
+  await e.press('Decline'); e.page.root.querySelector('#cms-reply').value = 'We like it.'; e.page.root.querySelector('.cms-notice').querySelectorAll('button').find(b => b.textContent === 'Decline').click(); await tick(); await tick();
+  assert.deepEqual(said, [[1, 'We like it.']]); assert.equal(e.asked().hidden, true); await e.press('Save'); assert.deepEqual(e.sent, []);
 });

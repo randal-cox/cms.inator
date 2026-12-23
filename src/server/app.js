@@ -76,7 +76,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       return redirect(to, cookie(SESSION, await people.startSession(person), SESSION_MS), cookie(FLOW, '', 0));
     };
     // A form's own address isn't a page, so come back to the one it's on.
-    const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(request.method !== 'POST' ? path : path.startsWith('/account/people') ? '/account/people' : ({ '/account/name': '/you/', '/account/emails': '/you/emails/' }[path] ?? '/you/access/')));
+    const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(request.method !== 'POST' ? path : path.startsWith('/account/people') ? '/account/people' : ({ '/account/name': '/you/', '/account/emails': '/you/emails/', '/account/withdraw': '/you/suggestions/' }[path] ?? '/you/access/')));
 
     if (request.method === 'POST') {
       // Browsers always say where a form was sent from. Another site's form, or no answer, is refused.
@@ -110,6 +110,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
         if (path === '/account/name') { await people.rename(me.person.id, form.get('name')); return redirect('/you/'); }
         if (path === '/account/remove-method') { await people.unlink(me.person.id, String(form.get('provider')), String(form.get('subject')), token); return redirect('/you/access/'); }
       } catch (e) { if (!(e instanceof Refused)) throw e; return you({ me, token, tab: path === '/account/name' ? '' : 'access', error: e.message, status: e.status }); }
+      if (path === '/account/withdraw') { await content?.withdraw(me, Number(form.get('id'))); return redirect('/you/suggestions/'); }
       if (path === '/account/emails') {
         // Only the ones the page showed: a box that wasn't there isn't one they cleared.
         const shown = form.getAll('shown').filter(k => Object.hasOwn(KINDS, k) && canGet(me, k)), on = form.getAll('on');
@@ -168,6 +169,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const o = { tab, me, error, groups, providers };
     if (me && tab === '' && me.person.entry && content) o.byline = await content.byline(me);
     if (me && tab === 'contributing') o.mine = content && me.may.includes('open-drafts') ? (await content.list(me)).filter(e => e.mine && !e.trashed && !['roles', 'settings'].includes(content.collections(me).find(c => c.name === e.collection)?.part)) : [];
+    if (me && tab === 'suggestions') o.suggested = content ? await content.suggested(me) : [];
     if (me && tab === 'emails') Object.assign(o, { saved, off: await people.noticesOff(me.person.id), emails: (await people.get(me.person.id)).emails });
     if (me && tab === 'access') Object.assign(o, { methods: await people.methods(me.person.id), sessions: await people.sessions(me.person.id, token) });
     return respond(youPage(o), status);
@@ -185,13 +187,13 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   async function api(request, path) {
     const json = (body, status = 200) => respond(JSON.stringify(body), status, 'application/json; charset=utf-8');
     if (path !== '/cms/api/site' && !path.startsWith('/cms/api/entry/')) return json({ error: 'There\'s nothing at this address.' }, 404);
-    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|credit|check|act|note|version\/([0-9a-f]{40})))?$/.exec(path);
+    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|credit|check|act|note|suggest|decline|version\/([0-9a-f]{40})))?$/.exec(path);
     if (!m && path !== '/cms/api/site') return json({ error: 'There\'s nothing at this address.' }, 404);
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return json({ error: 'Sign in first.' }, 401);
     try {
       if (!m) return request.method === 'GET' ? json(await content.describe(me)) : json({ error: 'Not allowed.' }, 405);
-      if (m[3] && m[3] !== 'act' && m[3] !== 'note') return request.method !== 'GET' ? json({ error: 'Not allowed.' }, 405) : json(m[4] ? await content.version(me, m[1], m[2], m[4]) : await content[m[3]](me, m[1], m[2]));
+      if (m[3] && !['act', 'note', 'suggest', 'decline'].includes(m[3])) return request.method !== 'GET' ? json({ error: 'Not allowed.' }, 405) : json(m[4] ? await content.version(me, m[1], m[2], m[4]) : await content[m[3]](me, m[1], m[2]));
       if (request.method === 'GET' && !m[3]) return json(await content.open(me, m[1], m[2]));
       if (request.method !== (m[3] ? 'POST' : 'PUT')) return json({ error: 'Not allowed.' }, 405);
       if (request.headers.get('origin') !== origin) return json({ error: 'That request didn\'t come from this site.' }, 403);
