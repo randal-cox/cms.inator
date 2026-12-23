@@ -370,11 +370,12 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     Downloads aren't in the activity log, since reading isn't either. Randal may want them there.
 150. **Limits on a copy:** 25 pictures, and 15 MB of them. Pictures from other sites stay there, so they need a connection.
     Large pictures take more processor time than Cloudflare's free plan allows, about 15 ms for each MB on this Mac, so that needs the paid plan.
+151. **Text that would stall or crash the Markdown renderer can't be saved.** One paragraph may have 300 square brackets and 1,000 asterisks or underscores,
+    and a line may start 30 quotes or lists deep. Code doesn't count, and there's no limit on length here. If such text arrives through GitHub, the
+    build names the entry and says why, instead of hanging.
 
 ## Still open
 
-- **Text made to be hard to read can stall or crash the Markdown renderer** (marked), such as 50,000 `>` in a row. Only someone who may edit can save it. Its
-  own preview fails, and if it were published, the site's next build would too. A limit when saving would stop it. Not done yet.
 - **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the
   simulator builds at once. Making it private here doesn't have this gap in the editor, but the public page still waits for the build.
 - **How long to keep old notes.**

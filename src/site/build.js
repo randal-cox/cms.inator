@@ -12,6 +12,7 @@ import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { CITE, createCite, citeThis } from '../content/cite.js';
 import { FIGURE, readFigure } from '../content/figure.js';
 import { readNotes, withNotes, wordsOf } from '../content/footnotes.js';
+import { tangled } from '../content/tangled.js';
 import { pictureLinks, sizeIn } from '../content/pictures.js';
 import { byWords, longDate, shortDate } from '../content/words.js';
 
@@ -73,7 +74,8 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
     const wanted = preview?.collection === e.collection.name && preview.slug === e.slug;
     if (!e.collection.address || (standing(e.entry, now) !== 'published' && !wanted)) continue;
     const { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), v = visibilityOf(e.entry), x = e.entry.values;
-    if (problem) { problems.push(`${e.collection.name}/${e.slug}: ${problem}.`); continue; }
+    const wrong = problem ?? (tangled(e.entry.body) ? `its text ${tangled(e.entry.body)}` : null);
+    if (wrong) { problems.push(`${e.collection.name}/${e.slug}: ${wrong}.`); continue; }
     // What goes in lists comes from the version with the least in it, since a list may have more readers than the page.
     const words = sees => plain(wordsOf(textFor(e.entry.body, sees, (_, t) => wordsOf(t))).trim().replace(CITE, m => citing(m).text)), least = versions.length ? words(versions[0].sees) : '';
     for (const { address, gate, sees } of versions) {
