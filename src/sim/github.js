@@ -52,7 +52,14 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
       return json(201, { token, expires_at: new Date(expires).toISOString() });
     }
     if (!(tokens.get(bearer) > now())) return json(401, { message: 'Bad credentials' });
-    if (u.pathname === '/graphql') { const pr = pulls[body.variables.id.slice(3) - 1]; pr.draft = false; return json(200, { data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } }); }
+    if (u.pathname === '/graphql') {
+      const v = body.variables; calls.push('POST /graphql');
+      if (v.id) { pulls[v.id.slice(3) - 1].draft = false; return json(200, { data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } }); }
+      if (v.owner !== owner || v.repo !== repo) return json(200, { data: { repository: null }, errors: [{ type: 'NOT_FOUND' }] });
+      // Files by "branch:path", each under the name the question gives it. Long ones are cut, as GitHub does.
+      const found = e => { const [, ref, path] = /^([^:]*):(.*)$/s.exec(e), t = at(ref)?.files[path]; return t === undefined ? null : typeof t !== 'string' ? { text: null, isBinary: true, isTruncated: false } : { text: t.slice(0, 512_000), isBinary: false, isTruncated: t.length > 512_000 }; };
+      return json(200, { data: { repository: Object.fromEntries([...body.query.matchAll(/(f\d+): object\(expression: \$(e\d+)\)/g)].map(([, f, e]) => [f, found(v[e])])) } });
+    }
     const root = `/repos/${owner}/${repo}`;
     if (!u.pathname.startsWith(root + '/')) return json(404, { message: 'Not Found' });
     const p = decodeURIComponent(u.pathname.slice(root.length)), q = u.searchParams;

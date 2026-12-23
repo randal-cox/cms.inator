@@ -7,6 +7,7 @@ import { codeowners } from '../src/content/codeowners.js';
 import { findLeaks, isText } from '../src/content/leaks.js';
 import { listFiles, readSite } from './read-site.js';
 import { firstAdmin } from './first-admin.js';
+import { checkSettings } from './ready.js';
 import { parseYaml } from '../src/content/yaml-tree.js';
 import { buildSite } from '../src/site/build.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -19,6 +20,8 @@ cms-inator build <folder> --origin <https://...> --render <module> [--static <fo
                                  the whole site, as files; nothing is written if anything restricted would leak.
                                  --static: more files to publish. --server: what the site's worker needs, written
                                  apart from the public files, because it holds the restricted entries too
+cms-inator ready [--origin <https://...>]
+                                 whether wrangler.jsonc is filled in, and keeps the private areas private
 cms-inator first-admin <email> [--role <group>]
                                  the database commands that make someone the first admin (docs/going-live.md)
 
@@ -35,8 +38,9 @@ export function run(argv, { log = console.log } = {}) {
     fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text);
     return finish([], `Wrote ${file}.`);
   };
-  if (!['check', 'access', 'codeowners', 'leaks', 'build', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
+  if (!['check', 'access', 'codeowners', 'leaks', 'build', 'ready', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
+    if (command === 'ready') return finish(checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin }), 'wrangler.jsonc is filled in, and keeps the private areas private.');
     const { site, groups, entries, skipped } = readSite(root);
     if (command === 'first-admin') { log(firstAdmin({ groups, email: folder, role })); return 0; }
     if (command === 'access') return generated('access.json', JSON.stringify(accessFile(groups), null, 2) + '\n');

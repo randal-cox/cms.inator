@@ -232,11 +232,19 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const built = new Map((await index()).map(e => [`${e.collection}/${e.slug}`, e.text])), out = [];
     for (const { path, sha } of await repository.listing()) {
       const found = site.entryAt(path); if (!found || !wanted(found.collection)) continue;
-      let text = built.get(`${found.collection.name}/${found.slug}`);
-      if (text === undefined || await blobSha(text) !== sha) text = new TextDecoder().decode(await repository.bytes(path));
-      out.push({ path, sha, of: found.collection, slug: found.slug, text });
+      const text = built.get(`${found.collection.name}/${found.slug}`);
+      out.push({ path, sha, of: found.collection, slug: found.slug, text: text !== undefined && await blobSha(text) === sha ? text : null });
     }
+    const newer = out.filter(e => e.text === null), texts = await repository.texts(newer.map(({ path }) => ({ path })));
+    // A rename writes these back, so one that isn't exactly the version listed is fetched by itself.
+    for (const [i, e] of newer.entries()) e.text = texts[i] !== null && await blobSha(texts[i]) === e.sha ? texts[i] : new TextDecoder().decode(await repository.bytes(e.path));
     return out;
+  }
+
+  /** The drafts waiting, each with its text: [{ collection, slug, pr, of, path, text }]. All in a call or two, however many. */
+  async function waiting() {
+    const known = (await repository.drafts()).map(d => { const of = site.collection(d.collection); return { ...d, of, path: of && site.pathOf(of, d.slug) }; }).filter(d => d.path);
+    const texts = await repository.texts(known); return known.map((d, i) => ({ ...d, text: texts[i] }));
   }
 
   /**
@@ -244,7 +252,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
    * one this person may not change, one that can't be read, or a draft that would be left naming the old address.
    */
   async function usesOf(me, of, slug) {
-    const uses = [], waiting = new Set(), self = e => e.of === of && e.slug === slug, titled = e => { const { values } = readEntry(e.of, e.text); return String(values.title ?? values.name ?? e.slug); };
+    const uses = [], stuck = new Set(), self = e => e.of === of && e.slug === slug, titled = e => { const { values } = readEntry(e.of, e.text); return String(values.title ?? values.name ?? e.slug); };
     const count = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
     let unread = 0, closed = 0;
     for (const e of (await current(c => relations(c, of).length > 0)).filter(e => !self(e))) {
@@ -253,15 +261,14 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       if (!Object.keys(swapped(e.of, e.text, of, slug, '')).length) continue;
       if (!mayEdit(me, { site, collection: e.of, slug: e.slug, entry })) closed++; else uses.push({ ...e, title: titled(e) });
     }
-    for (const d of await repository.drafts()) {
-      const c = site.collection(d.collection), path = c && site.pathOf(c, d.slug); if (!path || (c === of && d.slug === slug)) continue;
-      const now = await repository.load({ ...d, path }), e = { of: c, slug: d.slug, text: now.text };
-      if (now.text === null || !(uses.some(u => u.path === path) || Object.keys(swapped(c, now.text, of, slug, '')).length)) continue;
-      waiting.add(versions({ of: c, slug: d.slug }, now).every(v => mayOpen(me, v)) ? `"${titled(e)}"` : 'one you can\'t open');
+    const drafts = (await waiting()).filter(d => d.text !== null && !self(d) && (uses.some(u => u.path === d.path) || Object.keys(swapped(d.of, d.text, of, slug, '')).length));
+    const published = await repository.texts(drafts.map(({ path }) => ({ path })));
+    for (const [i, e] of drafts.entries()) {
+      stuck.add(versions(e, { published: published[i], draft: true, text: e.text }).every(v => mayOpen(me, v)) ? `"${titled(e)}"` : 'one you can\'t open');
     }
     const problem = closed ? `${count(closed, 'An entry that uses this isn\'t', 'entries that use this aren\'t')} yours to change, so its address can't change. Ask an editor.`
       : unread ? `${count(unread, 'An entry names', 'entries name')} this in a way that can't be changed here. Change ${unread === 1 ? 'it' : 'them'} on GitHub first.`
-      : waiting.size ? `A draft is waiting that uses this, or changes something that does: ${[...waiting].join(', ')}. Publish or discard ${waiting.size === 1 ? 'it' : 'them'} first.` : null;
+      : stuck.size ? `A draft is waiting that uses this, or changes something that does: ${[...stuck].join(', ')}. Publish or discard ${stuck.size === 1 ? 'it' : 'them'} first.` : null;
     return { uses, problem };
   }
   /** What changing an entry's address would change besides: { others: titles, problem }. For someone who may do it. */
@@ -419,9 +426,9 @@ export function createContent({ site, groups, repository, index, authorEmail, no
    * The site's pictures, with where each is used and what's said about it there. One used only in entries this person
    * can't open isn't mentioned. One used nowhere is for people who may edit others' work.
    */
-  async function media(me) {
+  async function media(me, work = null) {
     if (!site.media) return [];
-    const { folder, address } = site.media, [stored, published, drafts] = await Promise.all([repository.files(folder), current(), repository.drafts()]), all = new Map();
+    const { folder, address } = site.media, [stored, published, drafts] = await Promise.all([repository.files(folder), current(), work ?? waiting()]), all = new Map();
     const at = p => { if (!all.has(p)) all.set(p, { address: p, size: null, draft: true, uses: [], closed: 0 }); return all.get(p); };
     for (const f of stored) Object.assign(at(address + f.path.slice(folder.length)), { size: f.size, draft: false });
     const use = (name, slug, texts) => {
@@ -435,8 +442,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     };
     const texts = new Map(published.map(e => [`${e.of.name}/${e.slug}`, { collection: e.of.name, slug: e.slug, texts: [e.text] }]));
     for (const d of drafts) {
-      const c = site.collection(d.collection), path = c && site.pathOf(c, d.slug), now = path && await repository.load({ ...d, path }), key = `${d.collection}/${d.slug}`;
-      if (now?.text != null) texts.set(key, { ...d, texts: [...(texts.get(key)?.texts ?? []), now.text] });
+      const key = `${d.collection}/${d.slug}`; if (d.text !== null) texts.set(key, { ...d, texts: [...(texts.get(key)?.texts ?? []), d.text] });
     }
     for (const e of texts.values()) use(e.collection, e.slug, e.texts);
     return [...all.values()].filter(p => p.uses.length || (!p.closed && !p.draft && me.may.includes('edit-others'))).map(({ closed, ...p }) => {
@@ -479,8 +485,8 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   }
 
   /** The entries this person may open, with their fields and text: the published ones, and drafts of new ones. */
-  async function list(me) {
-    const [published, drafts, said] = await Promise.all([index(), repository.drafts(), notes?.latest()]), out = [];
+  async function list(me, work = waiting()) {
+    const [published, drafts, said] = await Promise.all([index(), work, notes?.latest()]), out = [];
     const add = (name, slug, text, pr, isNew = false) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
       const at = { site, collection, slug, entry: readEntry(collection, text) };
@@ -488,10 +494,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     };
     const draftOf = (c, s) => drafts.find(d => d.collection === c && d.slug === s)?.pr;
     for (const e of published) add(e.collection, e.slug, e.text, draftOf(e.collection, e.slug));
-    for (const d of drafts) if (!published.some(e => e.collection === d.collection && e.slug === d.slug)) {
-      const collection = site.collection(d.collection), path = collection && site.pathOf(collection, d.slug), now = path && await repository.load({ ...d, path });
-      if (now?.text != null) add(d.collection, d.slug, now.text, d.pr, true);
-    }
+    for (const d of drafts) if (d.text !== null && !published.some(e => e.collection === d.collection && e.slug === d.slug)) add(d.collection, d.slug, d.text, d.pr, true);
     return out;
   }
 
@@ -519,10 +522,10 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   /** What the editor needs to draw a person's entries: collections, choices for relations, and groups to choose from. */
   async function describe(me) {
     if (!me.may.includes('open-drafts')) throw new Refused('Your account can\'t open the CMS yet.', 403);
-    const entries = {};
+    const entries = {}, work = waiting();
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
-    for (const e of (await list(me)).filter(e => !e.trashed)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
-    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
+    for (const e of (await list(me, work)).filter(e => !e.trashed)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
+    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
   }
   return { open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, version, list, reach, describe, collections };

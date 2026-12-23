@@ -11,7 +11,8 @@
   },
   "scripts": {
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
-    "demo": "node --disable-warning=ExperimentalWarning scripts/demo.js"
+    "demo": "node --disable-warning=ExperimentalWarning scripts/demo.js",
+    "rehearse": "node --disable-warning=ExperimentalWarning scripts/rehearse.js"
   },
   "engines": {
     "node": ">=22.13"

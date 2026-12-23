@@ -146,14 +146,18 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     }
   }
 
+  /** GitHub's other interface, which can do a few things the first can't. */
+  async function graphql(query, variables) {
+    const res = await f(`${api}/graphql`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }) });
+    return { status: res.status, data: (res.ok ? await res.json() : null)?.data ?? null };
+  }
+
   /** Merge a pull request as it was at `tip`, and tidy its branch away. */
   async function land(pr, branch, tip) {
     if (pr.draft) {
       // Only GitHub's other interface can say a pull request is no longer a draft.
-      const res = await f(`${api}/graphql`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: 'mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }', variables: { id: pr.node_id } }) });
-      const answer = res.ok ? await res.json() : null;
-      if (answer?.data?.markPullRequestReadyForReview?.pullRequest?.isDraft !== false) throw new Error(`GitHub wouldn't mark #${pr.number} ready (${res.status}).`);
+      const { status, data } = await graphql('mutation($id: ID!) { markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } } }', { id: pr.node_id });
+      if (data?.markPullRequestReadyForReview?.pullRequest?.isDraft !== false) throw new Error(`GitHub wouldn't mark #${pr.number} ready (${status}).`);
     }
     // `sha` here makes GitHub refuse if anything was added to the branch a moment ago.
     for (let tries = 1; ; tries++) {
@@ -225,6 +229,25 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
 
     /** Every file on the site as it is this moment: [{ path, size, sha }]. */
     listing: () => listing(base),
+
+    /**
+     * Many files' texts, 50 to a call: for each { path }, the site's, and for each { path, collection, slug }, that entry's
+     * draft's. In the same order, with null for one that isn't there. For lists: only load() gives what a save needs.
+     */
+    async texts(wanted) {
+      const PER = 50, groups = []; for (let i = 0; i < wanted.length; i += PER) groups.push(wanted.slice(i, i + PER));
+      return (await Promise.all(groups.map(async group => {
+        const refs = group.map(w => (w.collection ? workflowBranch(w.collection, w.slug) : base)), names = group.map((_, i) => i);
+        const { status, data } = await graphql(`query($owner: String!, $repo: String!, ${names.map(i => `$e${i}: String!`).join(', ')}) { repository(owner: $owner, name: $repo) { ${names.map(i => `f${i}: object(expression: $e${i}) { ... on Blob { text isBinary isTruncated } }`).join(' ')} } }`,
+          { owner, repo, ...Object.fromEntries(group.map((w, i) => [`e${i}`, `${refs[i]}:${w.path}`])) });
+        if (!data?.repository) throw new Error(`GitHub didn't give the files asked for (${status}).`);
+        return Promise.all(group.map(async (w, i) => {
+          const found = data.repository[`f${i}`]; if (!found) return null;
+          if (typeof found.text === 'string' && !found.isBinary && !found.isTruncated) return found.text;
+          const bytes = await call(`/contents/${each(w.path)}?ref=${encodeURIComponent(refs[i])}`, { ok404: true, raw: true }); return bytes && dec.decode(bytes);   // too long for that interface
+        }));
+      }))).flat();
+    },
 
     /** One file's bytes as they were in one version, or null. Ask only for an id that history() gave. */
     bytesIn: (path, id) => call(`/contents/${each(path)}?ref=${encodeURIComponent(id)}`, { ok404: true, raw: true }),

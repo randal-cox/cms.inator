@@ -257,6 +257,15 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     as going nowhere until its day.
 109. **Someone who can't read a private area isn't told whether a page in it exists,** only that some readers can't open the link.
 
+## Rehearsing a deployment (23 Dec 2026)
+
+110. **`npm run rehearse` runs the demo on Cloudflare's own runtime,** with no account or network. It uses a copy of Miniflare
+    that's already on the machine, so cms.inator still has nothing to install. It isn't part of `npm test`.
+111. **`cms-inator ready` checks `wrangler.jsonc` before a deployment.** Above all that `run_worker_first` is exactly `true`: with a
+    list of paths, or without it, Cloudflare would give the private areas to anyone, and nothing of ours would run to stop it.
+112. **Lists get every draft's text from GitHub in one question, not one by one.** With 13 drafts open, opening the
+    editor took 100 calls. Saving and publishing still look at each entry by itself.
+
 ## Still open
 
 - **How long to keep old notes.**

@@ -1,7 +1,9 @@
 # Going live on Cloudflare
 
-How to put a site on the web with its sign-in and CMS. **Nobody has done this yet:** every step is tested against
-simulations of Cloudflare, GitHub, and Google, and none against the real ones. `./bin/serve` needs none of it.
+How to put a site on the web with its sign-in and CMS. **Nobody has done this yet.** The
+demo has run on Cloudflare's own runtime, on one machine: its database, files, email, and rate limits are Cloudflare's
+local versions, and GitHub was our simulation. Google and GitHub sign-in have only met simulations. `./bin/serve` needs
+none of this.
 
 The example is the demo, Low Water, in `demo/`. A real site has the same files of its own.
 
@@ -57,8 +59,13 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
    node ../tools/cli.js build .cms-inator/public --server .cms-inator/site.js --static site --render site/cms/host.js --origin https://low-water.example
    ```
    ```sh
+   node ../tools/cli.js ready --origin https://low-water.example
+   ```
+   ```sh
    npx wrangler deploy
    ```
+
+   `ready` reads `wrangler.jsonc`, and says if something isn't filled in or would open the private areas. Stop if it does.
 
 7. **Make yourself the first admin,** with the address you'll sign in with. It does nothing if there's an admin already.
 
@@ -67,6 +74,16 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
    ```
 
 Then sign in, and add everyone else on the People page.
+
+## Trying it first, without an account
+
+`npm run rehearse` runs the demo on Cloudflare's runtime on your own machine, from an empty database to a published
+edit. It needs [Miniflare](https://www.npmjs.com/package/miniflare) 5, which cms.inator doesn't install. If you have it somewhere,
+say where:
+
+```sh
+MINIFLARE_MODULE=/path/to/node_modules/miniflare/dist/src/index.js npm run rehearse
+```
 
 ## Keeping it up to date
 
@@ -83,5 +100,5 @@ Then sign in, and add everyone else on the People page.
 ## If something's wrong
 
 - **"This site isn't set up yet"** means a setting is missing. `npx wrangler tail` shows which.
-- **On the free plan,** a request may make 50 calls and use 10 ms of processor time. Reading should fit. The CMS's lists,
-  with many drafts open, may not.
+- **On the free plan,** a request may make 50 calls and use 10 ms of processor time. In the rehearsal, no page
+  made more than 15 calls to GitHub. Calls to the database weren't counted, nor processor time measured.
