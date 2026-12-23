@@ -147,3 +147,10 @@ test('the build command writes the site, and never empties a folder it didn\'t m
   fs.mkdirSync(path.join(tmp, 'mine')); fs.writeFileSync(path.join(tmp, 'mine/keep.txt'), 'x');
   assert.equal(await at('mine'), 1); assert.ok(fs.existsSync(path.join(tmp, 'mine/keep.txt')));
 });
+
+test('pages made on demand are the pages a build makes', async () => {
+  const { options, works } = await import('../demo/site/cms/host.js'), o = { ...readSite('demo'), render: options.render, works, now: NOW, origin: 'https://example.org' }, all = buildSite(o).files, some = buildSite({ ...o, lazy: true }).files;
+  assert.deepEqual([...some.keys()].sort(), [...all.keys()].sort());
+  for (const [path, text] of all) { assert.equal(typeof text, 'string'); assert.equal(some.get(path), text, path); }
+  assert.equal(some.get('/nowhere'), undefined);
+});

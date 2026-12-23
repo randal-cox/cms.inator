@@ -151,7 +151,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const entry = readEntry(at.of, seen.text), mine = picturesOf(seen.text), { versions, problem } = at.of.address ? versionsOf(groups, at.of, slug, entry) : { versions: [{ address: '/', gate: null }] };
     const now = versions.find(v => (v.gate?.id ?? '') === as) ?? versions[0], address = now?.address;
     if (problem) throw new Refused(`This can't be shown: ${problem}.`);
-    const { files } = buildSite({ site, groups, entries: [...entries, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin,
+    const { files } = buildSite({ site, groups, entries: [...entries, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin, lazy: true,
       preview: { collection: at.of.name, slug, versions: versions.map((v, i) => ({ label: v.gate?.label ?? 'Everyone', href: `?as=${i ? v.gate.id : ''}`, now: v === now })), back: `/cms/edit/${name}/${encodeURIComponent(slug)}`, pictureAt: p => (mine.includes(p) ? `/cms/media/${name}/${encodeURIComponent(slug)}/${p.slice(site.media.address.length + 1)}` : null) } });
     const html = files.get(`${address}index.html`), cover = files.get(`${address}cover.svg`);
     if (!html) throw new Refused('This has no page of its own to preview.', 404);
@@ -160,7 +160,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
 
   /** The whole site as it would be built with these entries, and what's unfinished in any of them, as this person may know it. */
   function checker(me, entries, preview = null) {
-    const files = render ? buildSite({ site, groups, entries, render, works, cite, now: clock(), origin, preview }).files : null;
+    const files = render ? buildSite({ site, groups, entries, render, works, cite, now: clock(), origin, preview, lazy: true }).files : null;
     const named = (collection, slug) => {
       const of = site.collection(collection); if (!of?.address) return null;   // a role, say, which has no page
       const e = entries.find(x => x.collection === of && x.slug === slug), v = e?.entry.values;

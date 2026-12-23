@@ -6,13 +6,13 @@ import { page, problem, hidden } from './pages.js';
 import { canGet, KINDS } from './notices.js';
 import { MAY, standingOf } from './admin.js';
 import { titleOf } from './listing.js';
+import { longDate as when } from '../content/words.js';
 
 const TABS = [['', 'Profile'], ['reading', 'Reading & citations'], ['roles', 'Roles'], ['contributing', 'Contributing'], ['appearance', 'Appearance'], ['emails', 'Emails'], ['access', 'Access']];
 /** The tabs that say something about an account, so they need one. */
 export const needsAccount = tab => !['reading', 'appearance'].includes(tab);
 export const isTab = tab => TABS.some(([t]) => t === tab);
 const addressFor = tab => (tab ? `/you/${tab}/` : '/you/');
-const when = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** @param {object} o  `me` is null for someone who isn't signed in. The rest is only what the tab needs. */
 export function youPage({ tab, me, error, ...o }) {

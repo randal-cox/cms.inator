@@ -308,6 +308,9 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     saved articles they stay in the browser, and aren't offered on restricted pages.
 131. **"Cite this article" is a plain reference and BibTeX,** not a named style. cite.inator can do styles later. Names are kept whole,
     since which part is the family name isn't ours to guess.
+132. **A preview and a check make only the pages they need,** not the whole site. A test holds those pages to what a full build makes.
+    Processor time, measured on a Mac: under 6 ms for every page with the demo's 24 articles. With 424, most take 10 to 20 ms, and "To fix"
+    about 55. The free plan's limit is 10 ms, so a site of that size needs the paid plan, which emailing codes to anyone needs anyway.
 
 ## Still open
 

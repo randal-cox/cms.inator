@@ -1,5 +1,6 @@
 /* cms.inator: choosing entries from a list: words, status, tag, author, audience, dates, and problems, together. Works only
    on entries already narrowed to what the person may open. No storage or network here. */
+import { byWords } from '../content/words.js';
 import { PROBLEMS } from '../content/check.js';
 
 export const titleOf = e => String(e.values.title ?? e.values.name ?? e.values.label ?? e.slug);
@@ -49,7 +50,7 @@ export function choose({ entries, ask, problems = new Map() }) {
   // With words to find, what has them in its title comes first. Otherwise by date, a new draft before everything.
   const inTitle = e => words.length > 0 && words.every(w => flat(titleOf(e)).includes(w)), sort = ask.sort ?? (words.length ? 'best' : entries.some(e => e.values.published) ? 'newest' : 'title');
   const at = e => when(e) || (e.onSite === null ? Infinity : 0), later = (a, b) => (at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1);
-  shown.sort((a, b) => (sort === 'best' ? inTitle(b) - inTitle(a) || later(a, b) : sort === 'newest' ? later(a, b) : sort === 'oldest' ? later(b, a) : 0) || titleOf(a).localeCompare(titleOf(b)));
+  shown.sort((a, b) => (sort === 'best' ? inTitle(b) - inTitle(a) || later(a, b) : sort === 'newest' ? later(a, b) : sort === 'oldest' ? later(b, a) : 0) || byWords(titleOf(a), titleOf(b)));
   return { shown, all, counts, sort };
 }
 

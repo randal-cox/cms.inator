@@ -1,12 +1,13 @@
 /* cms.inator: the back office's pages: the dashboard, lists of content, people, roles, and activity. Plain HTML, links,
    and forms, with no browser JavaScript. What's shown was already narrowed to what this person may see. */
+import { mediumDate } from '../content/words.js';
 import { html } from '../html.js';
 import { PERMISSIONS } from '../content/groups.js';
 import { titleOf } from './listing.js';
 import { LOOK } from './pages.js';
 
 export const MAY = { 'open-drafts': 'Write drafts', 'edit-others': 'Edit others\' work', 'mark-ready': 'Approve', publish: 'Publish', 'manage-people': 'Manage people, roles, and settings' };
-export const day = v => { const t = typeof v === 'number' ? v : Date.parse(String(v ?? '')); return Number.isNaN(t) ? '' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+export const day = v => { const t = typeof v === 'number' ? v : Date.parse(String(v ?? '')); return Number.isNaN(t) ? '' : mediumDate(t); };
 const hidden = (name, value) => html`<input type="hidden" name="${name}" value="${value}">`;
 export const at = e => `/cms/edit/${e.collection}/${e.slug}`;
 
