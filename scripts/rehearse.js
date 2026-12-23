@@ -9,7 +9,8 @@ import { createGroups } from '../src/content/groups.js';
 import { simulateGitHub } from '../src/sim/github.js';
 import { run } from '../tools/cli.js';
 import { firstAdmin } from '../tools/first-admin.js';
-import { sourceFiles } from '../tools/read-site.js';
+import { readSite, sourceFiles } from '../tools/read-site.js';
+import { checkGates } from '../tools/gates.js';
 import { readJsonc } from '../tools/ready.js';
 
 const where = process.env.MINIFLARE_MODULE;
@@ -92,6 +93,7 @@ try {
   const marks = async () => (await db.prepare('SELECT count(*) AS n FROM flows WHERE visitor IS NOT NULL').first('n'));
   const kept = await marks(); await db.prepare('UPDATE flows SET created_at = created_at - 600001').run();
   await (await cloud.getWorker()).scheduled({ cron: settings.triggers.crons[0] }); check('who asked for a code is cleared by the clock', kept > 0 && await marks() === 0, `${kept}, then ${await marks()}`);
+  const { problems: ajar, asked } = await checkGates({ ...readSite(demo), origins: [ORIGIN], get: (url, o) => cloud.dispatchFetch(url, { redirect: o.redirect, headers: o.headers }) }); check(`a stranger finds nothing private open, in ${asked} tries`, !ajar.length, ajar.join(' '));
   await ada('signs out', '/account/sign-out', 303, { form: {} }); await ada('and is out', '/cms/', 303);
   console.log(`Most calls to GitHub for one page, with 13 drafts open: ${most.calls}, for ${most.on}. Cloudflare allows 50 on the free plan.`);
 } catch (error) { failed++; console.error(error); } finally { await cloud.dispose(); }

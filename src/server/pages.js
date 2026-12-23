@@ -29,18 +29,26 @@ export const page = (title, body, { you = false } = {}) => html`<!doctype html>
 export const problem = error => error && html`<p class="error" role="alert" tabindex="-1" autofocus>${error}</p>`;
 export const hidden = (name, value) => html`<input type="hidden" name="${name}" value="${value}">`;
 
-export const signInPage = ({ providers, to, error }) => page('Sign in', html`${problem(error)}
+export const signInPage = ({ providers, to, error, closed }) => page('Sign in', html`${problem(error)}
+${closed && html`<p>That page is only for some of the people with an account here. Sign in, and if you're one of them you'll go straight to it.</p>`}
 <form method="post" action="/account/email">${hidden('to', to)}
 <label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="email" required>
 <p><button class="main">Email me a code</button></p></form>
 ${providers.length ? html`<h2>Or continue with</h2><div class="row">${providers.map(p => html`<form method="post" action="/account/with/${p.id}">${hidden('to', to)}<button>${p.label}</button></form>`)}</div>` : ''}
-<p class="note">No password needed. Whichever way you use, you reach the same account.</p>`);
+<p class="note">No password needed. Whichever way you use, you reach the same account.</p>
+<p><a href="/">Back to the site</a></p>`);
 
-export const codePage = ({ error }) => page('Enter your code', html`${problem(error)}
-<p>We've emailed you an eight-digit code. It works for ten minutes, in this browser.</p>
+export const codePage = ({ error, email }) => page('Enter your code', html`${problem(error)}
+<p>We've emailed an eight-digit code to ${email ? html`<strong>${email}</strong>` : 'you'}. It works for ten minutes, in this browser.</p>
 <form method="post" action="/account/code"><label for="code">Code</label>
 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required>
-<p><button class="main">Continue</button></p></form><p><a href="/account/sign-in">Start again</a></p>`);
+<p><button class="main">Continue</button></p></form><p><a href="/account/sign-in">Start again</a>, if that isn't your address or nothing comes. It could be in your junk mail.</p>`);
+
+/** For someone signed in who may not open a page. It doesn't say which group could, or whether there's anything there. */
+export const closedPage = ({ me, to }) => page('You don\'t have access to this page', html`
+<p>You're signed in${me.person.name && html` as <strong>${me.person.name}</strong>`}, and this account isn't in a group that can open it. If you think it should be, ask someone who runs the site.</p>
+<div class="row"><form method="post" action="/account/sign-out">${hidden('to', to)}<button>Sign in as someone else</button></form></div>
+<p><a href="/">Go to the front page</a> or <a href="/you/">your account</a></p>`);
 
 export const closePage = ({ me, error }) => page('Close your account', html`${problem(error)}
 <p>This removes your name here, the ways you sign in, your roles, the notes you've written on drafts, and the changes you've suggested. It can't be undone. You could make a new account later, but it would start with nothing.</p>

@@ -27,13 +27,15 @@ if ('keep' in document.body.dataset) for (const ref of document.querySelectorAll
 }
 
 /** Suggesting a change to this page, for anyone signed in. Select some words, or type them in. */
-function suggesting(at, main) {
+function suggesting(at, main, named) {
   let picked = '';
   const area = (id, label, rows) => { const box = make('textarea', { id, rows, maxLength: 2000 }), name = make('label', { textContent: label }); name.htmlFor = id; return [box, make('p', {}, name, box)]; };
   const [quote, q] = area('suggest-quote', 'What it says now', 3), [text, t] = area('suggest-text', 'What it should say', 3), [why, w] = area('suggest-why', 'Why (optional)', 2);
   const said = make('p', {}), send = make('button', { textContent: 'Send' }), close = make('button', { type: 'button', textContent: 'Cancel' }), form = make('form', {}, q, t, w, make('p', { className: 'by', textContent: 'The people who can edit this page will see it, with your name.' }), said, make('p', { className: 'keeping' }, send, ' ', close));
   const title = make('h2', { id: 'suggest-title', textContent: 'Suggest an edit' }), box = make('dialog', { className: 'suggest' }, title, form); box.setAttribute('aria-labelledby', 'suggest-title'); said.setAttribute('role', 'alert'); quote.required = true;
-  const start = words => { quote.value = text.value = words; why.value = said.textContent = ''; form.hidden = false; box.querySelector('.sent')?.remove(); box.showModal(); (words ? text : quote).focus(); };
+  const nameless = make('p', {}, 'First ', make('a', { href: '/you/', textContent: 'add your name' }), ', so the people who can edit this page know who wrote. Then come back here.'), enough = make('button', { type: 'button', textContent: 'Close' });
+  enough.addEventListener('click', () => box.close()); if (!named) box.append(nameless, enough);
+  const start = words => { if (!named) { form.hidden = true; box.showModal(); return; } quote.value = text.value = words; why.value = said.textContent = ''; form.hidden = false; box.querySelector('.sent')?.remove(); box.showModal(); (words ? text : quote).focus(); };
   const pill = make('button', { type: 'button', className: 'edit pick', textContent: 'Suggest an edit', hidden: true }), always = make('button', { type: 'button', className: 'save', textContent: 'Suggest an edit' });
   document.addEventListener('selectionchange', () => { if (box.open) return; const s = getSelection(), words = s.toString().trim(); pill.hidden = !words || words.length > 2000 || !main.contains(s.anchorNode) || !main.contains(s.focusNode); if (!pill.hidden) picked = words; });
   pill.addEventListener('pointerdown', e => e.preventDefault());   // or the words would no longer be selected
@@ -55,7 +57,7 @@ if (me) {
   const link = document.querySelector('#account');
   link.href = '/you/'; link.textContent = me.person.name || 'Your account';
   const at = document.body.dataset.edit, main = document.querySelector('main');
-  if (at) suggesting(at, main);
+  if (at) suggesting(at, main, !!me.person.name);
   if (me.may.includes('open-drafts')) {
     link.before(make('a', { href: '/cms/', textContent: 'Dashboard' }));
     if (at) main.append(make('a', { className: 'edit', href: `/cms/edit/${at}`, textContent: 'Edit this page' }));

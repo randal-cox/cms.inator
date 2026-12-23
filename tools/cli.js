@@ -8,6 +8,7 @@ import { findLeaks, isText, unread } from '../src/content/leaks.js';
 import { listFiles, readSite } from './read-site.js';
 import { firstAdmin } from './first-admin.js';
 import { checkSettings } from './ready.js';
+import { checkGates, checklist } from './gates.js';
 import { askWithGh, checkRules, readRules } from './github-rules.js';
 import { visibilityOf } from '../src/content/entries.js';
 import { parseYaml } from '../src/content/yaml-tree.js';
@@ -16,6 +17,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const HELP = `cms-inator check                 the settings, groups, and every entry's visibility and editors
 cms-inator access [--write]      access.json: which groups open which gate
+cms-inator access --checklist <https://...>
+                                 the steps for a site that Cloudflare Access guards instead of the CMS's sign-in
+cms-inator gates <https://...>   whether the live site's private areas are closed. It asks for their pages as a stranger
+                                 would. Name every address the site answers at, workers.dev included
 cms-inator codeowners [--write]  .github/CODEOWNERS, from cms.yml and each entry's editors
 cms-inator leaks <built folder>  anything restricted in the built site's public files
 cms-inator build <folder> --origin <https://...> --render <module> [--static <folder>] [--server <file>]
@@ -31,9 +36,9 @@ cms-inator first-admin <email> [--role <group>]
 
 Without --write, a command fails if its file is out of date. --root <folder> says where the site is.`;
 
-export function run(argv, { log = console.log, ask = askWithGh } = {}) {
+export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = {}) {
   const args = [...argv], take = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
-  const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), extra = take('--static'), server = take('--server'), role = take('--role'), write = args.includes('--write'), [command, folder] = args.filter(a => a !== '--write');
+  const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), extra = take('--static'), server = take('--server'), role = take('--role'), write = args.includes('--write'), listed = args.includes('--checklist'), [command, folder, ...more_] = args.filter(a => !['--write', '--checklist'].includes(a));
   const finish = (problems, fine) => { problems.forEach(p => log('✗ ' + p)); if (!problems.length) log('✓ ' + fine); return problems.length ? 1 : 0; };
   const generated = (file, text) => {
     const full = path.join(root, file), now = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
@@ -43,7 +48,7 @@ export function run(argv, { log = console.log, ask = askWithGh } = {}) {
     return finish([], `Wrote ${file}.`);
   };
   const looked = paths => { const not = unread(paths); if (not.length) log(`· The leak check can't look inside ${not.length === 1 ? 'this file' : `these ${not.length} files`}, so check by hand: ${not.slice(0, 10).join(', ')}${not.length > 10 ? ', and more' : ''}`); };
-  if (!['check', 'access', 'codeowners', 'leaks', 'build', 'ready', 'github', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
+  if (!['check', 'access', 'gates', 'codeowners', 'leaks', 'build', 'ready', 'github', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
     if (command === 'ready') return finish([...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
     const { site, groups, entries, skipped } = readSite(root);
@@ -53,6 +58,12 @@ export function run(argv, { log = console.log, ask = askWithGh } = {}) {
       return finish(problems, `GitHub's rules for ${site.repository.base} back up what the CMS checks.`);
     }
     if (command === 'first-admin') { log(firstAdmin({ groups, email: folder, role })); return 0; }
+    if (command === 'gates' || (command === 'access' && listed)) {
+      const origins = [folder, ...more_].filter(Boolean).map(a => { const u = URL.parse(a); if (!u || (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname))) throw new Error(`"${a}" has to be a whole address, starting with https://.`); return u.origin; });
+      if (!origins.length) throw new Error('Say the site\'s address, starting with https://.');
+      if (command === 'access') { log(checklist(groups, origins)); return 0; }
+      return checkGates({ groups, entries, origins, get }).then(({ problems, notes, asked }) => { notes.forEach(n => log('· ' + n)); return finish(problems, `Nothing private was open, in ${asked} tries at ${origins.join(', ')}.`); }, e => finish([e.message]));
+    }
     if (command === 'access') return generated('access.json', JSON.stringify(accessFile(groups), null, 2) + '\n');
     if (command === 'codeowners') { const { text, notes } = codeowners({ site, groups, entries }); notes.forEach(n => log('· ' + n)); return generated('.github/CODEOWNERS', text); }
     if (command === 'leaks') {

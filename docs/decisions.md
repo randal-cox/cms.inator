@@ -437,6 +437,12 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 174. **After a crop, the editor is asked to check the description still fits.**
 175. **The newest draft.inator is in** (7527804). Its own Export and Print are turned off, because "Download a copy" does those with the title, the site's
     design, and only what the chosen readers may see.
+176. **`cms-inator gates` checks a live site's private areas from outside** (PRD 3), whoever guards them. It asks for each area, and up to 25 of its
+    pages, signed out, some with their addresses written oddly. Anything it can't tell counts as a problem. It never signs in or needs a key.
+177. **For Cloudflare Access there's a checklist to follow by hand,** not a script that changes the account. A script needs a token with rights over
+    who can get in, so that waits for a yes (the PRD's third question).
+178. **Someone sent to sign in is told why,** and someone who may not open a page sees who they're signed in as, and can switch. The words are the same
+    whether or not a page is there, and name no group. The code page shows the address the code went to, to the browser that asked.
 
 ## Still open
 

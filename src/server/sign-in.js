@@ -54,6 +54,9 @@ export function createSignIn({ db, people, mailer, providers, redirectUri, now =
     return flow;
   }
 
+  /** The address a code was just sent to, for the browser that asked and no other, so a slip in typing it can be seen. */
+  const sentTo = async flow => (flow ? (await q('SELECT email FROM flows WHERE id_hash = ? AND kind = \'email\' AND code_hash IS NOT NULL AND expires_at > ?', await sha256(flow), now()).first())?.email ?? null : null);
+
   // Adding a way to sign in is finished only by whoever began it, still signed in: never a way back into an account.
   const stillSignedIn = (row, current) => { if (row.link_person && row.link_person !== current) throw new Refused('Sign in again before adding another way to sign in.', 403); };
 
@@ -113,5 +116,5 @@ export function createSignIn({ db, people, mailer, providers, redirectUri, now =
     return { flow: await startEmail({ email, returnTo: row.return_to, link: method, visitor }) };
   }
 
-  return { startEmail, finishEmail, startProvider, finishProvider };
+  return { sentTo, startEmail, finishEmail, startProvider, finishProvider };
 }

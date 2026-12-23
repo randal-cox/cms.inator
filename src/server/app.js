@@ -64,7 +64,12 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (route === 'GET /account/style.css') return respond(pages.STYLE, 200, 'text/css; charset=utf-8');
     if (route === 'GET /account/admin.css') return respond(admin.STYLE, 200, 'text/css; charset=utf-8');
     const me = await people.whoami(token);
-    const signInPage = (error, to, status) => respond(pages.signInPage({ providers, to: returnTo(to), error }), status);
+    const signInPage = (error, to, status) => {
+      // Said of every address in a private area, whether or not there's a page at it.
+      const back = returnTo(to), at = canonicalPath(new URL(back).pathname), closed = at !== null && (groups.gatesFor(at).length > 0 || /^\/(cms|account\/people)(\/|$)/.test(at));
+      return respond(pages.signInPage({ providers, to: back, error, closed }), status);
+    };
+    const codePage = async (error, status) => respond(pages.codePage({ error, email: await signIn.sentTo(flow) }), status);
     const peoplePage = async (error, status) => respond(admin.peoplePage({ me, collections: content?.collections(me) ?? [], people: await people.list(), groups, error }), status);
     const personPage = async (id, error, status) => {
       const who = await people.get(id); if (!who) return notFound();
@@ -92,7 +97,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       }
       if (path === '/account/code') {
         try { return await enter(await signIn.finishEmail({ flow, code: form.get('code'), current: me?.person.id })); }
-        catch (e) { if (!(e instanceof Refused)) throw e; return respond(pages.codePage({ error: e.message }), e.status); }
+        catch (e) { if (!(e instanceof Refused)) throw e; return codePage(e.message, e.status); }
       }
       const start = /^\/account\/with\/([a-z]+)$/.exec(path);
       if (start) {
@@ -103,7 +108,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       if (path === '/account/sign-out') {
         if (me && form.get('everywhere')) await people.endAllSessions(me.person.id);
         else if (token) await people.endSession(token);
-        return redirect('/account/sign-in', cookie(SESSION, '', 0));
+        const to = form.get('to'); return redirect('/account/sign-in' + (to ? '?to=' + encodeURIComponent(returnTo(to).slice(origin.length)) : ''), cookie(SESSION, '', 0));
       }
       if (!me) return needSignIn();
       try {
@@ -126,7 +131,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       }
       const gone = /^\/account\/people\/(p_[0-9a-f]+)$/.exec(path);
       if (gone) {
-        if (!me.may.includes('manage-people')) return forbidden();
+        if (!me.may.includes('manage-people')) return forbidden(me);
         try {
           if (gone[1] === me.person.id) throw new Refused('Close your own account from your You page.');
           if (!form.get('sure')) throw new Refused('Tick the box to say you\'re sure.');
@@ -135,7 +140,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
         } catch (e) { if (!(e instanceof Refused)) throw e; return e.status === 404 ? notFound() : personPage(gone[1], e.message, e.status); }
       }
       if (path === '/account/people') {
-        if (!me.may.includes('manage-people')) return forbidden();
+        if (!me.may.includes('manage-people')) return forbidden(me);
         try {
           if (form.has('email')) await people.add({ actor: me.person.id, email: form.get('email'), name: form.get('name'), group: String(form.get('group') ?? '') });
           else if (form.has('entry')) await people.setEntry({ actor: me.person.id, person: String(form.get('person')), entry: form.get('entry') });
@@ -149,7 +154,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
 
     if (route === 'GET /account/whoami') return respond(JSON.stringify(me && { person: me.person, groups: me.groups, may: me.may, gates: groups.list.filter(g => g.gate && groups.mayRead(g.gate, me.granted)).map(g => g.gate) }), 200, 'application/json; charset=utf-8');
     if (route === 'GET /account/sign-in') return signInPage(null, url.searchParams.get('to'));
-    if (route === 'GET /account/code') return respond(pages.codePage({}));
+    if (route === 'GET /account/code') return codePage();
     const back = /^GET \/account\/back\/([a-z]+)$/.exec(route);
     if (back) {
       const r = await signIn.finishProvider({ id: back[1], flow, state: url.searchParams.get('state'), code: url.searchParams.get('code'), current: me?.person.id, visitor: visitorOf && (email => visitorOf(request, email)) });
@@ -159,8 +164,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (route === 'GET /account/closed') return respond(pages.noticePage('Your account is closed', 'What we kept about you has been removed. You can still read everything that\'s public.', { href: '/', text: 'Go to the front page' }));
     if (route === 'GET /account/close') return me ? respond(pages.closePage({ me })) : needSignIn();
     const one = /^GET \/account\/people\/(p_[0-9a-f]+)$/.exec(route);
-    if (one) return !me ? needSignIn() : me.may.includes('manage-people') ? personPage(one[1]) : forbidden();
-    if (route === 'GET /account/people') return !me ? needSignIn() : me.may.includes('manage-people') ? peoplePage() : forbidden();
+    if (one) return !me ? needSignIn() : me.may.includes('manage-people') ? personPage(one[1]) : forbidden(me, path);
+    if (route === 'GET /account/people') return !me ? needSignIn() : me.may.includes('manage-people') ? peoplePage() : forbidden(me, path);
     return notFound();
   }
 
@@ -220,7 +225,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   async function cms(request, path) {
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return redirect('/account/sign-in?to=' + encodeURIComponent(encodeURI(path)));
-    if (!me.may.includes('open-drafts')) return forbidden();
+    if (!me.may.includes('open-drafts')) return forbidden(me, request.method === 'GET' ? path : '/');
     const collections = content.collections(me), url = new URL(request.url), shown = async more => ({ me, collections, groups, entries: await content.list(me), now: now(), ...more });
     if (path === '/cms' || path === '/cms/') return respond(admin.dashboard(await shown({ entries: (await content.list(me)).filter(e => !e.trashed) })));
     const list = /^\/cms\/content\/([^/]+)$/.exec(path), of = list && collections.find(c => c.name === list[1]);
@@ -280,7 +285,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       } catch (e) { if (e instanceof Refused && e.status === 404) return notFound(); throw e; }
     }
     if (path === '/cms/roles' || path === '/cms/activity') {
-      if (!me.may.includes('manage-people')) return forbidden();
+      if (!me.may.includes('manage-people')) return forbidden(me);
       const looks = { show: ['people', 'content'].find(s => s === url.searchParams.get('show')) ?? '', page: Math.min(1000, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1)) };
       return respond(path === '/cms/roles' ? admin.rolesPage(await shown({ people: await people.list() })) : admin.activityPage({ me, collections, groups, ...await activity.list(looks), ...looks, titles: new Map((await content.list(me)).map(e => [`${e.collection}/${e.slug}`, String(e.values.title ?? e.values.name ?? e.slug)])) }));
     }
@@ -290,7 +295,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   }
 
   const notFound = () => respond(pages.noticePage('Page not found', 'There\'s nothing at this address.', { href: '/', text: 'Go to the front page' }), 404);
-  const forbidden = () => respond(pages.noticePage('You don\'t have access to this page', 'Your account isn\'t in a group that can open it.', { href: '/account', text: 'Your account' }), 403);
+  /** `to`: the page they asked for, to try again as someone else. Left out for a form, which has no page to go back to. */
+  const forbidden = (me, to = '/') => respond(pages.closedPage({ me, to }), 403)
 
   /** One of the site's own files, with what a browser should and shouldn't let it do. A policy it already has is kept. */
   function guarded(file, more = {}) {
@@ -318,7 +324,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (!gates.length) return guarded(await assets.fetch(new Request(new URL(encodeURI(path) + url.search, origin), request)));
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return redirect('/account/sign-in?to=' + encodeURIComponent(url.pathname + url.search));
-    if (!groups.mayRead(path, me.granted)) return forbidden();
+    if (!groups.mayRead(path, me.granted)) return forbidden(me, url.pathname + url.search);
     // Ask for the canonical address, so the file served is the one that was checked, and never let it be cached.
     const file = await assets.fetch(new Request(new URL(encodeURI(path) + url.search, origin), request));
     return guarded(file, { 'cache-control': 'private, no-store' });

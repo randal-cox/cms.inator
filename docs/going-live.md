@@ -90,7 +90,23 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
 
    It only reads. Someone who manages the repository should run it, since GitHub shows others less.
 
+10. **Check from outside that the private areas are closed.** It asks for their pages as a stranger would, needs no key, and is worth
+    repeating after any change to how the site is served. Name every address the site answers at, including the `workers.dev` one if it's on:
+
+    ```sh
+    node ../tools/cli.js gates https://low-water.example
+    ```
+
 Then sign in, and add everyone else on the People page.
+
+## A site that Cloudflare Access guards instead
+
+Then our sign-in isn't what keeps the private areas closed, and Access has to be told who may open each. This prints the steps, from the
+site's groups. `gates` checks the result the same way.
+
+```sh
+node ../tools/cli.js access --checklist https://low-water.example
+```
 
 ## Trying it first, without an account
 
