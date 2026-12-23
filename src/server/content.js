@@ -6,7 +6,7 @@ import { passagesOf, textFor } from '../content/passages.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { buildSite, inTrash, standing } from '../site/build.js';
-import { BUILT_IN, menuItem } from '../content/menu.js';
+import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddress, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { figuresIn } from '../content/figure.js';
 import { acceptText, creditText } from '../content/credit.js';
@@ -210,7 +210,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   }
 
   const taken = slug => new Refused(`"${slug}" is an address the site uses itself. Choose another.`);
-  const reserved = (of, slug) => /^\/(account|you|cms|theme|sim|search|uploads)\//.test(of.address?.replaceAll('{slug}', slug.toLowerCase()) ?? '') || [...BUILT_IN.map(([a]) => a), ...groups.list.map(g => g.gate)].includes(of.address?.replaceAll('{slug}', slug));
+  const reserved = (of, slug) => /^\/(account|you|cms|theme|sim|search|uploads)\//.test(of.address?.replaceAll('{slug}', slug.toLowerCase()) ?? '') || [...BUILT_IN.map(([a]) => a), ...(site.collection('series') ? [SERIES[0]] : []), ...groups.list.map(g => g.gate)].includes(of.address?.replaceAll('{slug}', slug));
 
   /** Give a published entry another address. Its old one goes in `formerly`, and sends readers on. */
   async function rename(me, at, seen, to) {

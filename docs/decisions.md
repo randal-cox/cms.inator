@@ -353,6 +353,12 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     text uses a note that's inside a private part, since other readers would see only its marker.
 145. **draft.inator is copied at f456cd3, without Tidy view for now.** Tidy view (citations and figures as chips) needs CodeMirror, 280 KB that would
     be copied in here too. A new dependency is Randal's call. The plain text box works as before.
+146. **A series is its own entry, which lists its articles in order.** Whoever may edit others' work can start one, as with tags. An article's page says
+    which part it is, and leads to the parts before and after instead of the articles published around it. A site without a `series` collection
+    has none of this.
+147. **A part someone can't read isn't named or counted.** To the public, "After dark" has three parts. On the members' own fourth part it says
+    "Part 4 of 4". The series page itself still shows members the public three. In the CMS, a part's address is visible to anyone who may open the
+    series there, even if they can't open the part.
 
 ## Still open
 

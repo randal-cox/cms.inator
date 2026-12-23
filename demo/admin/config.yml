@@ -33,6 +33,19 @@ collections:
       - { name: order, label: Order, widget: number, required: false }
       - { name: draft, label: Off the site, widget: hidden, required: false }
       - { name: body, label: Text, widget: markdown }
+  - name: series
+    label: Series
+    label_singular: Series
+    folder: content/series
+    create: true
+    fields:
+      - { name: title, label: Title, widget: string, required: true }
+      - { name: summary, label: Summary, widget: text, required: false, hint: "One line, for the list of series." }
+      - { name: parts, label: Parts, label_singular: part, widget: relation, collection: articles, value_field: "{{slug}}", display_fields: [title], multiple: true, required: false, hint: "In reading order. Readers see only the parts they may open." }
+      - { name: order, label: Order, widget: number, required: false }
+      - { name: visibility, label: Who can read it, widget: string, required: false }
+      - { name: draft, label: Off the site, widget: hidden, required: false }
+      - { name: body, label: Text, widget: markdown }
   - name: people
     label: Bylines
     label_singular: Byline

@@ -5,6 +5,7 @@ people: people
 addresses:
   articles: "/articles/{slug}/"
   tags: "/tags/{slug}/"
+  series: "/series/{slug}/"
   people: "/people/{slug}/"
   pages: "/{slug}/"
 needs:

@@ -40,8 +40,8 @@ test('a restricted draft of a new entry is hidden the same way', async () => {
 test('collections and new entries are offered only where they could be used', async () => {
   const { as } = await start('ada', 'cleo', 'colin');
   const can = async b => Object.fromEntries((await about(b)).collections.map(c => [c.name, c.create]));
-  assert.deepEqual(await can(as.colin), { articles: true, tags: false, people: false });
-  assert.deepEqual(await can(as.cleo), { articles: true, tags: true, people: true, pages: true });
+  assert.deepEqual(await can(as.colin), { articles: true, tags: false, series: false, people: false });
+  assert.deepEqual(await can(as.cleo), { articles: true, tags: true, series: true, people: true, pages: true });
   assert.equal((await can(as.ada)).groups, true);
   assert.equal((await as.colin.get('/cms/edit/groups/admins')).status, 404);
   assert.equal((await as.cleo.get('/cms/api/entry/groups/admins')).status, 404);
