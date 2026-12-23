@@ -142,7 +142,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       return notFound();
     }
 
-    if (route === 'GET /account/whoami') return respond(JSON.stringify(me && { person: me.person, groups: me.groups, may: me.may }), 200, 'application/json; charset=utf-8');
+    if (route === 'GET /account/whoami') return respond(JSON.stringify(me && { person: me.person, groups: me.groups, may: me.may, gates: groups.list.filter(g => g.gate && groups.mayRead(g.gate, me.granted)).map(g => g.gate) }), 200, 'application/json; charset=utf-8');
     if (route === 'GET /account/sign-in') return signInPage(null, url.searchParams.get('to'));
     if (route === 'GET /account/code') return respond(pages.codePage({}));
     const back = /^GET \/account\/back\/([a-z]+)$/.exec(route);
@@ -247,7 +247,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (path === '/cms/to-fix') return respond(admin.toFixPage({ me, collections, groups, list: await content.unfinished(me) }));
     const looking = /^\/cms\/preview\/([^/]+)\/([^/]+)$/.exec(path);
     if (looking) {
-      try { return respond(await content.preview(me, looking[1], looking[2]), 200, undefined, PREVIEW_CSP); }
+      try { return respond(await content.preview(me, looking[1], looking[2], { as: url.searchParams.get('as') }), 200, undefined, PREVIEW_CSP); }
       catch (e) { if (!(e instanceof Refused)) throw e; return respond(pages.noticePage('No preview', e.message, { href: '/cms/', text: 'Go to the dashboard' }), e.status); }
     }
     const moving = /^\/cms\/rename\/([^/]+)\/([^/]+)$/.exec(path);

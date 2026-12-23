@@ -21,6 +21,13 @@ if (me) {
     const at = document.body.dataset.edit;
     if (at) document.querySelector('main').append(make('a', { className: 'edit', href: `/cms/edit/${at}`, textContent: 'Edit this page' }));
   }
+  // A page may have a fuller version for a group this person is in. Which do is told only behind each group's gate, so the
+  // page itself gives nothing away. Remembered for a few minutes, and forgotten with the tab.
+  const key = `fuller:${me.person.id}:${me.gates}`, kept = (() => { try { const k = JSON.parse(sessionStorage.getItem(key)); return k?.until > Date.now() ? k.lists : null; } catch { return null; } })();
+  const lists = kept ?? await Promise.all(me.gates.map(g => fetch(`${g}fuller.json`).then(r => (r.ok ? r.json() : null)).catch(() => null)));
+  if (!kept) try { sessionStorage.setItem(key, JSON.stringify({ lists, until: Date.now() + 5 * 60_000 })); } catch { /* not kept, then */ }
+  const more = lists.filter(l => l?.pages[location.pathname]);
+  if (more.length) document.querySelector('.head, main > h1, main .about')?.append(make('p', { className: 'fuller' }, 'There\'s more of this for you: ', ...more.flatMap((l, i) => [...(i ? [', '] : []), make('a', { href: l.pages[location.pathname], textContent: `the version for ${l.label}` })]), '.'));
   if (me.groups.includes('members')) link.before(make('a', { href: '/members/', textContent: 'Members' }));
 }
 

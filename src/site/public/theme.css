@@ -54,3 +54,5 @@ footer { max-width: 78rem; margin: 0 auto; padding: 2rem 1.5rem 3rem; border-top
 .preview { margin: 0; padding: .55rem 1.25rem; text-align: center; font-size: .92rem; background: light-dark(#fce6c4, #50390f); color: light-dark(#4d2f00, #ffe6b8); }
 .cite { text-decoration-style: dotted; } .sources { margin-top: 3rem; padding-top: 1.2rem; border-top: 1px solid var(--line); font: 1rem/1.55 var(--sans); } .prose .sources h2 { font-size: 1.15rem; margin: 0 0 .6rem; } .prose .sources ul { list-style: none; margin: 0; padding: 0; } .sources li:target, .rows li:target { background: color-mix(in srgb, var(--accent) 14%, transparent); outline: .4rem solid color-mix(in srgb, var(--accent) 14%, transparent); }
 .rows p a { font: inherit; color: inherit; }
+.only { margin: 1.8em 0; padding: 1rem 1.25rem; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; } .only > :nth-child(2) { margin-top: 0; } .only > :last-child { margin-bottom: 0; } .only > .badge { margin: 0 0 .5rem; font-family: var(--sans); }
+.fuller { margin: 1rem 0 0; font: 1rem/1.5 var(--sans); } .preview a[aria-current] { font-weight: 700; text-decoration: none; }

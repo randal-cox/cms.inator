@@ -90,7 +90,7 @@ export function mountEntry(root, o) {
   noteButton.addEventListener('click', async () => {
     try { const r = await o.note(noteBox.value); noteBox.value = ''; showNotes(r.notes, true); say('Note added'); } catch (e) { say(e.message, 'cms-bad'); }
   });
-  const access = o.access && el('details', { class: 'cms-access' }, el('summary', {}, 'Who can see and change this'), el('p', {}, el('strong', {}, 'Can read: '), o.access.read.join(', ')), el('p', {}, el('strong', {}, 'Can change: '), [...o.access.edit.names.map(n => { const p = (o.site.entries[o.site.people] ?? []).find(x => x.slug === n); return String(p?.name ?? n); }), ...o.access.edit.roles].join(', ') || 'nobody yet'));
+  const access = o.access && el('details', { class: 'cms-access' }, el('summary', {}, 'Who can see and change this'), el('p', {}, el('strong', {}, 'Can read: '), o.access.read.join(', ')), o.access.parts && el('p', {}, el('strong', {}, 'Can read every part of it: '), o.access.parts.join(', ')), el('p', {}, el('strong', {}, 'Can change: '), [...o.access.edit.names.map(n => { const p = (o.site.entries[o.site.people] ?? []).find(x => x.slug === n); return String(p?.name ?? n); }), ...o.access.edit.roles].join(', ') || 'nobody yet'));
   const notice = el('div', { class: 'cms-notice', hidden: true }), fields = el('fieldset', { class: 'cms-fields', disabled: !mayEdit }, el('legend', { class: 'di-sr' }, 'Fields'));
   const host = el('div'), text = el('div', { class: 'cms-text' });
   fields.append(host);
@@ -120,6 +120,19 @@ export function mountEntry(root, o) {
     [...pictureList.querySelectorAll('button')].find(b => b.getAttribute('data-path') === to)?.focus();
   }
   fields.append(pictures);
+  // Parts for some readers. draft.inator has no way to put text at the cursor from outside, so a new part goes at the end.
+  const gated = (o.site.groups ?? []).filter(g => g.gate);
+  if (mayEdit && !data && o.collection.address && gated.length) {
+    const who = el('select', { id: 'cms-only' }, ...gated.map(g => el('option', { value: g.slug }, g.label))), add = el('button', { type: 'button' }, 'Add a part at the end'), sample = el('pre'), showSample = () => { sample.textContent = `{only ${who.value || gated[0].slug}}\n…\n{otherwise}\n…\n{end only}`; };
+    who.addEventListener('change', showSample); showSample();
+    add.addEventListener('click', () => {
+      if (saving) { say('Wait for the save to finish, then try again.'); return; }
+      const label = gated.find(g => g.slug === who.value).label, now = whole();
+      draw(`${now.replace(/\s*$/, '')}\n\n{only ${who.value}}\n\nWhat ${label} read here.\n\n{otherwise}\n\nWhat everyone else reads here.\n\n{end only}\n`); check(); say('Added at the end of the text');
+    });
+    fields.append(el('details', { class: 'cms-access cms-only' }, el('summary', {}, 'Parts for some readers only'), el('p', {}, 'Put lines like these around part of the text. Everyone else gets the page without it, or with what comes after {otherwise}, which you can leave out. Only people in the group, and this entry\'s authors, will be able to open it here.'),
+      el('p', { class: 'cms-only-for' }, el('label', { for: 'cms-only' }, 'For'), who, add), sample));
+  }
   if (access) fields.append(access);
   root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, notice, notes, fields), text);
 

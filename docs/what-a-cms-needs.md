@@ -12,5 +12,5 @@ A comparison with WordPress and Joomla, from memory, to choose what to build nex
 | Roles | Editable, one can include another, private areas, a page showing what each person can see and change | | |
 | Public site | Front page, tags, people, search, feeds, sitemap, 404, an editable menu, a draft previewed in the site's design | | Themes to choose from |
 | Running it | Settings, a log of who did what to people and content, leak check | | Plugins: no; it's a small set of modules |
-| Readers | Members' articles, saving for later, colours and text size | | Comments: Randal's call |
+| Readers | Members' articles, parts of an article for some readers only, saving for later, colours and text size | | Comments: Randal's call |
 | Safety | No passwords, no database behind public pages, edits refused when out of date, limits per visitor, only the site's own scripts | A first real deployment | |

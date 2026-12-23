@@ -1,8 +1,11 @@
-/* cms.inator: the leak check. Looks through a built site's public files for anything that belongs behind a gate:
-   a restricted page at a public address, a link to one, its address in a sitemap, feed, or search index, or its words.
+/* cms.inator: the leak check. Looks through a built site's files for anything that some of the people who can open the file
+   shouldn't read: a restricted page at the wrong address, a link to one, its address in a sitemap, feed, or search index, its
+   words, or those of a part that's only for some readers. Public files are open to everyone, and ones behind a gate to
+   whoever the gate lets in, so a members' page is searched for editors' text too.
    Links to a gate's own front page (/members/) are fine: that's how people get in. */
-import { addressOf } from './access.js';
+import { versionsOf } from './access.js';
 import { visibilityOf } from './entries.js';
+import { passagesOf, textFor } from './passages.js';
 import { picturesIn } from './pictures.js';
 
 const RUN = 8;   // this many words in a row, the same as a restricted entry's, count as its text
@@ -24,50 +27,67 @@ export const isText = path => TEXT.test(path);
  * @returns {string[]} what's wrong, in words. Empty when nothing was found.
  */
 export function findLeaks({ groups, entries, files, media = null, others = [] }) {
-  const problems = new Set(), open = files.filter(f => !groups.gatesFor(f.path).length);
-  const restricted = [], unlisted = [], shared = new Set();
+  const problems = new Set(), insides = new Map();
+  /** The groups everyone who can open this path is sure to be in. For a public file, none. */
+  const inside = path => { const on = groups.gatesFor(path).map(g => g.id), key = String(on); if (!insides.has(key)) insides.set(key, new Set(groups.expand(on))); return insides.get(key); };
+  // Everything there is to read, in pieces: { name, what, gate, text, title }. `gate`: the group it's for, null for everyone,
+  // or undefined if that can't be told, and then nobody may have it.
+  const pieces = [], pages = [], unlisted = [];
   for (const e of entries) {
-    const v = visibilityOf(e.entry), a = addressOf(groups, e.collection, e.slug, e.entry), name = `${e.collection.name}/${e.slug}`;
-    if (a.problem) problems.add(`${name}: ${a.problem}.`);
-    if (v.kind === 'groups') restricted.push({ ...e, name, address: a.address, open: e.collection.address?.replaceAll('{slug}', e.slug) });
-    else { if (v.kind === 'unlisted' && a.address) unlisted.push({ name, address: a.address }); for (const r of runs(markdownWords(e.entry.body))) shared.add(r); }
+    const v = visibilityOf(e.entry), { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), name = `${e.collection.name}/${e.slug}`, told = passagesOf(e.entry);
+    if (problem) problems.add(`${name}: ${problem}.`);
+    const gate = v.kind !== 'groups' ? null : versions[0]?.gate?.id, fields = Object.values(e.entry.values).flat().filter(x => typeof x === 'string');
+    const what = v.kind === 'groups' ? `${name}, which is restricted` : name, part = `a part of ${name} that's only for some readers`;
+    pieces.push({ name, what, gate, texts: [told.problem ? '' : textFor(e.entry.body, () => false), ...fields], title: String(e.entry.values.title ?? '') });
+    // With a mistake in its markers, any of the text could be private.
+    if (told.problem) pieces.push({ name, what: part, gate: undefined, texts: [e.entry.body], title: '' });
+    else for (const p of told.passages) pieces.push({ name, what: part, gate: versions.find(x => x.gate && x.sees(p.groups))?.gate.id, texts: [p.text], title: '', whole: true });
+    if (v.kind === 'groups') pages.push({ name, gate, open: e.collection.address?.replaceAll('{slug}', e.slug) });
+    if (v.kind === 'unlisted' && versions[0]) unlisted.push({ name, address: versions[0].address });
   }
-  // Words, by which restricted entry they come from. Passages a public entry has too (a shared quotation) don't count.
-  const passages = new Map(), titles = [];
-  for (const e of restricted) {
-    const text = [e.entry.body, ...Object.entries(e.entry.values).filter(([, v]) => typeof v === 'string').map(([, v]) => v)];
-    for (const t of text) for (const r of runs(markdownWords(t))) if (!shared.has(r)) passages.set(r, e.name);
-    const title = words(String(e.entry.values.title ?? ''));
-    if (title.length >= 3) titles.push({ name: e.name, text: ` ${title.join(' ')} ` });
-  }
-  const mentions = (text, address) => new RegExp(`${escape(address.replace(/\/$/, ''))}(?![\\w-])`).test(text);
-  const gates = groups.list.filter(g => g.gate).map(g => ({ gate: g.gate, inside: new RegExp(`(?:["'(=\\s>]|https?:\\/\\/[^/\\s"'<>]+)(${escape(g.gate)}[\\p{L}\\p{N}][^"'\\s<>)#?]*)`, 'u') }));
+  const may = (path, gate) => gate === null || (gate !== undefined && inside(path).has(gate));
 
-  // Pictures only restricted entries use.
+  // Words, with every piece they're in. A passage that's also in something this file's readers may read (a shared quotation) doesn't count.
+  const passages = new Map(), phrases = [];
+  for (const p of pieces) {
+    for (const t of p.texts) for (const r of runs(markdownWords(t))) { if (!passages.has(r)) passages.set(r, []); passages.get(r).push(p); }
+    const short = [p.title, ...(p.whole ? p.texts.filter(t => markdownWords(t).length < RUN) : [])].map(t => words(t)).filter(w => w.length >= 3);
+    if (p.gate !== null) for (const w of short) phrases.push({ piece: p, text: ` ${w.join(' ')} ` });
+  }
+  const said = phrases.length ? pieces.map(p => ({ ...p, all: ` ${p.texts.flatMap(t => markdownWords(t)).join(' ')} ` })) : [];
+  const mentions = (text, address) => new RegExp(`${escape(address.replace(/\/$/, ''))}(?![\\w-])`).test(text);
+  const gates = groups.list.filter(g => g.gate).map(g => ({ id: g.id, gate: g.gate, inside: new RegExp(`(?:["'(=\\s>]|https?:\\/\\/[^/\\s"'<>]+)(${escape(g.gate)}[\\p{L}\\p{N}][^"'\\s<>)#?]*)`, 'gu') }));
+  const where = path => (groups.gatesFor(path).length ? 'a file more people can open' : 'a public file');
+
+  // Pictures only in something restricted.
   if (media) {
-    const of = e => picturesIn([e.entry.body, ...Object.values(e.entry.values).flat().filter(v => typeof v === 'string')].join('\n'), media.address);
-    const fine = new Set(entries.filter(e => visibilityOf(e.entry).kind !== 'groups').flatMap(of)), served = new Set(others);
-    for (const e of restricted) for (const p of of(e)) if (!fine.has(p)) {
-      if (served.has(p)) problems.add(`${p}: this picture is only in ${e.name}, which is restricted, but it's public`);
-      for (const f of open) if (mentions(f.text, p)) problems.add(`${f.path}: a public file points to a picture from ${e.name}, which is restricted`);
+    const users = new Map();
+    for (const p of pieces) for (const src of picturesIn(p.texts.join('\n'), media.address)) { if (!users.has(src)) users.set(src, []); users.get(src).push(p); }
+    const served = new Set(others);
+    for (const [src, list] of users) {
+      if (served.has(src) && list.every(p => !may(src, p.gate))) problems.add(`${src}: this picture is only in ${list[0].what}, but it's public`);
+      // Its copy behind a gate has the same name after the gate's address, and links to that are looked at below.
+      const at = new RegExp(`${escape(src)}(?![\\w-])`, 'g'), copy = (text, i) => gates.some(g => text.endsWith(g.gate.slice(0, -1), i));
+      for (const f of files) if (list.every(p => !may(f.path, p.gate)) && [...f.text.matchAll(at)].some(m => !copy(f.text, m.index))) problems.add(`${f.path}: ${where(f.path)} points to a picture from ${list[0].what}`);
     }
   }
 
-  for (const f of open) {
-    const plain = decode(f.text).replaceAll('\\/', '/'), page = f.path.replace(/index\.html$/, '');
-    for (const e of restricted) if (e.open && (page === e.open || page === e.open.replace(/\/$/, '.html'))) problems.add(`${e.name}: it's restricted, but its page is public at ${page}`);
-    for (const { inside } of gates) { const m = inside.exec(plain); if (m) problems.add(`${f.path}: a public file points to a gated page, ${m[1]}`); }
+  for (const f of files) {
+    const plain = decode(f.text).replaceAll('\\/', '/'), page = f.path.replace(/index\.html$/, ''), open = !groups.gatesFor(f.path).length;
+    if (open) for (const e of pages) if (e.open && (page === e.open || page === e.open.replace(/\/$/, '.html'))) problems.add(`${e.name}: it's restricted, but its page is public at ${page}`);
+    const told = new Set();
+    for (const g of gates) if (!may(f.path, g.id)) for (const [, to] of plain.matchAll(g.inside)) { told.add(to); problems.add(`${f.path}: ${where(f.path)} points to a gated page, ${to}`); break; }
     if (/\.html?$/i.test(f.path)) for (const [, , link] of plain.matchAll(/\b(?:href|src|action)\s*=\s*(["']?)([^"'\s>]+)\1/gi)) {
       let to; try { to = decodeURIComponent(new URL(link, 'http://site' + f.path).pathname); } catch { continue; }   // "../members/x" as well
-      const g = groups.gatesFor(to).find(g => to.toLowerCase() !== g.gate && to.toLowerCase() + '/' !== g.gate);
-      if (g && !gates.some(x => x.inside.test(plain))) problems.add(`${f.path}: a public file points to a gated page, ${to}`);
+      const g = groups.gatesFor(to).find(g => !may(f.path, g.id) && to.toLowerCase() !== g.gate && to.toLowerCase() + '/' !== g.gate);
+      if (g && !told.size) problems.add(`${f.path}: ${where(f.path)} points to a gated page, ${to}`);
     }
-    if (LISTS.test(f.path)) for (const u of unlisted) if (mentions(plain, u.address)) problems.add(`${f.path}: lists ${u.name}, which is unlisted`);
-    const list = /\.(html?|xml|rss|atom|svg)$/i.test(f.path) ? htmlWords(f.text) : words(plain);
-    const found = new Set(runs(list).map(r => passages.get(r)).filter(Boolean));
-    const all = titles.length ? ` ${list.join(' ')} ` : '';
-    for (const t of titles) if (all.includes(t.text)) found.add(t.name);
-    for (const name of found) problems.add(`${f.path}: a public file contains text from ${name}, which is restricted`);
+    if (open && LISTS.test(f.path)) for (const u of unlisted) if (mentions(plain, u.address)) problems.add(`${f.path}: lists ${u.name}, which is unlisted`);
+    const list = /\.(html?|xml|rss|atom|svg)$/i.test(f.path) ? htmlWords(f.text) : words(plain), found = new Set();
+    for (const r of new Set(runs(list))) { const from = passages.get(r); if (from && from.every(p => !may(f.path, p.gate))) found.add(from[0].what); }
+    const all = phrases.length ? ` ${list.join(' ')} ` : '';
+    for (const t of phrases) if (!may(f.path, t.piece.gate) && all.includes(t.text) && !said.some(p => may(f.path, p.gate) && p.all.includes(t.text))) found.add(t.piece.what);
+    for (const what of found) problems.add(`${f.path}: ${where(f.path)} contains text from ${what}`);
   }
   return [...problems];
 }

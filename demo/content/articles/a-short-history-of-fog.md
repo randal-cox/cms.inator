@@ -16,6 +16,18 @@ The first fog signals were whatever was to hand. A bell. A kettle drum. One stat
 
 Every station needed a pattern of its own, or a ship would know only that it was near *something*. Two long, one short. One every ninety seconds. Sailors learned them as you learn the knock of a friend.
 
+{only members}
+
+### From the keeper's log
+
+"Horn sounded from Tuesday noon to Friday, four in the morning. Slept in turns. Neither of us can hear the kettle." The next page is blank but for a drawing of a cat with its paws over its ears.
+
+{otherwise}
+
+Members can read a page of the keeper's log here.
+
+{end only}
+
 ## Then quiet
 
 The horns went off one by one as ships learned to see through fog by radio. People who had complained about them for years wrote to the papers to ask for them back.

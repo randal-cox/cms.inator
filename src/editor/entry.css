@@ -44,3 +44,5 @@ dialog.di-editor.cms-crop[open] { display: block; } .cms-crop::backdrop { backgr
 @media (max-width: 40rem) { .di-editor .di-prop { grid-template-columns: 1fr; } .cms-slug { flex-direction: column; gap: .2rem; } .di-editor .cms-slug label { flex: none; } }
 #cms-found { flex: 1 1 100%; order: 1; margin: 0; padding-left: 1.2rem; overflow-wrap: anywhere; }
 #cms-found ~ button { order: 2; }
+.cms-only pre { margin: .4rem 0; padding: .5rem .8rem; background: #8881; border-radius: 6px; font-size: .85rem; width: max-content; max-width: 100%; overflow-x: auto; }
+.di-editor .cms-only-for { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; } .di-editor .cms-only-for select { width: auto; margin: 0; } .di-editor .cms-only-for label { margin: 0; }

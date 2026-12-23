@@ -287,10 +287,24 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     Views shared by a team can come later, if anyone asks.
 121. **"Everything" lists all the collections together,** without roles and settings, which have pages of their own. Changing several at
     once stays on each collection's own list, since what can be done differs.
+122. **The leak check looks inside private areas too.** Each file is judged by who can open it, so a members' page is searched for
+    editors' or studio text as a public page is. What its readers could read anyway doesn't count.
+123. **Part of a text can be for some readers only** (PRD, 6b): `{only members}`, `{otherwise}`, and `{end only}`, each on a line of its
+    own. The wording is my guess. It doesn't clash with draft.inator's `{cite …}` or `{figure …}`, and differs from the desk's
+    `{anonymous public:"…" | review:"…"}`, which suits a few words in a line. That kind isn't built.
+124. **The text is chosen before anything is rendered.** The public page has only what everyone may read, and a fuller page is built behind
+    each group's gate. Search, feeds, and lists use the version with the least in it. Someone in the group sees a link to the fuller page.
+    The public page doesn't mention it: the site's script learns of it from a list behind the gate.
+125. **A slip in a marker is refused, never shown.** Such a text can't be saved here, and if it arrives through GitHub, the build stops.
+126. **Opening an entry in the CMS takes every group its parts name,** because whoever opens it reads the whole file. Its authors and people
+    who manage people can always open it. So an editor outside a group can't edit or publish an entry with a part for that group.
+127. **A group needs an area of its own to have a part,** and a part can't be for people who couldn't read the rest of the entry.
 
 ## Still open
 
 - **How long to keep old notes.**
+
+- **From draft.inator:** a way to put text at the cursor, so a part for some readers can go where the writer is. For now it goes at the end.
 
 - **Miniflare for everyday testing?** Randal chose it (PRD, question 8). So far it runs only in `npm run rehearse`, from a copy that's
   already on the machine. Making it the usual simulator would add cms.inator's first dependency, for development only.

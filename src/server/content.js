@@ -1,7 +1,8 @@
 /* cms.inator: opening and saving entries as the signed-in person. Decides who may; the repository does the writing. */
 import { createGroups, parseGroup } from '../content/groups.js';
 import { mayEdit, mayOpen, readEntry, visibilityOf } from '../content/entries.js';
-import { addressOf } from '../content/access.js';
+import { addressOf, versionsOf } from '../content/access.js';
+import { passagesOf, textFor } from '../content/passages.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { buildSite, inTrash, standing } from '../site/build.js';
@@ -63,10 +64,11 @@ export function createContent({ site, groups, repository, index, authorEmail, no
 
   /** Who may read an entry, and who may change it, in words. */
   function accessOf({ collection, entry }) {
-    const v = visibilityOf(entry), label = id => groups.get(id)?.label ?? id, list = key => (entry.unreadable.includes(key) ? [] : [].concat(entry.values[key] ?? []).map(String));
-    const reach = ids => groups.list.filter(g => groups.expand([g.id]).some(x => ids.includes(x))).map(g => g.label);
-    return { read: v.kind === 'groups' ? reach(v.groups) : [v.kind === 'unlisted' ? 'Anyone with the address' : 'Everyone'],
-      edit: { roles: groups.list.filter(g => groups.permissions([g.id]).includes('edit-others') && (!collection.needs || groups.permissions([g.id]).includes(collection.needs))).map(g => g.label), names: [...new Set([...list('authors'), ...list('author'), ...list('editors')])].map(id => groups.get(id) ? label(id) : id) } };
+    const v = visibilityOf(entry), { passages, problem } = passagesOf(entry), label = id => groups.get(id)?.label ?? id, list = key => (entry.unreadable.includes(key) ? [] : [].concat(entry.values[key] ?? []).map(String));
+    const isIn = (g, ids) => groups.expand([g.id]).some(x => ids.includes(x)), reach = ids => groups.list.filter(g => isIn(g, ids)).map(g => g.label);
+    const whole = groups.list.filter(g => !problem && (v.kind !== 'groups' || isIn(g, v.groups)) && passages.every(p => isIn(g, p.groups)));   // as mayOpen has it
+    return { read: v.kind === 'groups' ? reach(v.groups) : [v.kind === 'unlisted' ? 'Anyone with the address' : 'Everyone'], ...(passages.length && { parts: whole.length ? whole.map(g => g.label) : ['No one group'] }),
+      edit: { roles: groups.list.filter(g => (whole.includes(g) || groups.permissions([g.id]).includes('manage-people')) && groups.permissions([g.id]).includes('edit-others') && (!collection.needs || groups.permissions([g.id]).includes(collection.needs))).map(g => g.label), names: [...new Set([...list('authors'), ...list('author'), ...list('editors')])].map(id => groups.get(id) ? label(id) : id) } };
   }
 
   const fieldsOf = (of, text) => (of.kind === 'data' ? readYaml(text) : readFrontMatter(splitFrontMatter(text).frontMatter)).values;
@@ -141,15 +143,16 @@ export function createContent({ site, groups, repository, index, authorEmail, no
    * An entry's page as it would be if it were published now, for someone who may open it. The rest of the page is the
    * site as it is, without the restricted entries this person can't open.
    */
-  async function preview(me, name, slug) {
+  async function preview(me, name, slug, { as = null } = {}) {
     const at = locate(name, slug), seen = await open(me, name, slug);
     if (!render || !previewable(at.of)) throw new Refused('This has no page of its own to preview.', 404);
     const entries = (await index()).map(e => ({ collection: site.collection(e.collection), slug: e.slug, text: e.text })).filter(e => e.collection && !(e.collection === at.of && e.slug === slug))
       .map(e => ({ ...e, entry: readEntry(e.collection, e.text) })).filter(e => visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }));
-    const entry = readEntry(at.of, seen.text), mine = picturesOf(seen.text), { address, problem } = at.of.address ? addressOf(groups, at.of, slug, entry) : { address: '/' };
+    const entry = readEntry(at.of, seen.text), mine = picturesOf(seen.text), { versions, problem } = at.of.address ? versionsOf(groups, at.of, slug, entry) : { versions: [{ address: '/', gate: null }] };
+    const now = versions.find(v => (v.gate?.id ?? '') === as) ?? versions[0], address = now?.address;
     if (problem) throw new Refused(`This can't be shown: ${problem}.`);
     const { files } = buildSite({ site, groups, entries: [...entries, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin,
-      preview: { collection: at.of.name, slug, back: `/cms/edit/${name}/${encodeURIComponent(slug)}`, pictureAt: p => (mine.includes(p) ? `/cms/media/${name}/${encodeURIComponent(slug)}/${p.slice(site.media.address.length + 1)}` : null) } });
+      preview: { collection: at.of.name, slug, versions: versions.map((v, i) => ({ label: v.gate?.label ?? 'Everyone', href: `?as=${i ? v.gate.id : ''}`, now: v === now })), back: `/cms/edit/${name}/${encodeURIComponent(slug)}`, pictureAt: p => (mine.includes(p) ? `/cms/media/${name}/${encodeURIComponent(slug)}/${p.slice(site.media.address.length + 1)}` : null) } });
     const html = files.get(`${address}index.html`), cover = files.get(`${address}cover.svg`);
     if (!html) throw new Refused('This has no page of its own to preview.', 404);
     return cover ? html.replaceAll(`src="${address}cover.svg"`, `src="data:image/svg+xml,${encodeURIComponent(cover)}"`) : html;
@@ -164,8 +167,11 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       return { label: String(e && mayOpen(me, { site, ...e }) ? v.title ?? v.name ?? slug : slug), onSite: !!e && standing(e.entry, clock()) === 'published' && visibilityOf(e.entry).kind === 'public' };
     };
     return e => {
-      const { address } = e.collection.address ? addressOf(groups, e.collection, e.slug, e.entry) : {};
-      return findUnfinished({ collection: e.collection, entry: e.entry, named, render, works: cite ? null : works, ...(files && address && { place: placesIn({ files, groups, origin, address, mayRead: p => groups.mayRead(p, me.granted) }) }) });
+      const { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), told = passagesOf(e.entry).problem;
+      const one = (entry, address) => findUnfinished({ collection: e.collection, entry, named, render, works: cite ? null : works, ...(files && address && { place: placesIn({ files, groups, origin, address, mayRead: p => groups.mayRead(p, me.granted) }) }) });
+      if (problem || !versions.length) return [...(problem ? [`This can't go on the site: ${problem}.`] : []), ...(told ? [] : one(e.entry, null))];
+      // What some readers get may have a mistake that others never see.
+      return [...new Set(versions.flatMap(v => one({ ...e.entry, body: textFor(e.entry.body, v.sees) }, v.address)))];
     };
   }
   const onSite = async () => (await index()).map(e => ({ collection: site.collection(e.collection), slug: e.slug, text: e.text })).filter(e => e.collection && site.pathOf(e.collection, e.slug)).map(e => ({ ...e, entry: readEntry(e.collection, e.text) }));
@@ -420,6 +426,9 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (v.problem) throw new Refused(`"visibility" ${v.problem}.`);
     const unknown = v.groups.filter(g => !groups.get(g));
     if (unknown.length) throw new Refused(`"visibility" names a group that doesn't exist: ${unknown.join(', ')}.`);
+    // A part for some readers that can't be told apart, or has nowhere safe to go, isn't saved: it could end up where everyone reads it.
+    const told = passagesOf(after.entry), split = (told.problem || told.passages.length) && versionsOf(groups, at.of, slug, after.entry).problem;
+    if (split) throw new Refused(`This can't be saved yet: ${split}.`);
     if (at.of.name === 'settings' && after.entry.values.menu !== undefined) {
       const bad = [].concat(after.entry.values.menu ?? []).find(x => !menuItem(x));
       if (bad !== undefined) throw new Refused(`The menu can't use "${bad}". Give an address on this site, such as /tags/, or words and a web address: Shop | https://shop.example/`);
@@ -568,7 +577,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const entries = {}, work = waiting();
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
     for (const e of (await list(me, work)).filter(e => !e.trashed)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
-    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
+    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
   }
   return { open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, list, reach, describe, collections };

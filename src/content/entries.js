@@ -5,6 +5,7 @@
 
    A field we can't read is treated as the stricter answer. No file or network access here; runs anywhere. */
 import { splitFrontMatter } from './frontmatter.js';
+import { passagesOf } from './passages.js';
 import { readFrontMatter, readYaml } from './yaml.js';
 
 /** Are these the same word but for up to two slips: a letter missing, added, changed, or two swapped? */
@@ -52,8 +53,9 @@ function isOwn(me, { site, collection, slug, entry }) {
 export function mayOpen(me, at) {
   if (!me?.may.includes('open-drafts')) return false;
   if (at.collection.needs && !me.may.includes(at.collection.needs)) return false;
-  const v = visibilityOf(at.entry);
-  return v.kind !== 'groups' || v.groups.some(g => me.groups.includes(g)) || isOwn(me, at) || me.may.includes('manage-people');
+  const v = visibilityOf(at.entry), { passages, problem } = passagesOf(at.entry), among = groups => groups.some(g => me.groups.includes(g));
+  // Whoever opens it reads the file, with every part in it.
+  return ((v.kind !== 'groups' || among(v.groups)) && !problem && passages.every(p => among(p.groups))) || isOwn(me, at) || me.may.includes('manage-people');
 }
 
 /** May this person change the entry? Judge by the entry as it's stored now, never by what they sent. */

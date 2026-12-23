@@ -2,7 +2,7 @@
 // cms-inator: checks and generated files for a site. Run it in the site's folder, or give --root.
 import fs from 'node:fs';
 import path from 'node:path';
-import { accessFile, addressOf } from '../src/content/access.js';
+import { accessFile, versionsOf } from '../src/content/access.js';
 import { codeowners } from '../src/content/codeowners.js';
 import { findLeaks, isText } from '../src/content/leaks.js';
 import { listFiles, readSite } from './read-site.js';
@@ -81,7 +81,7 @@ export function run(argv, { log = console.log } = {}) {
     }
     const problems = skipped.map(p => `${p}: the file's name can't be used in an address.`), people = new Set(entries.filter(e => e.collection.name === site.people).map(e => e.slug));
     for (const e of entries) {
-      const { problem } = addressOf(groups, e.collection, e.slug, e.entry);
+      const { problem } = versionsOf(groups, e.collection, e.slug, e.entry);
       if (problem) problems.push(`${e.path}: ${problem}.`);
       for (const f of ['authors', 'editors']) if (e.entry.unreadable.includes(f)) problems.push(`${e.path}: can't read "${f}".`);
       for (const x of [].concat(e.entry.values.editors ?? [])) if (!people.has(String(x)) && !groups.get(String(x))) problems.push(`${e.path}: "editors" names "${x}", who isn't a person or a group here.`);

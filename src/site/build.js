@@ -4,7 +4,8 @@
    What's left out is left out here, before anything is written: entries taken off the site, ones dated to come, and
    restricted ones, which are written only behind their group's gate and never named outside it. */
 import { html, trusted } from '../html.js';
-import { addressOf } from '../content/access.js';
+import { addressOf, versionsOf } from '../content/access.js';
+import { textFor } from '../content/passages.js';
 import { visibilityOf } from '../content/entries.js';
 import { cover } from './cover.js';
 import { BUILT_IN, menuItem } from '../content/menu.js';
@@ -35,7 +36,7 @@ export function standing(entry, now) {
  *   `render` must escape raw HTML in the Markdown.
  *   `works`: what the site can cite. `cite`: how it shows a citation, if not as createCite does (content/cite.js).
  *   `pictures`: the files in the site's picture folder, to notice one that's missing.
- *   `preview`: { collection, slug, back, pictureAt } to see one entry as if it were on the site today. Its page then says
+ *   `preview`: { collection, slug, back, pictureAt, versions } to see one entry as if it were on the site today. Its page then says
  *   it's a preview, and links to `back`; pictureAt(address) says where to get a picture the site doesn't have yet.
  * @returns {{ files: Map<string, string>, copies: Map<string, string>, problems: string[] }}  `files`: by address, such as
  *   "/articles/x/index.html". `copies`: pictures to copy, by address, from their files. Only ones a page uses are
@@ -60,13 +61,19 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
   for (const e of entries) {
     const wanted = preview?.collection === e.collection.name && preview.slug === e.slug;
     if (!e.collection.address || (standing(e.entry, now) !== 'published' && !wanted)) continue;
-    const { address, problem } = addressOf(groups, e.collection, e.slug, e.entry), v = visibilityOf(e.entry), x = e.entry.values;
+    const { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), v = visibilityOf(e.entry), x = e.entry.values;
     if (problem) { problems.push(`${e.collection.name}/${e.slug}: ${problem}.`); continue; }
-    const body = e.entry.body.trim(), text = plain(body.replace(CITE, m => citing(m).text));
+    // What goes in lists comes from the version with the least in it, since a list may have more readers than the page.
+    const words = sees => plain(textFor(e.entry.body, sees).trim().replace(CITE, m => citing(m).text)), least = versions.length ? words(versions[0].sees) : '';
+    for (const { address, gate, sees } of versions) {
+    const fuller = address === versions[0].address ? null : versions[0].address;
+    // Each part for some readers only is set off by a pair of marks, for prose() to turn into a box. None of the text can have them.
+    const body = textFor(e.entry.body.replace(/[\uE000-\uE002]/g, ''), sees, (list, t) => `\n\uE000${list.join(' ')}\uE002\n\n${t}\n\n\uE001\n`).trim(), text = words(sees);
     // The entry's own fields first, so none of them can stand in for what's decided here (an entry with `listed: true`).
-    const was = [].concat(e.entry.unreadable.includes('formerly') ? [] : x.formerly ?? []).map(String).filter(s => site.pathOf(e.collection, s)).map(s => addressOf(groups, e.collection, s, e.entry).address);
-    on.push({ ...x, was, kind: e.collection.name, slug: e.slug, address, listed: v.kind === 'public', gate: v.kind === 'groups' ? groups.gatesFor(address).sort((a, b) => b.gate.length - a.gate.length)[0] : null, title: String(x.title ?? x.name ?? e.slug), at: day(x.published), body, text,
-      excerpt: x.excerpt ?? x.summary ?? x.bio ?? text.slice(0, 180), minutes: Math.max(1, Math.round(text.split(' ').length / 220)), authors: [].concat(x.authors ?? []).map(String), tags: [].concat(x.tags ?? []).map(String), order: x.order ?? 999 });
+    const was = [].concat(e.entry.unreadable.includes('formerly') ? [] : x.formerly ?? []).map(String).filter(s => site.pathOf(e.collection, s)).map(s => address.replace(e.collection.address.replaceAll('{slug}', e.slug).slice(1), e.collection.address.replaceAll('{slug}', s).slice(1)));
+    on.push({ ...x, was, kind: e.collection.name, slug: e.slug, address, fuller, listed: v.kind === 'public' && !fuller, gate, title: String(x.title ?? x.name ?? e.slug), at: day(x.published), body, text,
+      excerpt: x.excerpt ?? x.summary ?? x.bio ?? least.slice(0, 180), minutes: Math.max(1, Math.round(text.split(' ').length / 220)), authors: [].concat(x.authors ?? []).map(String), tags: [].concat(x.tags ?? []).map(String), order: x.order ?? 999 });
+    }
   }
   const all = (kind, listed = true) => on.filter(e => e.kind === kind && (!listed || e.listed));
   const newest = (a, b) => (b.at ?? 0) - (a.at ?? 0) || a.title.localeCompare(b.title), ordered = (a, b) => a.order - b.order || a.title.localeCompare(b.title);
@@ -95,7 +102,7 @@ ${description && html`<meta name="description" content="${description}">`}${(!in
 <meta property="og:site_name" content="${name}"><meta property="og:title" content="${title ?? name}">${description && html`<meta property="og:description" content="${description}">`}<meta property="og:type" content="${entry?.kind === 'articles' ? 'article' : 'website'}">${image && html`<meta property="og:image" content="${new URL(image, origin)}">`}
 <link rel="canonical" href="${origin + address}"><link rel="alternate" type="application/atom+xml" title="${name}" href="/feed.xml"><link rel="stylesheet" href="/theme/theme.css"><script src="/theme/look.js"></script>${!preview && html`<script type="module" src="/theme/site.js"></script>`}</head>
 <body${!preview && entry && html` data-edit="${entry.kind}/${entry.slug}"`}${!preview && entry?.kind === 'articles' && entry.listed && html` data-save="${entry.title}"`}><a class="skip" href="#main">Skip to the text</a>
-${preview && html`<p class="preview" role="note"><strong>Preview.</strong> Only people working on this can see it. <a href="${preview.back}">Back to the editor</a></p>
+${preview && html`<p class="preview" role="note"><strong>Preview.</strong> Only people working on this can see it. ${preview.versions?.length > 1 && html`<span>As read by ${preview.versions.map((v, i) => html`${i > 0 && ', '}<a href="${v.href}"${v.now && html` aria-current="true"`}>${v.label}</a>`)}.</span> `}<a href="${preview.back}">Back to the editor</a></p>
 `}<header class="top"><a class="name" href="/">${name}</a><nav aria-label="Main">${menu.map(([to, label]) => html`<a href="${to}"${active === to && html` aria-current="page"`}>${label}</a>`)}</nav>
 ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="account" href="/account/sign-in">Sign in</a></div>`}</header>
 <main id="main"${wide && html` class="wide"`}>${body}</main>
@@ -125,20 +132,27 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
     return String(html`<figure class="${['figure', f.align && `align-${f.align}`, f.width && `width-${f.width}`, f.wrap && 'wrap'].filter(Boolean).join(' ')}"${f.label && html` id="${f.label.replace(':', '-')}"`}><img src="${src}" alt="${f.alt ?? ''}"${size && html` width="${size.width}" height="${size.height}"`} loading="lazy">${(caption || about || f.source) && html`<figcaption>${caption} ${(about || f.source) && html`<small>${about}${f.source && html`${about && '. '}${web ? html`<a href="${f.source}">Source</a>` : f.source}`}</small>`}</figcaption>`}</figure>`);
   }
 
-  function prose(md, gate = null) {
+  function prose(text, gate = null) {
     const heads = [], used = new Set(['its-sources']), cites = new Map();
-    const figures = [], mark = 'figure' + [...Array(9).keys()].find(n => !md.includes(`figure${n}x`)) + 'x';
-    const out = withCites(md.replace(FIGURE, (_, inside) => `\n\n${mark}${figures.push(figure(readFigure(inside), gate, cites)) - 1}\n\n`), cites).replace(new RegExp(`<p>${mark}(\\d+)</p>`, 'g'), (_, n) => figures[n])
-      .replace(/(<img\b[^>]*?\bsrc=")([^"]+)"/g, (all, before, src) => `${before}${shown(src, gate)}"`).replace(/<h2>([\s\S]*?)<\/h2>/g, (_, inner) => { let id = slugOf(inner) || 'part'; while (used.has(id)) id += '-2'; used.add(id); heads.push({ id, inner }); return `<h2 id="${id}">${inner}</h2>`; });
+    // Each part for some readers is rendered by itself, so nothing around it, such as a list or a code block left open, can swallow where it ends.
+    const out = text.split(/(\uE000[^\uE001]*\uE001)/).filter(part => part.trim()).map(part => {
+      const own = /^\uE000([^\uE002]*)\uE002([\s\S]*)\uE001$/.exec(part); if (!own) return one(part);
+      return String(html`<div class="only"><p class="badge">Only for ${own[1].split(' ').map(g => groups.get(g).label).join(' and ')}</p>${trusted(one(own[2].trim()))}</div>`);
+    }).join('\n');
     return { body: trusted(out), heads, works: [...cites.values()] };
+    function one(md) {
+      const figures = [], mark = 'figure' + [...Array(9).keys()].find(n => !md.includes(`figure${n}x`)) + 'x';
+      return withCites(md.replace(FIGURE, (_, inside) => `\n\n${mark}${figures.push(figure(readFigure(inside), gate, cites)) - 1}\n\n`), cites).replace(new RegExp(`<p>${mark}(\\d+)</p>`, 'g'), (_, n) => figures[n])
+        .replace(/(<img\b[^>]*?\bsrc=")([^"]+)"/g, (all, before, src) => `${before}${shown(src, gate)}"`).replace(/<h2>([\s\S]*?)<\/h2>/g, (_, inner) => { let id = slugOf(inner) || 'part'; while (used.has(id)) id += '-2'; used.add(id); heads.push({ id, inner }); return `<h2 id="${id}">${inner}</h2>`; });
+    }
   }
 
   function article(a) {
-    const mine = texts.get(a.address), { body, heads } = mine, near = a.gate ? on.filter(b => b.kind === 'articles' && b.gate?.id === a.gate.id && b !== a) : articles.filter(b => b !== a);
+    const mine = texts.get(a.address), { body, heads } = mine, near = a.fuller && !a.fuller.startsWith(a.gate.gate) && articles.some(b => b.address === a.fuller) ? articles.filter(b => b.address !== a.fuller) : a.gate ? on.filter(b => b.kind === 'articles' && b.gate?.id === a.gate.id && b !== a) : articles.filter(b => b !== a);
     const related = near.map(b => [b.tags.filter(t => a.tags.includes(t)).length, b]).filter(([n]) => n).sort((x, y) => y[0] - x[0] || newest(x[1], y[1])).slice(0, 3).map(([, b]) => b), i = articles.indexOf(a);
     if (picture(a) === `${a.address}cover.svg`) put(`${a.address}cover.svg`, cover(a.slug, a.tags.includes('maps') ? 'map' : a.tags.includes('night') || a.tags.includes('lighthouses') ? 'night' : undefined));
     put(`${a.address}index.html`, layout({ title: a.title, description: a.excerpt, address: a.address, active: '/articles/', index: a.listed, image: a.listed ? picture(a) : null, entry: a, wide: true, body: html`<article>
-<header class="head">${a.gate && html`<p class="badge">Only for ${a.gate.label}</p>`}${chips(a)}<h1>${a.title}</h1>${a.subtitle && html`<p class="sub">${a.subtitle}</p>`}${byline(a)}</header>
+<header class="head">${a.gate && html`<p class="badge">${a.fuller ? 'With more for' : 'Only for'} ${a.gate.label}</p>`}${chips(a)}<h1>${a.title}</h1>${a.subtitle && html`<p class="sub">${a.subtitle}</p>`}${byline(a)}</header>
 <img class="cover" src="${picture(a)}" alt="">
 <div class="cols">${heads.length > 2 ? html`<nav class="toc" aria-label="In this article"><p>In this article</p><ol>${heads.map(h => html`<li><a href="#${h.id}">${trusted(h.inner.replace(/<[^>]*>/g, ''))}</a></li>`)}</ol></nav>` : html`<div></div>`}<div class="prose">${body}${sources(mine)}</div></div></article>
 <div class="after">${a.authors.map(personOf).filter(Boolean).map(p => html`<aside class="author"><p><a href="${p.address}"><strong>${p.title}</strong></a>, ${p.role}</p><p>${p.excerpt}</p></aside>`)}
@@ -175,9 +189,11 @@ ${beside.length > 0 && html`<p class="by">Often with ${beside.map(([, x], i) => 
 
   // A gate's own front page: what's behind it. It's behind the gate too, so it may name them.
   for (const g of groups.list.filter(g => g.gate)) {
-    const inside = on.filter(e => e.gate?.id === g.id).sort(newest);
-    for (const e of inside) if (e.kind !== 'articles' && picture(e) === `${e.address}cover.svg`) put(`${e.address}cover.svg`, cover(e.slug));
-    put(`${g.gate}index.html`, layout({ title: g.label, address: g.gate, index: false, wide: true, body: html`<div class="about"><p class="badge">Private area</p><h1>${g.label}</h1><p class="sub">${g.description}</p></div>${inside.length ? cards(inside, 'h2') : html`<p>Nothing here yet.</p>`}` }));
+    const behind = on.filter(e => e.gate?.id === g.id).sort(newest), inside = behind.filter(e => !e.fuller), fuller = behind.filter(e => e.fuller);
+    // For the site's script, which offers the fuller version to people who can read it. It's behind the gate as well.
+    put(`${g.gate}fuller.json`, JSON.stringify({ label: g.label, pages: Object.fromEntries(fuller.map(e => [e.fuller, e.address])) }));
+    for (const e of behind) if (e.kind !== 'articles' && picture(e) === `${e.address}cover.svg`) put(`${e.address}cover.svg`, cover(e.slug));
+    put(`${g.gate}index.html`, layout({ title: g.label, address: g.gate, index: false, wide: true, body: html`<div class="about"><p class="badge">Private area</p><h1>${g.label}</h1><p class="sub">${g.description}</p></div>${inside.length > 0 && cards(inside, 'h2')}${fuller.length > 0 && html`<section><h2>With more for you</h2><p>Others read these without the parts that are for ${g.label}.</p>${cards(fuller)}</section>`}${!behind.length && html`<p>Nothing here yet.</p>`}` }));
   }
 
   if (cited.size) put('/sources/index.html', layout({ title: 'Sources', description: `The works ${name} cites, and where.`, address: '/sources/', active: '/sources/', body: html`<h1>Sources</h1><p class="sub">${many(cited.size, 'work')} we cite, and where.</p>
