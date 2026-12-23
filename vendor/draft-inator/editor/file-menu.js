@@ -19,15 +19,18 @@ const isFn = v => typeof v === 'function';
  * - `importFile`: on by default (Word, Markdown, or text); `openFiles: false`, the older name, still turns it off.
  * - `importCitations`: on when an importer is given (or `showImport`, greyed until one is); `'disabled'` then means
  *   shown but greyed, as `showImport` always did.
- * - `save`: on when the host passes `save(text)`; `false` takes Save out of the menu and leaves ⌘S to the page.
- * - `saveVersion`, `versions`, `settings`: not built yet; only a host function shows them for now.
+ * - `save`: on when the host passes `save(text)`, or versions are on (Save then makes a saved version); `false` takes
+ *   Save out of the menu and leaves ⌘S to the page.
+ * - `saveVersion` (Save a named version…), `versions` (Versions…): on when versions are on (the `versions` option);
+ *   `false` takes them out. A host function shows them either way and wins (cms.inator opens its own History page).
+ * - `settings`: not built yet; only a host function shows it for now.
  * - `export`: the formats, from EXPORT_FORMATS (default: all of them; `false` or `[]` for none). PDF needs Print.
  * - `print`: on by default; `false` leaves printing to the page (and the print stylesheet stays off).
  *
  * @param {object} o  mountEditor's options.
  * @returns {{ new: false|Function, open: false|Function, importFile: boolean|Function,
- *   importCitations: boolean|'disabled'|Function, save: boolean, saveVersion: false|Function,
- *   versions: false|Function, settings: false|Function, export: string[], print: boolean|Function }}
+ *   importCitations: boolean|'disabled'|Function, save: boolean, saveVersion: boolean|Function,
+ *   versions: boolean|Function, settings: false|Function, export: string[], print: boolean|Function }}
  */
 export function resolveFileMenu(o = {}) {
   const f = o.file && typeof o.file === 'object' ? o.file : {};
@@ -42,7 +45,9 @@ export function resolveFileMenu(o = {}) {
     const v = f.importCitations;
     importCitations = isFn(v) ? v : v === false ? false : !o.importer ? (o.showImport || v === true ? 'disabled' : false) : true;
   }
-  const save = !!o.save && (has('save') ? f.save !== false : true);
+  const versionsOn = o.versions !== undefined && o.versions !== null && o.versions !== false;
+  const save = (!!o.save || versionsOn) && (has('save') ? f.save !== false : true);
+  const withVersions = k => (isFn(f[k]) ? f[k] : versionsOn && (!has(k) || f[k] !== false));
   const print = onOff('print', true);
   let formats = has('export') ? f.export : EXPORT_FORMATS;
   if (formats === true) formats = EXPORT_FORMATS;
@@ -50,7 +55,7 @@ export function resolveFileMenu(o = {}) {
   formats = EXPORT_FORMATS.filter(x => formats.includes(x) && (x !== 'pdf' || print));
   return {
     new: hostOnly('new'), open: hostOnly('open'), importFile, importCitations, save,
-    saveVersion: hostOnly('saveVersion'), versions: hostOnly('versions'), settings: hostOnly('settings'),
+    saveVersion: withVersions('saveVersion'), versions: withVersions('versions'), settings: hostOnly('settings'),
     export: formats, print
   };
 }

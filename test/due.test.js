@@ -38,5 +38,6 @@ test('the dashboard points out what is due and not there yet', async () => {
   const repository = { open: async () => [], pulls: async () => [], drafts: async () => [] }, me = { person: { id: 'p', name: 'Ada', entry: 'ada' }, groups: ['admins'], granted: ['admins'], may: groups.permissions(['admins']) };
   const listed = async (builtAt, now) => createContent({ site, groups, repository, builtAt, index: async () => [article('swim'), article('later', 'published: 2027-03-01\n')], authorEmail: () => 'x@example.org', now: () => now }).list(me, Promise.resolve([]));
   const page = async (...a) => String(dashboard({ me, collections: site.collections, groups, entries: await listed(...a), now: a[1] }));
-  assert.match(await page(NEW_YEAR - 1, NEW_YEAR + 1), /Due, but not on the site yet[\s\S]*?swim[\s\S]*?Your work in progress/); for (const [b, n] of [[NEW_YEAR - 2, NEW_YEAR - 1], [NEW_YEAR, NEW_YEAR + 1], [null, NEW_YEAR + 1]]) assert.ok(!(await page(b, n)).includes('Due, but'));
+  const due = await page(NEW_YEAR - 1, NEW_YEAR + 1); assert.match(due, />Due [^<]*2027</); assert.ok(!due.includes('>Published<'), 'not called published, or listed as on the site'); assert.match(due, /Latest on the site<\/h2><p[^>]*>Nothing is published/);
+  assert.match(due, /Due, but not on the site yet[\s\S]*?swim[\s\S]*?Your work in progress/); for (const [b, n] of [[NEW_YEAR - 2, NEW_YEAR - 1], [NEW_YEAR, NEW_YEAR + 1], [null, NEW_YEAR + 1]]) assert.ok(!(await page(b, n)).includes('Due, but'));
 });

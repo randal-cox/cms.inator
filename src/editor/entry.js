@@ -266,6 +266,8 @@ export function mountEntry(root, o) {
     catch (e) { say('Not done', 'cms-bad'); ask(e.message, ['Reload', () => location.reload()], ['Close', () => { notice.hidden = true; }]); }
   }
   const historyAt = () => `/cms/history/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`;
+  // File, then Versions… in the text's own menu: the entry's history, in a new tab, so what's being written stays open here.
+  const openHistory = () => { if (slug) open(historyAt(), '_blank', 'noopener'); else say('Save it first. Its history starts with its first save.'); };
   const previewLink = () => { const a = el('a', { href: previewAt(), target: '_blank' }, 'Preview'); a.addEventListener('click', look); return a; };
   const showPr = () => prLink.replaceChildren(...(slug && o.preview ? [previewLink()] : []), ...(slug ? [el('a', { href: historyAt() }, 'History')] : []), ...(pr ? [el('a', { href: pr.url, target: '_blank', rel: 'noopener' }, `${{ review: 'In review', ready: 'Approved' }[pr.stage] ?? 'Draft'} (#${pr.number})`)] : []));
   const ask = (message, ...actions) => { notice.replaceChildren(el('p', { role: 'alert' }, message), ...actions.map(([label, act]) => { const b = el('button', { type: 'button' }, label); b.addEventListener('click', act); return b; })); notice.hidden = false; };
@@ -284,7 +286,7 @@ export function mountEntry(root, o) {
     if (data) return;
     if (!mayEdit) { const a = el('article', { class: 'di-article ' + (o.editorOptions?.previewClass ?? '') }); a.innerHTML = o.draft.renderArticle(parts.body, o.editorOptions).html; text.classList.add('di-editor', 'cms-read'); text.replaceChildren(a); return; }
     if (article) { article.text = parts.body; return; }
-    article = o.draft.mountEditor(text, { ...o.editorOptions, label: 'Text', text: parts.body, bodyOnly: true, storageKey: null });
+    article = o.draft.mountEditor(text, { ...o.editorOptions, file: { ...o.editorOptions?.file, versions: openHistory }, label: 'Text', text: parts.body, bodyOnly: true, storageKey: null });
     arrivals.changed(parts.body);
     article.on?.('change', ({ text: now }) => { arrivals.changed(now); check(); }); article.on?.('provenance', p => { arrivals.add(p); seen = null; check(); });   // it comes after its change, so keep the text again with this
   }

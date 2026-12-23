@@ -134,8 +134,11 @@ MINIFLARE_MODULE=/path/to/node_modules/miniflare/dist/src/index.js npm run rehea
   after 15 minutes, after an hour, and then daily, and the dashboard lists what's due and not there yet. Any address starting with
   `https://` that starts a build when posted to will do. Without one, build at least daily.
 - **Cloudflare's builder has only the site's own repository,** and a site made by `cms-inator new` expects cms.inator beside it. So its build
-  command has to fetch that first, as in `git clone --depth 1 https://github.com/randal-cox/cms.inator ../cms.inator`, and then build
-  as in step 7. **Not tried yet.**
+  has to fetch that first. The site's `build.sh` does: it fetches cms.inator if it isn't there, checks the site, builds it, and looks for
+  leaks, and stops at the first problem, so nothing is deployed. In the Worker's Settings, Builds, make the build command `sh build.sh`
+  and the deploy command `npx wrangler deploy`, and put the site's address in `build.sh` as well as in `wrangler.jsonc`. It fetches
+  cms.inator's `main`, so a change there reaches the site at its next build. Name a tag in `build.sh` to stay on one release. This has
+  been tried from fresh copies on one computer, **not on Cloudflare's builder.**
 
 ## What not to change
 

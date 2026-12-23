@@ -40,6 +40,23 @@ export function newSite({ title, by, repo = null, ours }) {
     'content/tags/news.md': '---\ntitle: News\nsummary: What\'s new here.\n---\n',
     'content/pages/about.md': `---\ntitle: ${quote(`About ${title}`)}\n---\n\nSay here who you are, and what the site is for.\n`,
     'content/articles/hello.md': `---\ntitle: Hello\nexcerpt: The first article. Change it, or take it off the site.\npublished: ${new Date().toISOString().slice(0, 10)}\nauthors: [${quote(person)}]\ntags: [news]\n---\n\nThis is the first article. Sign in, press **Edit this page**, and make it yours.\n\n## What to change first\n\n- The site's tagline and menu, under Settings.\n- The About page.\n- Your own byline, with a line or two about you.\n`,
+    'build.sh': `#!/bin/sh
+# Build this site for the web, and check it's ready. It fetches cms.inator first where that isn't there, as on Cloudflare's builder.
+# There, the build command is "sh build.sh", and the deploy command "npx wrangler deploy". cms.inator's docs/going-live.md says more.
+set -eu
+cd "$(dirname "$0")"
+
+ORIGIN=https://${short}.example   # The site's address. Keep it the same as in wrangler.jsonc.
+CMS=${typed(ours)}
+CMS_BRANCH=main   # Which cms.inator to fetch: a branch, or a tag to stay on one release.
+
+[ -d "$CMS" ] || git clone --quiet --depth 1 --branch "$CMS_BRANCH" "\${CMS_FROM:-https://github.com/randal-cox/cms.inator}" "$CMS"
+cms() { node --disable-warning=ExperimentalWarning "$CMS/tools/cli.js" "$@"; }
+cms check
+cms ready --origin "$ORIGIN"
+cms build .cms-inator/public --server .cms-inator/site.js --static site --render site/cms/host.js --origin "$ORIGIN"
+cms leaks .cms-inator/public
+`,
     'site/cms/host.js': change('site/cms/host.js', ['// What the demo site tells the entry editor', '// What this site tells the entry editor']),
     'site/cms/markdown-extras.js': demo('site/cms/markdown-extras.js'), 'site/cms/marked/marked.esm.js': demo('site/cms/marked/marked.esm.js'), 'site/cms/marked/LICENSE.md': demo('site/cms/marked/LICENSE.md'),
     'site/cms/work-list.js': '// The works writers here can cite, such as:\n//   { id: \'marsh-1987-tides\', note: \'Marsh 1987\', title: \'Tides and Timekeeping\', year: 1987, reference: \'Marsh, Edda (1987). Tides and Timekeeping. Slack Water Press.\' },\nexport const works = [\n];\n',
@@ -65,7 +82,7 @@ Check the settings, roles, and entries:
 ${cli} check
 \`\`\`
 
-To put it on the web, follow \`docs/going-live.md\` in cms.inator. Where it says \`../tools/cli.js\`, use the address above, and
+To put it on the web, follow \`docs/going-live.md\` in cms.inator. \`sh build.sh\` does its step 7, up to the deploy. Where it says \`../tools/cli.js\`, use the address above, and
 where it says \`low-water\`, use \`${short}\`.
 
 | Where | What |
@@ -74,7 +91,7 @@ where it says \`low-water\`, use \`${short}\`.
 | \`admin/config.yml\` | Which kinds of entry there are, and their fields |
 | \`cms.yml\` | Their addresses, and who may change what |
 | \`site/cms/\` | How text becomes a page, and the works that can be cited |
-| \`worker.js\`, \`wrangler.jsonc\` | For Cloudflare |
+| \`worker.js\`, \`wrangler.jsonc\`, \`build.sh\` | For Cloudflare |
 `
   };
   return new Map(Object.entries(files));

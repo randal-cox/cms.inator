@@ -455,6 +455,10 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     with each entry's date, and posts to a secret address, `BUILD_HOOK`, such as a Cloudflare deploy hook. It's optional. It asks at once, after 15
     minutes, after an hour, and then daily until a build happens. That's worked out from the time, so nothing is stored.
 184. **The dashboard lists what's due and not on the site yet,** so a build that failed doesn't go unnoticed.
+185. **A new site comes with `build.sh`,** which fetches cms.inator where it's missing, checks, builds, and looks for leaks. Any problem stops
+    it, so an unready site isn't deployed. It fetches cms.inator's `main` until there are releases to name.
+186. **The newest draft.inator is in, with its own versions turned off.** Turned on, they'd add a second Save button beside ours, and keep
+    unsaved writing in the browser after signing out. In the text's File menu, "Versions…" opens the entry's History page in a new tab.
 
 ## Still open
 

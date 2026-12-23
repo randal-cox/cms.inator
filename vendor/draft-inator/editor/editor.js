@@ -25,6 +25,8 @@ import { createEmitter, changeFeed, inputSource, insertedRange, provenance, deta
 import { findTables, tableAt, TABLE_LABEL, pastedTable, tableSummary, numberTables } from './tables.js';
 import { findBreaks, breakChip, breakInsert, breakHTML, columnsOpen, COLUMNS_CLOSE, openBreak, KINDS as BREAK_KINDS } from './breaks.js';
 import { resolveFileMenu, exportName, standaloneHTML } from './file-menu.js';
+import { resolveVersions, createBrowserVersions, autoVersions, versionSender, troubleText, inWhere, planRestore, whenLabel, countWords } from './versions.js';
+import { createVersionsPanel } from './versions-panel.js';
 
 const LAYOUTS = [
   { id: 'split', label: 'Side by side' },
@@ -369,6 +371,9 @@ export function mountEditor(root, options = {}) {
   const editItem = mi('edit', 'Edit the block at the cursor', { key: 'E' });
   // File, decided by the host (the `file` option; file-menu.js): an item turned off is absent, not greyed.
   const FILE = resolveFileMenu(o);
+  // Versions (versions.js): off unless the host passes `versions` (its own store, or options for this browser's).
+  const VERS = resolveVersions(o);
+  const vstore = !VERS.on ? null : VERS.store || createBrowserVersions(VERS.browser);
   const EXPORT_LABELS = { markdown: 'Markdown (.md)', html: 'HTML (.html)', pdf: 'PDF (by printing)…' };
   const exportSub = FILE.export.length && submenu('Export', FILE.export.map(x => mi('export-' + x, EXPORT_LABELS[x])), 'export');
   const MENUS = [
@@ -376,7 +381,7 @@ export function mountEditor(root, options = {}) {
       FILE.importFile && mi('open', 'Import a file…'),
       FILE.importCitations && mi('import', 'Import citations…', { extra: { disabled: FILE.importCitations === 'disabled' } }), sep(),
       FILE.save && mi('save', 'Save', { key: 'S' }), FILE.saveVersion && mi('save-version', 'Save a named version…'),
-      FILE.versions && mi('versions', 'Versions…'), sep(),
+      FILE.versions && mi('versions', 'Versions…'), o.reset && mi('reset', 'Start again from the sample'), sep(),
       FILE.settings && mi('settings', 'Document settings…'), sep(),
       exportSub, FILE.print && mi('print', 'Print…', { key: 'P' })]],
     ['View', [arrangeSub, sep(), tidyItem, toolbarItem, grammarlyItem, sep(), mi('plain', 'Plain: just the text'), mi('proofread', 'Proofread: just the prose')]],
@@ -397,9 +402,10 @@ export function mountEditor(root, options = {}) {
   const head = el('div', { class: 'di-head' }, [
     el('span', { class: 'di-label', text: o.label }), title, el('span', { class: 'di-spacer' })
   ]);
-  const resetButton = o.reset && el('button', { type: 'button', class: 'di-quiet', text: 'Reset', title: 'Start again from the sample' });
+  // Reset (a host's "start again", such as the demo's sample) is in the File menu, not the head: the head keeps Save.
+  const resetButton = null;
   const doneButton = o.done && el('button', { type: 'button', class: 'di-quiet', text: 'Done' });
-  const saveButton = o.save && el('button', { type: 'button', class: 'di-primary', text: 'Save' });
+  const saveButton = (o.save || VERS.on) && el('button', { type: 'button', class: 'di-primary', text: 'Save' });
   head.append(...[resetButton, doneButton, saveButton].filter(Boolean));
 
   // The tooltip (title) may say more; the spoken name is the visible text, except for one-letter buttons (`name`).
@@ -436,12 +442,22 @@ export function mountEditor(root, options = {}) {
   const note = el('p', { class: 'di-note', text: 'Citations here show each work\'s note. Give the editor the site\'s citation records (the citations option) to see them formatted, with endnotes.' });
   readPane.append(note);
   const panes = el('div', { class: 'di-panes' }, [el('div', { class: 'di-pane di-write' }, [sourceBox]), readPane]);
+  // Save a named version…, and Rename in the Versions panel: a small dialog for a name.
+  const nTitle = el('h2', { text: 'Save a named version' }), nInput = el('input', { type: 'text', id: 'di-version-name-' + Math.random().toString(36).slice(2, 8), maxlength: '200', autocomplete: 'off' });
+  const nHint = el('p', { class: 'di-hint', text: 'Such as “sent to Christopher” or “before the reviewers’ changes”. Pruning never removes a named version.' });
+  const nError = el('p', { class: 'di-error', role: 'alert' });
+  const nCancel = el('button', { type: 'button', class: 'di-quiet', text: 'Cancel' }), nSave = el('button', { type: 'submit', class: 'di-primary', text: 'Save' });
+  const nForm = el('form', { method: 'dialog' }, [nTitle, el('label', { for: nInput.id, text: 'Name' }), nInput, nHint, nError, el('div', { class: 'di-actions' }, [nCancel, nSave])]);
+  const nameDialog = VERS.on && el('dialog', { class: 'di-dialog di-name-dialog', 'aria-labelledby': '' }, [nForm]);
+  if (nameDialog) { nTitle.id = nInput.id + '-t'; nameDialog.setAttribute('aria-labelledby', nTitle.id); }
   const counts = el('span'), saved = el('span'), live = el('span', { class: 'di-sr', role: 'status', 'aria-live': 'polite' });
   // A small working sign: the preview catching up with a long article, or a file being brought in.
   const updating = el('span', { class: 'di-busy-note', hidden: true }, [el('span', { class: 'di-spinner', 'aria-hidden': 'true' }), document.createTextNode('Updating the preview…')]);
   // A setting that changes what you see is never silent: Grammarly on shows here (it's off by default).
   const grammarlyNote = el('span', { class: 'di-note-on', text: 'Grammarly on', hidden: true });
-  const status = el('div', { class: 'di-status' }, [counts, updating, grammarlyNote, saved, live]);
+  // After a Save makes a version: Name it, in place (the proposal's "Version saved, 14:02 · Name it").
+  const nameIt = el('button', { type: 'button', class: 'di-link-button', text: 'Name it', hidden: true });
+  const status = el('div', { class: 'di-status' }, [counts, updating, grammarlyNote, saved, nameIt, live]);
   const exitPlain = el('button', { type: 'button', class: 'di-exit-plain', text: 'Leave plain (Esc)', hidden: true });
   const recoverText = el('span'), recoverButton = el('button', { type: 'button', class: 'di-primary', text: 'Restore them' });
   const discardButton = el('button', { type: 'button', class: 'di-quiet', text: 'Discard' });
@@ -481,7 +497,7 @@ export function mountEditor(root, options = {}) {
   const details = fields && el('details', { class: 'di-details' }, [el('summary', {}, [el('span', { text: 'Details' }), detailsPeek]), detailsHost]);
   // The host's own fields (options.header), where the Details panel goes, above it if both are given.
   const header = o.header && el('div', { class: 'di-host-header' }, [o.header]);
-  root.append(...[head, recover, typedBar, doneBar, header, details, toolbar, panes, status, exitPlain, dialog].filter(Boolean));
+  root.append(...[head, recover, typedBar, doneBar, header, details, toolbar, panes, status, exitPlain, dialog, nameDialog].filter(Boolean));
 
   const announce = msg => { live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30); };
 
@@ -491,7 +507,7 @@ export function mountEditor(root, options = {}) {
   const whole = () => frontMatter + source.value;
 
   // ---------- Events for hosts (src/editor/host.js) ----------
-  const EVENTS = ['change', 'provenance'];
+  const EVENTS = ['change', 'provenance', 'version'];
   const events = createEmitter();
   const feed = changeFeed(payload => events.emit('change', payload), { read: whole });
   let cause = null;      // why the text is changing, while the editor changes it (null: the writer, typing)
@@ -748,11 +764,14 @@ export function mountEditor(root, options = {}) {
   // `why`, and with `detail` the new words get a 'provenance' event of that kind. Returns where they are in the text box.
   function replaceAs(why, start, end, text, select, detail) {
     feed.flush();   // typing still waiting is reported as typing, first
+    // A big change (Import a file, Import citations, Reset, a large paste) gets a version just before and just after.
+    const big = auto && (BIG_CHANGES[why] || (why === 'paste' && auto?.isBig(text))) ? whole() : null;
     const tail = source.value.length - end, was = cause;
     cause = why;
     try { replace(start, end, text, select); } finally { cause = was; }
     const range = { start, end: source.value.length - tail };
     if (detail) arrived(why, range, detail);
+    if (big != null) aroundBig(BIG_CHANGES[why] || 'paste', big);
     return range;
   }
   function wrap(before, after, placeholder) {
@@ -1134,11 +1153,23 @@ export function mountEditor(root, options = {}) {
 
   // ---------- Save, Done, Reset ----------
   let saving = false;
+  // Save: the host's save (o.save), if any, and, with versions on, a saved version (after the host's save succeeds).
+  // Without o.save, Save makes a saved version only. A refused or failed Save still leaves an automatic version.
   async function doSave() {
-    if (!o.save || saving) return;
+    if ((!o.save && !VERS.on) || saving) return;
     feed.flush();   // a host hears the last typing before the save
-    if (whole() === base) { saved.textContent = 'Nothing to save: no changes since it was opened or saved.'; announce(saved.textContent); return; }
-    saving = true; if (saveButton) saveButton.disabled = true; saved.textContent = 'Saving…';
+    const text = whole();
+    if (o.save && text === base) {
+      saved.textContent = 'Nothing to save: no changes since it was opened or saved.';
+      announce(saved.textContent); return;
+    }
+    if (!o.save && text === base) {
+      saved.textContent = 'Nothing to save: no changes since it was opened.'; nameIt.hidden = true; announce(saved.textContent); return;
+    }
+    if (!o.save && latest.text === text && latest.info && latest.info.kind !== 'auto') {
+      saved.textContent = `No changes since the version ${latest.info.kind === 'saved' ? 'saved' : 'kept'} at ${hhmm(latest.info.at)}.`; nameIt.hidden = true; announce(saved.textContent); return;
+    }
+    saving = true; if (saveButton) saveButton.disabled = true; saved.textContent = 'Saving…'; nameIt.hidden = true;
     try {
       await checkTyped();
       if (typedHolds && typed.count && !typed.override) {
@@ -1152,12 +1183,24 @@ export function mountEditor(root, options = {}) {
           throw new Error(problems.length === 1 ? problems[0].message : `${problems.length} details need attention: ${problems.map(p => p.label).join(', ')}.`);
         }
       }
-      const text = whole(), msg = await o.save(text);
-      base = text; forgetDraft();   // saved: the kept copy has done its job
+      const msg = o.save ? await o.save(text) : null;
+      if (o.save) { base = text; forgetDraft(); }   // saved: the kept copy has done its job
       showSaveBlocked();
-      saved.textContent = msg || 'Saved'; announce(saved.textContent);
+      let words = msg || 'Saved';
+      if (VERS.on) {
+        try {
+          const r = await makeVersion({ text, kind: 'saved', reason: 'save' });
+          const here = vstore.where === 'this browser' ? ' in this browser' : '';
+          words = o.save ? `${msg || 'Saved'} · version saved${here}` : `Version saved${here}, ${hhmm(r.version.at)}`;
+          nameIt.dataset.id = r.version.id; nameIt.hidden = typeof vstore.rename !== 'function';
+        } catch (e) { words = (o.save ? (msg || 'Saved') + ' · ' : '') + versionTrouble(e); }
+      }
+      saved.textContent = words; announce(saved.textContent); showSaveBlocked();
     }
-    catch (error) { saved.textContent = 'Not saved: ' + (error?.message || error); announce(saved.textContent); }
+    catch (error) {
+      saved.textContent = 'Not saved: ' + (error?.message || error); announce(saved.textContent);
+      if (VERS.on) autoVersion('save', text);   // refusing never risks the text
+    }
     finally { saving = false; if (saveButton) saveButton.disabled = false; }
   }
   if (saveButton) saveButton.addEventListener('click', doSave);
@@ -1217,6 +1260,8 @@ export function mountEditor(root, options = {}) {
     ...Object.fromEntries([['file-new', FILE.new], ['file-open', FILE.open], ['save-version', FILE.saveVersion], ['versions', FILE.versions],
       ['settings', FILE.settings]].filter(([, fn]) => typeof fn === 'function').map(([k, fn]) => [k, hostItem(fn)]))
   });
+  if (FILE.saveVersion === true) COMMANDS['save-version'] = () => askName({ title: 'Save a named version', action: 'Save' });
+  if (FILE.versions === true) COMMANDS.versions = () => openVersions();
   if (typeof FILE.importFile === 'function') COMMANDS.open = hostItem(FILE.importFile);
   if (typeof FILE.importCitations === 'function') COMMANDS.import = hostItem(FILE.importCitations);
   // Printing the page prints the article alone, as the preview draws it (even in Write only), with breaks honoured:
@@ -1233,19 +1278,25 @@ export function mountEditor(root, options = {}) {
   markPrintPath();
   if (FILE.print === true) window.addEventListener('beforeprint', () => { if (preview.classList.contains('di-updating')) render(); markPrintPath(); });
   // ⌘S (Ctrl+S) anywhere in the editor: Save, when File has Save; otherwise the key is left to the page and browser.
-  if (FILE.save) root.addEventListener('keydown', e => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
+  // Heard on the document, so it also works from the editor's dialogs and panels, and with nothing focused (after a
+  // click on blank space); a press in another editor or field on the page is left to it.
+  if (FILE.save) document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key || '').toLowerCase() !== 's') return;
+    const path = e.composedPath ? e.composedPath() : [];
+    const ours = path.includes(root) || path.some(n => n instanceof Element && n.matches?.('dialog.di-dialog, .di-versions, .di-tab-pop'));
+    const nobody = e.target === document.body || e.target === document.documentElement;
+    if (!ours && !(nobody && document.querySelectorAll('.di-editor').length === 1)) return;
     e.preventDefault();
     doSave();
   });
   if (doneButton) doneButton.addEventListener('click', () => { feed.flush(); o.done(whole()); });
-  if (resetButton) resetButton.addEventListener('click', async () => {
+  COMMANDS.reset = async () => {
     const text = await o.reset();
     base = text;
     replaceAs('reset', 0, source.value.length, load(text));
     source.setSelectionRange(0, 0); source.scrollTop = 0;
     announce('Back to the sample article.');
-  });
+  };
 
   // ---------- Keep the preview with the writing ----------
   // The preview shows the paragraph being written: where the cursor is (clicked, typed, or moved), centred, or, when
@@ -1401,8 +1452,17 @@ export function mountEditor(root, options = {}) {
     recover.hidden = false;
     recover.classList.toggle('di-recover-changed', changed);
     const done = msg => { recover.hidden = true; announce(msg); source.focus(); };
-    recoverButton.onclick = () => { restoreUploads(kept.text); replaceAs('restore', 0, source.value.length, load(kept.text)); done(fields ? 'Your kept changes are back. Reload the page to see it as it was.' : 'Your kept changes are back. Undo returns to the page as it was.'); };
-    discardButton.onclick = () => { forgetDraft(); done('Kept changes discarded.'); };
+    recoverButton.onclick = () => { restoreUploads(kept.text); const before = whole(); replaceAs('restore', 0, source.value.length, load(kept.text)); if (VERS.on) aroundBig('restore', before); done(fields ? 'Your kept changes are back. Reload the page to see it as it was.' : 'Your kept changes are back. Undo returns to the page as it was.'); };
+    // With versions on, Discard becomes Set aside: the kept copy becomes a version instead of vanishing.
+    discardButton.textContent = VERS.on ? 'Set aside' : 'Discard';
+    discardButton.onclick = async () => {
+      if (VERS.on) {
+        try { await makeVersion({ text: kept.text, kind: 'set-aside', reason: 'recovered' }); }
+        catch (e) { done('Not set aside: ' + versionTrouble(e) + ' Your kept changes stay in this browser.'); return; }
+      }
+      forgetDraft();
+      done(VERS.on ? `Set aside as a version${FILE.versions === true ? ': File, then Versions…, has it' : ''}.` : 'Kept changes discarded.');
+    };
     announce(recoverText.textContent);
   }
 
@@ -1436,7 +1496,10 @@ export function mountEditor(root, options = {}) {
   function showSaveBlocked() {
     if (!saveButton) return;
     const blocked = typedHolds && typed.count > 0 && !typed.override;
-    if (whole() === base) { saveButton.setAttribute('aria-disabled', 'true'); saveButton.title = 'No changes to save'; }
+    let sinceVersion = false;   // (latest is set up further down; before then there is no version to compare with)
+    try { sinceVersion = !o.save && VERS.on && latest.text === whole() && !!latest.info && latest.info.kind !== 'auto'; } catch { sinceVersion = false; }
+    // Nothing to save: unchanged since it was opened (or the host's last save), or since the last saved version.
+    if (((o.save || VERS.on) && whole() === base) || sinceVersion) { saveButton.setAttribute('aria-disabled', 'true'); saveButton.title = 'No changes to save'; }
     else if (blocked) { saveButton.setAttribute('aria-disabled', 'true'); saveButton.title = 'Import the citations typed by hand first'; }
     else {
       saveButton.removeAttribute('aria-disabled'); saveButton.removeAttribute('title');
@@ -1536,6 +1599,158 @@ export function mountEditor(root, options = {}) {
   source.addEventListener('paste', () => setTimeout(async () => { const before = typed.count; await checkTyped();
     if (typed.count > before) announce(`${typed.count - before} citation${typed.count - before === 1 ? '' : 's'} typed by hand pasted in. Review and import them.`); }, 0));
 
+  // ---------- Versions (versions.js, versions-panel.js; docs/versions-and-save.md) ----------
+  // Automatic versions after a pause, every few minutes while typing, on leaving, and around big changes; Save makes a
+  // saved one; Restore keeps the current text first and is one Undo step. One add at a time, in order.
+  const BIG_CHANGES = { 'open-file': 'open-file', import: 'import', reset: 'replace' };
+  const hhmm = iso => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  let lastWhole = '', firstChange = true, auto = null, versionsPanel = null, panelTimer = null;
+  const where = () => vstore?.where || 'the store';
+  const versionTrouble = e => troubleText(e, where());
+  // One add at a time, the newest version this window knows (sender.latest), the outbox (in memory: this tab only),
+  // and the pause after `forbidden` (versions.js, versionSender).
+  const sender = !VERS.on ? null : versionSender({
+    store: vstore, getText: () => whole(), sitting: () => auto?.sitting() ?? null,
+    onAdded(r, entry) {
+      if (r.moved) auto?.made(entry.fields.text);
+      if (!r.unchanged) events.emit('version', r.version);
+      if (r.newer && r.moved) { const m = `A newer version was saved elsewhere at ${hhmm(r.newer.at)}: File, then Versions…, compares them.`; saved.textContent = m; versionsPanel?.say(m); }
+      if (r.full) saved.textContent = `Versions are near the room allowed ${inWhere(where())}: older automatic ones are being removed.`;
+      if (versionsPanel?.isOpen) versionsPanel.refresh();
+    },
+    onPause(e) {
+      saved.textContent = versionTrouble(e) + ' Automatic versions have stopped for now, so the text isn’t sent again every few minutes. Save still tries; they start again once a Save gets through, or when you come back to the page.';
+      announce(saved.textContent);
+    },
+    onElsewhere(info) {
+      const m = `A newer version was saved elsewhere at ${hhmm(info.at)}: File, then Versions…, compares them.`;
+      saved.textContent = m; versionsPanel?.say(m);
+    },
+    // A version waiting in this tab was given up (refused for good, or still failing after several tries): said once.
+    onGiveUp(e, entry) {
+      const why = e?.code === 'full' ? `there’s no room left ${inWhere(where())}.` : String(e?.message || e).replace(/[.!?]$/, '') + '.';
+      saved.textContent = `The version from ${hhmm(entry.at)} couldn’t be kept ${inWhere(where())}, and won’t be tried again: ${why}`;
+      if (o.storageKey) saved.textContent += ' The text is still in the page, and in this browser’s recovery copy.';
+      announce(saved.textContent); versionsPanel?.say(saved.textContent);
+    }
+  });
+  const latest = sender ? sender.latest : { id: null, text: null, info: null };   // the newest version this window knows
+  /** Add a version (fields as the store's add takes them). Resolves to the store's answer. */
+  const makeVersion = fields => sender.add(fields);
+  /** An automatic version, quietly: the status line says so; trouble is said, never thrown. */
+  function autoVersion(reason, text = whole()) {
+    return makeVersion({ text, kind: 'auto', reason }).then(r => {
+      if (r.skipped) return null;   // stopped after `forbidden`: said once already
+      if (!r.unchanged && !saving && r.moved) saved.textContent = `Version kept, ${hhmm(r.version.at)}`;
+      return r;
+    }, e => {
+      if (e?.code !== 'forbidden') saved.textContent = versionTrouble(e);   // forbidden: onPause said it
+      return null;
+    });
+  }
+  if (VERS.on) globalThis.addEventListener?.('online', () => { sender.retry(); });
+  /** Versions just before (the text given) and just after a big change. */
+  function aroundBig(reason, before) {
+    if (!VERS.on) return;
+    autoVersion(reason, before);
+    autoVersion(reason, whole());
+  }
+  function versionsChanged(before) {
+    // Coming back: the first change of a sitting keeps the text as it was, if that isn't the newest version.
+    if (firstChange) { firstChange = false; if (before !== latest.text) autoVersion('sitting', before); }
+    auto.changed(before);
+    if (versionsPanel?.isOpen) { clearTimeout(panelTimer); panelTimer = setTimeout(() => versionsPanel.textChanged(), 600); }
+    if (!nameIt.hidden && !saving) nameIt.hidden = true;
+  }
+  // Leaving: the recovery copy is written at once (localStorage finishes while a tab closes); a version is tried too.
+  function leaving() {
+    feed.flush();
+    if (o.storageKey && whole() !== base) { clearTimeout(timer); keepDraft(whole()); }
+    auto?.leave();
+  }
+  if (VERS.on) {
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') leaving(); });
+    window.addEventListener('pagehide', leaving);
+  }
+  // Restore: keep the current text as a version first, replace the text as one Undo step, then a restored version.
+  // A host's own restore(id) (cms.inator: whole files) replaces all of that.
+  async function restoreVersion(info) {
+    feed.flush();
+    if (typeof vstore.restore === 'function') {
+      await vstore.restore(info.id, { text: whole() });
+      saved.textContent = `Restored the version of ${whenLabel(info.at)}`; announce(saved.textContent);
+      return;
+    }
+    const chosen = await vstore.read(info.id);
+    await sender.settled();   // the newest version as this window knows it
+    const steps = planRestore({ current: whole(), latest: latest.text != null ? { id: latest.id, text: latest.text } : null, chosen });
+    for (const st of steps) {
+      if (st.add) { await makeVersion(st.add); continue; }
+      restoreUploads(chosen.text);
+      replaceAs('restore', 0, source.value.length, load(st.replace.text));
+    }
+    saved.textContent = `Restored the version of ${whenLabel(info.at)} · ` + (fields ? 'the version made just before has what you had' : 'Undo puts back what you had');
+    announce(saved.textContent);
+  }
+  // The name dialog: Save a named version…, Rename (in the panel), and Name it (after Save).
+  let nameJob = null;
+  function askName({ title: heading, action, value = '', job = null }) {
+    nTitle.textContent = heading; nSave.textContent = action; nInput.value = value; nError.textContent = '';
+    nameJob = job;
+    if (!nameDialog.open) nameDialog.showModal();
+    nInput.focus(); nInput.select();
+  }
+  if (nameDialog) {
+    nCancel.addEventListener('click', () => nameDialog.close());
+    nameDialog.addEventListener('close', () => { if (versionsPanel?.isOpen && nameJob) versionsPanel.element.querySelector('.di-v-detail h3')?.focus(); else source.focus(); nameJob = null; });
+    nForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      const name = nInput.value.trim();
+      if (!name && !nameJob) { nError.textContent = 'Give it a name, or choose Cancel.'; nInput.focus(); return; }
+      nSave.disabled = true;
+      try {
+        if (nameJob) {
+          const v = await vstore.rename(nameJob.id, name);
+          versionsPanel?.refresh();
+          saved.textContent = name ? `Named “${v.name}”.` : 'Name removed.'; nameIt.hidden = true;
+        } else {
+          feed.flush();
+          const r = await makeVersion({ text: whole(), kind: 'saved', reason: 'save', name });
+          saved.textContent = `Version “${name}” saved${vstore.where === 'this browser' ? ' in this browser' : ''}, ${hhmm(r.version.at)}`;
+          if (vstore.where === 'this browser') globalThis.navigator?.storage?.persist?.().catch?.(() => {});   // ask to keep this site's storage
+        }
+        announce(saved.textContent);
+        nameDialog.close();
+      } catch (err) { nError.textContent = err?.code ? versionTrouble(err) : 'Not saved: ' + (err?.message || err); }
+      finally { nSave.disabled = false; }
+    });
+    nameIt.addEventListener('click', () => askName({ title: 'Name this version', action: 'Name it', job: { id: nameIt.dataset.id } }));
+  }
+  async function openVersions() {
+    if (!versionsPanel) {
+      versionsPanel = createVersionsPanel({
+        store: vstore, getText: whole, restore: restoreVersion, announce,
+        rename: v => askName({ title: 'Rename this version', action: 'Rename', value: v.name || '', job: { id: v.id } }),
+        onClose: () => { root.classList.remove('di-versions-open'); source.focus(); }
+      });
+      panes.append(versionsPanel.element);
+    }
+    root.classList.add('di-versions-open');
+    if (root.classList.contains('di-plain')) setPlain(false);
+    await versionsPanel.open();
+  }
+  // At opening: what the newest version is, and a kept copy from a tab that closed becomes a version if it isn't one.
+  async function startVersions(given, kept) {
+    auto = autoVersions({ read: whole, make: (reason, text) => { autoVersion(reason, text); }, timing: VERS.timing });
+    auto.baseline(given);
+    lastWhole = whole();
+    sender.start().catch(e => { saved.textContent = versionTrouble(e); });
+    // A version added elsewhere (another tab; a body-only host's own, for its details): the newest this window knows
+    // moves to it when it holds this window's text, and the panel shows it.
+    vstore.subscribe?.(info => { sender.heard(info); if (versionsPanel?.isOpen) versionsPanel.refresh(); });
+    if (kept && kept.text !== given) autoVersion('recovered', kept.text);
+  }
+
   // ---------- Start ----------
   let timer;
   let editTimer;
@@ -1543,10 +1758,16 @@ export function mountEditor(root, options = {}) {
   function changed(e) {
     const input = e && typeof e === 'object' && e.type === 'input';
     feed.changed(typeof e === 'string' ? e : cause || (input ? inputSource(e.inputType) : 'typing'));
+    const before = lastWhole; lastWhole = whole();
     if (arriving && input) {   // a paste or drop has landed: where did its words go?
       const a = arriving; arriving = null;
-      if (inputSource(e.inputType) === a.kind) arrived(a.kind, insertedRange(a.before, source.value, a.hint), a.detail);
+      if (inputSource(e.inputType) === a.kind) {
+        const r = insertedRange(a.before, source.value, a.hint);
+        arrived(a.kind, r, a.detail);
+        if (auto && auto.isBig(source.value.slice(r.start, r.end))) aroundBig('paste', before);
+      }
     }
+    if (auto) versionsChanged(before);
     renderSoon(); clearTimeout(editTimer); editTimer = setTimeout(updateEditButton, 120); checkTypedSoon(); showSaveBlocked();
     if (!o.storageKey) return;
     clearTimeout(timer);
@@ -1583,6 +1804,7 @@ export function mountEditor(root, options = {}) {
     // A body kept before the panel was turned on would replace the front matter with nothing: never offered.
     if (fields && kept?.text != null && splitFrontMatter(given).frontMatter && !splitFrontMatter(kept.text).frontMatter) kept = null;
     const choice = recoveryChoice(given, kept);
+    if (VERS.on) startVersions(given, choice === 'offer' || choice === 'offer-changed' ? kept : null);
     if (choice === 'same') forgetDraft();
     if (choice === 'offer' || choice === 'offer-changed') offerDraft(kept, choice === 'offer-changed');
     render(); updateEditButton(); showSaveBlocked();
@@ -1594,7 +1816,7 @@ export function mountEditor(root, options = {}) {
     get text() { return whole(); },
     /** Citations still typed by hand: { count, examples }. */
     get handTyped() { return { count: typed.count, examples: typed.examples.slice() }; },
-    set text(v) { feed.flush(); base = v; source.value = load(v); render(); updateEditButton(); showSaveBlocked(); feed.changed('api'); },
+    set text(v) { feed.flush(); const before = whole(); base = v; source.value = load(v); lastWhole = whole(); render(); updateEditButton(); showSaveBlocked(); feed.changed('api'); if (VERS.on && before !== lastWhole) aroundBig('replace', before); },
     focus() { source.focus(); },
     setLayout,
     /**
@@ -1621,7 +1843,22 @@ export function mountEditor(root, options = {}) {
       return { start: off + r.start, end: off + r.end };
     },
     /** Send typing still waiting for its pause as a 'change' now (before a host's own save). */
-    flush() { feed.flush(); }
+    flush() { feed.flush(); },
+    /**
+     * Make a saved version now (before publishing, say), with a name if given: saveVersion('sent out') or
+     * saveVersion({ name }). Resolves to its VersionInfo. Doesn't call the host's save. Throws when versions are off.
+     */
+    async saveVersion(arg) {
+      if (!VERS.on) throw new Error('Versions are off: pass the versions option to mountEditor.');
+      await ready;
+      feed.flush();
+      const name = typeof arg === 'string' ? arg : arg?.name;
+      return (await makeVersion({ text: whole(), kind: 'saved', reason: 'save', ...(name ? { name: String(name) } : {}) })).version;
+    },
+    /** The versions store (the host's, or this browser's, with clear()), or null when versions are off. */
+    get versions() { return vstore; },
+    /** Open the Versions panel (when versions are on and the host hasn't its own Versions page). */
+    openVersions() { if (FILE.versions === true) return openVersions(); if (typeof FILE.versions === 'function') return hostItem(FILE.versions)(); }
   };
   return api;
 }

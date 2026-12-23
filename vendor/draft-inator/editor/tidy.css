@@ -55,7 +55,7 @@
 
 /* Tables and figures as cards: a block of their own, on the lines they take. One thing to click, or Enter just before. */
 .di-tidy-cardwrap { padding: .35rem 0; }
-.di-tidy-card { display: block; box-sizing: border-box; max-width: min(100%, 34rem); margin: 0; padding: .55rem .75rem .6rem;
+.di-tidy-card { display: block; box-sizing: border-box; max-width: 100%; margin: 0; padding: .55rem .75rem .6rem;
   border: 1px solid var(--di-line); border-radius: 10px; background: var(--di-bg); white-space: normal; overflow: hidden;
   font: .86rem/1.35 var(--di-sans, system-ui, sans-serif); color: var(--di-ink); }
 .di-tidy-card:hover { border-color: var(--di-accent); box-shadow: 0 1px 4px rgb(0 0 0 / .08); }
@@ -77,7 +77,7 @@
 .di-card-rows { margin-top: .2rem; font-size: .78rem; color: var(--di-muted); }
 .di-card-caption, .di-card-path { margin-top: .3rem; color: var(--di-muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis;
   white-space: nowrap; }
-.di-tidy-figure.di-tidy-card { display: flex; align-items: center; gap: .75rem; max-width: min(100%, 30rem); padding: .45rem .7rem .45rem .45rem; }
+.di-tidy-figure.di-tidy-card { display: flex; align-items: center; gap: .75rem; max-width: 100%; padding: .45rem .7rem .45rem .45rem; }
 .di-tidy-figure.di-tidy-card::before { content: none; }
 .di-tidy-figure .di-tidy-card-body { display: flex; align-items: center; gap: .75rem; min-width: 0; }
 .di-card-thumb { flex: none; width: 5.5rem; height: 4.1rem; object-fit: cover; border-radius: 6px; background: var(--di-surface); border: 1px solid var(--di-line); }

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { run } from '../tools/cli.js';
+import { newSite } from '../tools/new-site.js';
 import { startSite } from '../tools/serve-site.js';
 import { newBrowser, ORIGIN } from './browser.js';
 
@@ -31,6 +32,19 @@ test('a new site passes every check, and builds with nothing left of the demo', 
   // Its worker finds cms.inator, from a folder with a space in its name.
   assert.equal(execFileSync(process.execPath, ['--input-type=module', '-e', `const w = await import(${JSON.stringify('file://' + encodeURI(at('worker.js')))}); console.log(typeof w.default.fetch)`]).toString().trim(), 'function');
   assert.ok(fs.existsSync(path.join(root, JSON.parse(/"migrations_dir": ("[^"]*")/.exec(fs.readFileSync(at('wrangler.jsonc'), 'utf8'))[1]))));
+});
+
+test('build.sh fetches cms.inator where it\'s missing, and stops at an unready site before building it', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cms build ')), ours = path.join(dir, 'cms.inator'), site = path.join(dir, 'repo'); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Its git is a stand-in, so nothing is fetched: it says what was asked for, and puts this copy of cms.inator there.
+  const files = newSite({ title: 'Notes', by: 'Bo', repo: 'zoe-h/notes', ours: '../cms.inator' }); for (const [f, text] of files) { fs.mkdirSync(path.dirname(path.join(site, f)), { recursive: true }); fs.writeFileSync(path.join(site, f), text); }
+  fs.mkdirSync(path.join(dir, 'bin')); fs.writeFileSync(path.join(dir, 'bin/git'), '#!/bin/sh\necho "$@" >> "$SAID"\nfor last; do :; done\nln -s "$OURS" "$last"\n', { mode: 0o755 });
+  const build = () => { try { return { ok: true, out: execFileSync('sh', [path.join(site, 'build.sh')], { cwd: dir, encoding: 'utf8', stdio: 'pipe', env: { ...process.env, PATH: `${path.join(dir, 'bin')}:${path.dirname(process.execPath)}:${process.env.PATH}`, SAID: path.join(dir, 'said'), OURS: path.resolve('.') } }) }; } catch (e) { return { ok: false, out: e.stdout + e.stderr }; } };
+  const first = build(); assert.equal(first.ok, false); assert.match(first.out, /ORIGIN is still an example/); assert.match(first.out, /database_id/); assert.ok(!fs.existsSync(path.join(site, '.cms-inator')), 'nothing was built');
+  assert.match(fs.readFileSync(path.join(dir, 'said'), 'utf8'), /^clone --quiet --depth 1 --branch main https:\/\/github\.com\/randal-cox\/cms\.inator \.\.\/cms\.inator\n$/); assert.ok(fs.existsSync(ours));
+  for (const f of ['build.sh', 'wrangler.jsonc']) fs.writeFileSync(path.join(site, f), fs.readFileSync(path.join(site, f), 'utf8').replaceAll('notes.example', 'notes.press').replace('FILL-IN', '0f0e0d0c-0b0a-4908-8706-050403020100'));
+  const second = build(); assert.ok(second.ok, second.out); assert.match(second.out, /No leaks/); assert.ok(fs.existsSync(path.join(site, '.cms-inator/site.js')) && fs.existsSync(path.join(site, '.cms-inator/public/index.html')));
+  assert.equal(fs.readFileSync(path.join(dir, 'said'), 'utf8').split('\n').length, 2, 'fetched once');
 });
 
 test('with a repository, GitHub is told who reviews', t => {

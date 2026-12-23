@@ -217,3 +217,10 @@ test('a picture used before offers what was said about it, and adds only that', 
   assert.match(e.page.root.querySelector('.cms-pictures').textContent, /Pictures here \(1\): details to add[\s\S]*As in “The slip”: Ann Lee · CC BY 4\.0/); await e.press('Add its credit and licence');
   assert.equal(text.text, '{figure /u/a.jpg | alt:"Mine" | credit:"Ann Lee" | licence:"CC BY 4.0"}\n'); assert.equal(e.button('Add its credit and licence'), undefined); assert.equal(e.api.dirty, true);
 });
+
+test('Versions, in the text\'s own File menu, opens the entry\'s history, and leaves the text where it is', t => {
+  let given; const look = { mountEditor: (host, x) => { given = x; return { text: x.text }; }, renderArticle: b => ({ html: b }) }, e = open(t, { draft: look, editorOptions: { file: { export: false, print: false } } });
+  assert.deepEqual([given.file.export, given.file.print, given.versions], [false, false, undefined], 'what the host turned off stays off, and the text keeps no versions of its own');
+  given.file.versions(); assert.deepEqual(e.page.opened.map(w => w.location), ['/cms/history/articles/fog']); assert.deepEqual(e.page.went, []); e.api.close();
+  const fresh = open(t, { slug: '', text: '', sha: null, draft: look }); given.file.versions(); assert.equal(fresh.page.opened.length, 0); assert.match(fresh.status(), /Save it first/);
+});
