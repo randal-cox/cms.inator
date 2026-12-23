@@ -1,0 +1,114 @@
+/* cms.inator: the site's repository on GitHub, written to by the site's GitHub App on a signed-in person's behalf.
+   Works the way Sveltia CMS's editorial workflow does, so each sees the other's drafts: one branch per entry,
+   `cms/<collection>/<slug>`; one draft pull request on it, labelled `sveltia-cms/draft`. People review and merge; this
+   never merges. Grew from draft.inator's workflow saver. The App's key stays here, on the server. */
+
+const enc = new TextEncoder(), dec = new TextDecoder();
+const binary = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return s; };
+const toBase64 = text => btoa(binary(enc.encode(text)));
+const fromBase64 = b64 => dec.decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const urlSafe = b64 => b64.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+
+/** The branch for an entry's draft, as Sveltia names it. */
+export const workflowBranch = (collection, slug) => `cms/${collection}/${slug.replaceAll('%', '%25').replaceAll('/', '%2F')}`;
+
+export class SaveConflict extends Error {
+  constructor() { super('Someone else saved this since you opened it, so your changes haven\'t replaced theirs. Copy your text, reload, and try again.'); this.name = 'SaveConflict'; }
+}
+
+// GitHub gives keys as PKCS#1; Web Crypto reads only PKCS#8, which is the same key with a fixed heading.
+function pkcs8(pem) {
+  const der = Uint8Array.from(atob(pem.replace(/-----[^-]+-----|\s/g, '')), c => c.charCodeAt(0));
+  if (!/BEGIN RSA PRIVATE KEY/.test(pem)) return der;
+  const sized = (tag, ...parts) => { const n = parts.reduce((a, p) => a + p.length, 0); return Uint8Array.from([tag, ...(n < 128 ? [n] : n < 256 ? [0x81, n] : [0x82, n >> 8, n & 255]), ...parts.flatMap(p => [...p])]); };
+  return sized(0x30, [2, 1, 0], [0x30, 13, 6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 13, 1, 1, 1, 5, 0], sized(4, der));
+}
+
+/** Gives a function that returns a current token for the App's installation, fetching a new one shortly before it runs out. */
+export function createAppToken({ appId, privateKey, installationId, api = 'https://api.github.com', fetch: f = globalThis.fetch.bind(globalThis), now = Date.now }) {
+  let held = null, asking = null;
+  async function ask() {
+    const key = await crypto.subtle.importKey('pkcs8', pkcs8(privateKey), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+    const at = Math.floor(now() / 1000), part = o => urlSafe(btoa(JSON.stringify(o)));
+    const head = `${part({ alg: 'RS256', typ: 'JWT' })}.${part({ iat: at - 60, exp: at + 540, iss: String(appId) })}`;
+    const signature = urlSafe(btoa(binary(new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(head))))));
+    const res = await f(`${api}/app/installations/${installationId}/access_tokens`, { method: 'POST', headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${head}.${signature}`, 'User-Agent': 'cms-inator', 'X-GitHub-Api-Version': '2022-11-28' } });
+    if (!res.ok) throw new Error(`GitHub refused the site's App (${res.status}).`);
+    const { token, expires_at } = await res.json();
+    return { token, until: Date.parse(expires_at) - 5 * 60 * 1000 };
+  }
+  return async () => {
+    if (held && now() < held.until) return held.token;
+    asking ??= ask().finally(() => { asking = null; });
+    held = await asking;
+    return held.token;
+  };
+}
+
+/**
+ * @param {{ token: () => Promise<string>, owner: string, repo: string, base?: string, labelPrefix?: string, api?: string, fetch?: typeof fetch }} o
+ */
+export function createRepository({ token, owner, repo, base = 'main', labelPrefix = 'sveltia-cms/', api = 'https://api.github.com', fetch: f = globalThis.fetch.bind(globalThis) }) {
+  const root = `${api}/repos/${owner}/${repo}`, each = s => s.split('/').map(encodeURIComponent).join('/');
+  async function call(path, { method = 'GET', body, ok404 = false } = {}) {
+    const res = await f(root + path, {
+      method,
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'X-GitHub-Api-Version': '2022-11-28', ...(body && { 'Content-Type': 'application/json' }) },
+      ...(body && { body: JSON.stringify(body) })
+    });
+    if (ok404 && res.status === 404) return null;
+    if (method === 'PUT' && (res.status === 409 || res.status === 422)) throw new SaveConflict();
+    if (!res.ok) { let detail = ''; try { detail = (await res.json()).message || ''; } catch { /* no reason given */ } throw new Error(`GitHub said ${res.status}${detail ? ': ' + detail : ''} (${method} ${path})`); }
+    return res.status === 204 ? null : res.json();
+  }
+  const file = (path, ref) => call(`/contents/${each(path)}?ref=${encodeURIComponent(ref)}`, { ok404: true });
+  const head = async branch => (await call(`/git/ref/heads/${each(branch)}`, { ok404: true }))?.object.sha ?? null;
+  const pulls = (branch, state) => call(`/pulls?state=${state}&head=${encodeURIComponent(`${owner}:${branch}`)}&base=${encodeURIComponent(base)}&sort=created&direction=desc`);
+
+  /**
+   * Where an entry's draft stands. A branch can outlive its pull request (merged or closed, and not deleted). If
+   * nothing was added since, it's finished, and the next draft starts afresh from the site. If something was, that's
+   * work nobody has seen, so it's still the draft.
+   */
+  async function draftOf(collection, slug) {
+    const branch = workflowBranch(collection, slug), tip = await head(branch);
+    if (!tip) return { branch, tip, state: 'none', pr: null };
+    const open = (await pulls(branch, 'open'))[0];
+    if (open) return { branch, tip, state: 'open', pr: open };
+    const last = (await pulls(branch, 'closed'))[0];
+    return { branch, tip, state: last?.head.sha === tip ? 'finished' : 'unsent', pr: null };
+  }
+  const isDraft = d => d.state === 'open' || d.state === 'unsent';
+  const shape = pr => pr && { number: pr.number, url: pr.html_url };
+
+  return {
+    /** The entry as last saved: its open draft, or else the site's. `published` is the site's own text, or null. */
+    async load({ collection, slug, path }) {
+      const d = await draftOf(collection, slug), [site, draft] = await Promise.all([file(path, base), isDraft(d) ? file(path, d.branch) : null]);
+      const found = isDraft(d) ? draft : site;
+      return { text: found ? fromBase64(found.content) : null, sha: found?.sha ?? null, draft: isDraft(d), pr: shape(d.pr), published: site ? fromBase64(site.content) : null };
+    },
+
+    /**
+     * Save `text` to the entry's draft, starting one if needed. `sha` is what load() or the last save gave (null for a
+     * new entry); if the entry has changed since, SaveConflict, and nothing is written. `author` is { name, email }.
+     */
+    async save({ collection, slug, path, text, sha, author, message = `Edit ${collection} "${slug}"`, body = '' }) {
+      if (sha === undefined) throw new TypeError('save() needs the sha that load() gave (null for a new entry).');
+      const d = await draftOf(collection, slug);
+      if (((isDraft(d) ? await file(path, d.branch) : await file(path, base))?.sha ?? null) !== sha) throw new SaveConflict();
+      if (!isDraft(d)) {
+        const from = await head(base);
+        if (d.state === 'none') await call('/git/refs', { method: 'POST', body: { ref: `refs/heads/${d.branch}`, sha: from } });
+        else await call(`/git/refs/heads/${each(d.branch)}`, { method: 'PATCH', body: { sha: from, force: true } });   // its commits stay on the closed pull request
+      }
+      const put = await call(`/contents/${each(path)}`, { method: 'PUT', body: { message, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
+      let pr = d.pr;
+      if (!pr) {
+        pr = await call('/pulls', { method: 'POST', body: { title: message, head: d.branch, base, draft: true, body } });
+        await call(`/issues/${pr.number}/labels`, { method: 'POST', body: { labels: [labelPrefix + 'draft'] } });
+      }
+      return { sha: put.content.sha, commit: put.commit.sha, pr: shape(pr), created: !d.pr };
+    }
+  };
+}

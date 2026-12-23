@@ -8,13 +8,14 @@
    serves the built site. Every page request goes through the gate here; a host must not serve gated files any other way
    (on Workers that means run_worker_first). */
 import { canonicalPath } from '../content/groups.js';
+import { SaveConflict } from './github.js';
 import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
 import * as pages from './pages.js';
 
 const cookies = request => Object.fromEntries((request.headers.get('cookie') ?? '').split(';').map(c => c.trim().split('=')).filter(c => c.length === 2));
 
-export function createApp({ origin, groups, db, mailer, providers = [], assets, now = Date.now }) {
+export function createApp({ origin, groups, db, mailer, providers = [], assets, content = null, now = Date.now }) {
   const site = new URL(origin), local = ['localhost', '127.0.0.1'].includes(site.hostname);
   if (site.origin !== origin) throw new Error('`origin` must be only the site\'s address, such as https://example.org.');
   if (site.protocol !== 'https:' && !local) throw new Error('The site must use https.');
@@ -83,7 +84,11 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       } catch (e) { if (!(e instanceof Refused)) throw e; return accountPage(e.message, e.status); }
       if (path === '/account/people') {
         if (!me.may.includes('manage-people')) return forbidden();
-        try { await people.setGrant({ actor: me.person.id, person: String(form.get('person')), group: String(form.get('group')), on: !!form.get('on') }); return redirect('/account/people'); }
+        try {
+          if (form.has('entry')) await people.setEntry({ actor: me.person.id, person: String(form.get('person')), entry: form.get('entry') });
+          else await people.setGrant({ actor: me.person.id, person: String(form.get('person')), group: String(form.get('group')), on: !!form.get('on') });
+          return redirect('/account/people');
+        }
         catch (e) { if (!(e instanceof Refused)) throw e; return peoplePage(e.message, e.status); }
       }
       return notFound();
@@ -102,6 +107,26 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     return notFound();
   }
 
+  /** The CMS's own requests, in JSON: GET and PUT /cms/api/entry/<collection>/<slug>. */
+  async function api(request, path) {
+    const json = (body, status = 200) => respond(JSON.stringify(body), status, 'application/json; charset=utf-8');
+    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)$/.exec(path);
+    if (!m) return json({ error: 'There\'s nothing at this address.' }, 404);
+    const me = await people.whoami(cookies(request)[SESSION]);
+    if (!me) return json({ error: 'Sign in first.' }, 401);
+    try {
+      if (request.method === 'GET') return json(await content.open(me, m[1], m[2]));
+      if (request.method !== 'PUT') return json({ error: 'Not allowed.' }, 405);
+      if (request.headers.get('origin') !== origin) return json({ error: 'That request didn\'t come from this site.' }, 403);
+      let sent; try { sent = await request.json(); } catch { sent = null; }
+      return json(await content.save(me, m[1], m[2], sent ?? {}));
+    } catch (e) {
+      if (e instanceof Refused) return json({ error: e.message }, e.status);
+      if (e instanceof SaveConflict) return json({ error: e.message, conflict: true }, 409);
+      throw e;
+    }
+  }
+
   const notFound = () => respond(pages.noticePage('Page not found', 'There\'s nothing at this address.', { href: '/', text: 'Go to the front page' }), 404);
   const forbidden = () => respond(pages.noticePage('You don\'t have access to this page', 'Your account isn\'t in a group that can open it.', { href: '/account', text: 'Your account' }), 403);
 
@@ -109,6 +134,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const url = new URL(request.url), path = canonicalPath(url.pathname);
     if (path === null) return respond(pages.noticePage('Bad address', 'This address can\'t be read.'), 400);
     if (/^\/account(\/|$)/i.test(path)) return account(request, path);
+    if (content && path.startsWith('/cms/api/')) return api(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);

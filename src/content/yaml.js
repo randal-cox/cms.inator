@@ -19,7 +19,7 @@ const eol = text => (/\r\n/.test(text) ? '\r\n' : '\n');
 const stripEnd = l => l.replace(/\r?\n$/, '');
 
 // A comment starts at " #" outside quotes.
-function splitComment(s) {
+export function splitComment(s) {
   let q = null;
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
@@ -30,7 +30,7 @@ function splitComment(s) {
   return [s.trimEnd(), ''];
 }
 
-function readScalar(s) {
+export function readScalar(s) {
   s = s.trim();
   if (s.startsWith('"')) {
     const m = /^"((?:[^"\\]|\\.)*)"$/.exec(s);

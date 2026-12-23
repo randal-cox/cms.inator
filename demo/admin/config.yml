@@ -1,0 +1,53 @@
+# The demo's collections, in Sveltia CMS's format.
+backend: { name: github, repo: example/demo-site, branch: main }
+publish_mode: editorial_workflow
+media_folder: static/uploads
+public_folder: /uploads
+collections:
+  - name: essays
+    label: Essays
+    label_singular: Essay
+    folder: content/essays
+    create: true
+    fields:
+      - { name: title, label: Title, widget: string, required: true }
+      - { name: excerpt, label: Excerpt, widget: text, required: false, hint: "One or two sentences, for lists." }
+      - { name: published, label: Published, widget: datetime, required: false }
+      - { name: authors, label: Authors, widget: relation, collection: people, value_field: "{{slug}}", display_fields: [name], multiple: true, required: true }
+      - { name: topics, label: Topics, widget: relation, collection: topics, value_field: "{{slug}}", display_fields: [title], multiple: true, required: false }
+      - { name: visibility, label: Who can read it, widget: string, required: false }
+      - { name: editors, label: Also edited by, widget: list, required: false }
+      - { name: body, label: Text, widget: markdown }
+  - name: people
+    label: People
+    label_singular: Person
+    folder: content/people
+    extension: yml
+    format: yaml
+    create: true
+    fields:
+      - { name: name, label: Name, widget: string, required: true }
+      - { name: role, label: Role, widget: string, required: false }
+      - { name: bio, label: About, widget: text, required: false }
+  - name: topics
+    label: Topics
+    label_singular: Topic
+    folder: content/topics
+    create: true
+    fields:
+      - { name: title, label: Title, widget: string, required: true }
+      - { name: order, label: Order, widget: number, required: false }
+      - { name: body, label: Text, widget: markdown }
+  - name: groups
+    label: Groups
+    label_singular: Group
+    folder: content/groups
+    extension: yml
+    format: yaml
+    create: true
+    fields:
+      - { name: label, label: Name, widget: string, required: true }
+      - { name: description, label: Description, widget: text, required: false }
+      - { name: gate, label: Address it opens, widget: string, required: false, hint: "Such as /members/" }
+      - { name: includes, label: Also gets everything of, widget: relation, collection: groups, value_field: "{{slug}}", display_fields: [label], multiple: true, required: false }
+      - { name: may, label: May, widget: select, multiple: true, required: false, options: [open-drafts, edit-others, mark-ready, publish, manage-people] }

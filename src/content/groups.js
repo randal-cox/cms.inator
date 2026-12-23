@@ -79,7 +79,7 @@ export function createGroups(defs) {
   const gatesFor = path => { const p = path.toLowerCase(); return list.filter(g => g.gate && (p.startsWith(g.gate) || p === g.gate.slice(0, -1))); };
   const mayRead = (path, granted) => { const mine = expand(granted); return gatesFor(path).every(g => mine.includes(g.id)); };
 
-  return { list, get: id => byId.get(id) ?? null, expand, permissions, groupsThatMay, gatesFor, mayRead };
+  return { definitions: defs, list, get: id => byId.get(id) ?? null, expand, permissions, groupsThatMay, gatesFor, mayRead };
 }
 
 /**

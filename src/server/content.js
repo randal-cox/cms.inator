@@ -1,0 +1,56 @@
+/* cms.inator: opening and saving entries as the signed-in person. Decides who may; the repository does the writing. */
+import { createGroups, parseGroup } from '../content/groups.js';
+import { mayEdit, mayOpen, readEntry, visibilityOf } from '../content/entries.js';
+import { Refused } from './people.js';
+
+export const MAX_BYTES = 1024 * 1024;
+
+/**
+ * @param {{ site: object, groups: object, repository: object, authorEmail: (personId: string) => string }} o
+ *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
+ */
+export function createContent({ site, groups, repository, authorEmail }) {
+  function locate(name, slug) {
+    const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
+    if (!path) throw new Refused('There\'s no such entry.', 404);
+    return { collection: collection.name, slug, path, of: collection };
+  }
+  // Judged by the published entry, and by the draft as well, so an unreviewed draft can't widen who may see or edit.
+  const versions = (at, now) => [now.published, now.draft ? now.text : null].filter(t => t !== null).map(text => ({ site, collection: at.of, slug: at.slug, entry: readEntry(at.of, text) }));
+
+  async function open(me, name, slug) {
+    const at = locate(name, slug), now = await repository.load(at), all = versions(at, now);
+    if (now.text === null) throw new Refused('There\'s no such entry.', 404);
+    // The same answer as for an entry that doesn't exist, so a title in an address can't be tested for.
+    if (!all.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
+    return { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: all.every(v => mayEdit(me, v)) };
+  }
+
+  async function save(me, name, slug, { text, sha }) {
+    const at = locate(name, slug);
+    if (typeof text !== 'string' || !(sha === null || typeof sha === 'string')) throw new Refused('Send the entry\'s text and the sha it was opened with.');
+    if (new TextEncoder().encode(text).length > MAX_BYTES) throw new Refused('That\'s too long to save (over 1 MB).', 413);
+    if (text.includes('\0')) throw new Refused('That text can\'t be saved: it contains binary characters.');
+    if (!me.may.includes('open-drafts')) throw new Refused('Your account can\'t save drafts yet.', 403);
+    if (!me.person.name) throw new Refused('Add your name on your account page first, so your edits carry it.', 403);
+
+    const now = await repository.load(at), before = versions(at, now), after = { site, collection: at.of, slug, entry: readEntry(at.of, text) };
+    if (before.length && !before.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
+    if (before.length && !before.every(v => mayEdit(me, v))) throw new Refused('You can\'t edit this entry. Ask one of its authors or a curator.', 403);
+    if (!before.length) {
+      if (!at.of.create) throw new Refused(`New entries can't be added to ${at.of.label}.`, 403);
+      if (!mayEdit(me, after)) throw new Refused('Add yourself to the authors, so you can go on editing this. If you can\'t find yourself there, ask an admin to link your account to your page.', 403);
+    }
+    const v = visibilityOf(after.entry);
+    if (v.problem) throw new Refused(`"visibility" ${v.problem}.`);
+    const unknown = v.groups.filter(g => !groups.get(g));
+    if (unknown.length) throw new Refused(`"visibility" names a group that doesn't exist: ${unknown.join(', ')}.`);
+    if (at.of.folder === site.groupsFolder) {
+      try { createGroups({ ...groups.definitions, [slug]: parseGroup(slug, text) }); } catch (e) { throw new Refused(e.message); }
+    }
+    const saved = await repository.save({ ...at, text, sha, message: `${now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`,
+      author: { name: me.person.name, email: authorEmail(me.person.id) }, body: `Saved on the site by ${me.person.name.replace(/[@#<>[\]()*_`]/g, '')}.` });
+    return { sha: saved.sha, pr: saved.pr, created: saved.created };
+  }
+  return { open, save };
+}

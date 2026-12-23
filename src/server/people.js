@@ -1,5 +1,6 @@
 /* cms.inator: people, the ways they sign in, their sessions, and the groups they're in. `db` is a Cloudflare D1
    database, or the local simulator's stand-in; `now` gives the time in milliseconds. */
+import { SLUG } from '../content/site-file.js';
 import { randomToken, sha256 } from './crypto.js';
 
 export const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -70,10 +71,10 @@ export function createPeople({ db, groups, now = Date.now }) {
   /** Who a session belongs to, and what they may do now. Read afresh each time, so removing a group works at once. */
   async function whoami(token) {
     if (!token) return null;
-    const p = await q('SELECT p.id, p.name FROM sessions s JOIN people p ON p.id = s.person_id WHERE s.token_hash = ? AND s.expires_at > ?', await sha256(token), now()).first();
+    const p = await q('SELECT p.id, p.name, p.entry FROM sessions s JOIN people p ON p.id = s.person_id WHERE s.token_hash = ? AND s.expires_at > ?', await sha256(token), now()).first();
     if (!p) return null;
     const granted = await grantsOf(p.id);
-    return { person: { id: p.id, name: p.name }, granted, groups: groups.expand(granted), may: groups.permissions(granted) };
+    return { person: { id: p.id, name: p.name, entry: p.entry }, granted, groups: groups.expand(granted), may: groups.permissions(granted) };
   }
 
   const rename = async (person, name) => {
@@ -81,6 +82,16 @@ export function createPeople({ db, groups, now = Date.now }) {
     if (!s || s.length > 100) throw new Refused('Enter a name of up to 100 characters.');
     await q('UPDATE people SET name = ? WHERE id = ?', s, person).run();
   };
+
+  /** Say which public entry is this person's own page ('' for none). Only for admins: it lets them edit that page. */
+  async function setEntry({ actor, person, entry }) {
+    const s = String(entry ?? '').trim();
+    if (s && !SLUG.test(s)) throw new Refused('Enter the page\'s short name, as in its address: letters, digits, and hyphens.');
+    if (s && await q('SELECT 1 AS yes FROM people WHERE entry = ? AND id <> ?', s, person).first()) throw new Refused('That page already belongs to someone else\'s account.', 409);
+    const r = await q('UPDATE people SET entry = ? WHERE id = ?', s || null, person).run();
+    if (!r.meta.changes) throw new Refused('There\'s no such person.', 404);
+    await log(actor, 'set-entry', person, s).run();
+  }
 
   /** Put someone in a group, or take them out. `actor` is who did it, or null for setting up the first admin. */
   async function setGrant({ actor, person, group, on }) {
@@ -104,7 +115,7 @@ export function createPeople({ db, groups, now = Date.now }) {
   /** Everyone, for the people page: their name, emails, and the groups they were put in. */
   async function list() {
     const [people, emails, grants] = await Promise.all([
-      q('SELECT id, name FROM people ORDER BY name = \'\', name COLLATE NOCASE, created_at').all(),
+      q('SELECT id, name, entry FROM people ORDER BY name = \'\', name COLLATE NOCASE, created_at').all(),
       q('SELECT person_id, label FROM methods WHERE provider = \'email\' ORDER BY added_at').all(),
       q('SELECT person_id, group_id FROM grants').all()
     ]);
@@ -112,5 +123,5 @@ export function createPeople({ db, groups, now = Date.now }) {
     return people.results.map(p => ({ ...p, emails: of(emails, p.id, 'label'), granted: of(grants, p.id, 'group_id') }));
   }
 
-  return { personFor, link, personWithEmail, methods, unlink, startSession, endSession, endAllSessions, whoami, rename, setGrant, list };
+  return { personFor, link, personWithEmail, methods, unlink, startSession, endSession, endAllSessions, whoami, rename, setEntry, setGrant, list };
 }

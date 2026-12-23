@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "gates": [
+    {
+      "path": "/admins/",
+      "label": "Admins",
+      "groups": [
+        "admins"
+      ]
+    },
+    {
+      "path": "/contributors/",
+      "label": "Contributors",
+      "groups": [
+        "admins",
+        "contributors",
+        "curators"
+      ]
+    },
+    {
+      "path": "/curators/",
+      "label": "Curators",
+      "groups": [
+        "admins",
+        "curators"
+      ]
+    },
+    {
+      "path": "/members/",
+      "label": "Members",
+      "groups": [
+        "admins",
+        "contributors",
+        "curators",
+        "members"
+      ]
+    },
+    {
+      "path": "/studio/",
+      "label": "Studio",
+      "groups": [
+        "admins",
+        "studio"
+      ]
+    }
+  ]
+}
