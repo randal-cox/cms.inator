@@ -77,8 +77,8 @@ export function createGroups(defs) {
   const permissions = granted => { const all = new Set(expand(granted).flatMap(id => byId.get(id).may)); return PERMISSIONS.filter(p => all.has(p)); };
   /** Being put in any of these gives `permission`. */
   const groupsThatMay = permission => list.filter(g => permissions([g.id]).includes(permission)).map(g => g.id);
-  /** Every group whose gate covers this (canonical) path. A gate inside a gate needs both. */
-  const gatesFor = path => { const p = path.toLowerCase(); return list.filter(g => g.gate && (p.startsWith(g.gate) || p === g.gate.slice(0, -1))); };
+  /** Every group whose gate covers this (canonical) path. A gate inside a gate needs both. Up and down again, because some disks take /memberſ/ for /members/. */
+  const gatesFor = path => { const p = path.toUpperCase().toLowerCase(); return list.filter(g => g.gate && (p.startsWith(g.gate) || p === g.gate.slice(0, -1))); };
   const mayRead = (path, granted) => { const mine = expand(granted); return gatesFor(path).every(g => mine.includes(g.id)); };
 
   return { definitions: defs, list, get: id => byId.get(id) ?? null, expand, permissions, groupsThatMay, gatesFor, mayRead };

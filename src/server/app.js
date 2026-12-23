@@ -51,7 +51,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
 
   /** Where to go after signing in: an address on this site, or the account page. Always sent whole, so "//evil" can't leave. */
   function returnTo(text) {
-    try { const u = new URL(String(text || '/account'), origin); if (u.origin === origin && /^https?:$/.test(u.protocol)) return origin + u.pathname + u.search; } catch { /* not an address */ }
+    try { const u = new URL(String(text || '/account').slice(0, 1000), origin); if (u.origin === origin && /^https?:$/.test(u.protocol)) return origin + u.pathname + u.search; } catch { /* not an address */ }
     return origin + '/account';
   }
 
@@ -93,6 +93,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       }
       const start = /^\/account\/with\/([a-z]+)$/.exec(path);
       if (start) {
+        if (mayAsk && !await mayAsk(request)) { const e = 'That\'s a lot of tries. Wait a minute, then try again.'; return link ? you({ me, token, tab: 'access', error: e, status: 429 }) : signInPage(e, form.get('to'), 429); }
         const r = await signIn.startProvider({ id: start[1], returnTo: returnTo(form.get('to')), linkPerson: link ? me.person.id : null });
         return redirect(r.url, cookie(FLOW, r.flow, FLOW_MS));
       }
@@ -104,7 +105,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       if (!me) return needSignIn();
       try {
         if (path === '/account/name') { await people.rename(me.person.id, form.get('name')); return redirect('/you/'); }
-        if (path === '/account/remove-method') { await people.unlink(me.person.id, String(form.get('provider')), String(form.get('subject'))); return redirect('/you/access/'); }
+        if (path === '/account/remove-method') { await people.unlink(me.person.id, String(form.get('provider')), String(form.get('subject')), token); return redirect('/you/access/'); }
       } catch (e) { if (!(e instanceof Refused)) throw e; return you({ me, token, tab: path === '/account/name' ? '' : 'access', error: e.message, status: e.status }); }
       if (path === '/account/emails') {
         // Only the ones the page showed: a box that wasn't there isn't one they cleared.

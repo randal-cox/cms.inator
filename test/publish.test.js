@@ -135,7 +135,7 @@ test('the back office shows each person only their part, and lets an admin add p
   await ada.post('/account/people', { name: 'Pip New', email: 'pip@example.org', group: 'writers' });
   await out.signIn('pip@example.org');
   assert.deepEqual((await out.whoami()).person.name, 'Pip New');
-  assert.match((await ada.get('/cms/activity')).text, /Ada Quill<\/td><td>gave Pip New the role <strong>Staff writers/);
+  assert.match((await ada.get('/cms/activity')).text, /Ada Quill<\/a><\/td><td>gave Pip New the role <strong>Staff writers/);
   assert.equal((await ada.post('/account/people', { name: 'X', email: 'pip@example.org', group: '' })).status, 409);
 });
 

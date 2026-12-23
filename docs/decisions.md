@@ -311,8 +311,20 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 132. **A preview and a check make only the pages they need,** not the whole site. A test holds those pages to what a full build makes.
     Processor time, measured on a Mac: under 6 ms for every page with the demo's 24 articles. With 424, most take 10 to 20 ms, and "To fix"
     about 55. The free plan's limit is 10 ms, so a site of that size needs the paid plan, which emailing codes to anyone needs anyway.
+133. **An outside review of sign-in and roles** found nothing that lets someone become another person, gain a role, or open a gate on
+    Cloudflare. It did find smaller mistakes, now fixed, each with a test (`test/standing.test.js`):
+    - Two people can't have the same name, however it's written, and a change of name is noted. Names in the activity log lead to the account.
+    - An admin who has never signed in doesn't count as someone who can take over, since the address may be mistyped.
+    - Removing a way to sign in signs out the person's other browsers.
+    - Someone can be taken out of a role whose file is gone, so they aren't back in it if it's made again.
+    - Starting a Google or GitHub sign-in counts towards the visitor's limit.
 
 ## Still open
+
+- **Stopping someone from blocking another person's codes.** Five codes in 15 minutes to one address, whoever asks, is the limit. So anyone
+  who knows an address can use them up, and keep that person from getting a code. Being signed in already, or using Google or GitHub, still
+  works. Counting by visitor as well would fix most of it, but means keeping a scrambled form of each visitor's address for 15 minutes,
+  and decision 81 says nothing about visitors is kept. I'd do it. It's Randal's call.
 
 - **How long to keep old notes.**
 

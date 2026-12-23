@@ -40,7 +40,7 @@ export function run(argv, { log = console.log } = {}) {
   };
   if (!['check', 'access', 'codeowners', 'leaks', 'build', 'ready', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
-    if (command === 'ready') return finish(checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin }), 'wrangler.jsonc is filled in, and keeps the private areas private.');
+    if (command === 'ready') return finish([...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
     const { site, groups, entries, skipped } = readSite(root);
     if (command === 'first-admin') { log(firstAdmin({ groups, email: folder, role })); return 0; }
     if (command === 'access') return generated('access.json', JSON.stringify(accessFile(groups), null, 2) + '\n');

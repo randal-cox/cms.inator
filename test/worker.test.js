@@ -79,11 +79,15 @@ test('a reader, a member\'s gate, and the first admin, from an empty database to
 
 test('the first admin is only ever the first', async () => {
   const { db } = start(), groups = createGroups(site.groups), admins = async () => (await db.prepare("SELECT m.subject FROM grants g JOIN methods m ON m.person_id = g.person_id WHERE group_id = 'admins'").bind().all()).results.map(r => r.subject);
-  await runAll(db, firstAdmin({ groups, email: 'ada@example.org' })); await runAll(db, firstAdmin({ groups, email: 'mallory@example.org' }));
-  const later = start(); await later.browser().signIn('mallory@example.org'); await runAll(later.db, firstAdmin({ groups, email: 'ada@example.org' })); await runAll(later.db, firstAdmin({ groups, email: 'mallory@example.org' }));
+  const seen = (d, email) => runAll(d, `UPDATE people SET signed_in = 1 WHERE id IN (SELECT person_id FROM methods WHERE subject = '${email}')`);
+  await runAll(db, firstAdmin({ groups, email: 'ada@example.org' })); await seen(db, 'ada@example.org'); await runAll(db, firstAdmin({ groups, email: 'mallory@example.org' }));
+  const later = start(); await later.browser().signIn('mallory@example.org'); await runAll(later.db, firstAdmin({ groups, email: 'ada@example.org' })); await seen(later.db, 'ada@example.org'); await runAll(later.db, firstAdmin({ groups, email: 'mallory@example.org' }));
   assert.equal((await later.db.prepare('SELECT count(*) AS n FROM grants').bind().first('n')), 1, 'not even for someone with an account');
   assert.deepEqual(await admins(), ['ada@example.org']); assert.equal((await db.prepare('SELECT count(*) AS n FROM people').bind().first('n')), 1);
   assert.equal((await db.prepare('SELECT count(*) AS n FROM access_log').bind().first('n')), 1);
+  // A mistyped address can't lock everyone out: until someone who can manage people has signed in, it can be run again.
+  const typo = start(); await runAll(typo.db, firstAdmin({ groups, email: 'ada@exmaple.org' })); await runAll(typo.db, firstAdmin({ groups, email: 'ada@example.org' })); await runAll(typo.db, firstAdmin({ groups, email: 'ada@example.org' }));
+  assert.equal((await typo.db.prepare('SELECT count(*) AS n FROM grants').bind().first('n')), 2);
   // Someone who has signed in already keeps their account.
   const two = start(), b = two.browser(); await b.signIn('ada@example.org'); await runAll(two.db, firstAdmin({ groups, email: 'ada@example.org' }));
   assert.ok(JSON.parse((await b.send('/account/whoami')).text).may.includes('manage-people'));

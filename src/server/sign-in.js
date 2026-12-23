@@ -72,6 +72,7 @@ export function createSignIn({ db, people, mailer, providers, redirectUri, now =
   /** Begin with a provider. Gives the address to send the browser to, and the flow's secret, for a cookie. */
   async function startProvider({ id, returnTo, linkPerson = null }) {
     const p = provider(id), flow = randomToken(), state = await sha256(flow);
+    await q('DELETE FROM flows WHERE created_at <= ?', now() - CODES_WINDOW_MS).run();
     await q('INSERT INTO flows (id_hash, kind, provider, link_person, return_to, created_at, expires_at) VALUES (?, \'provider\', ?, ?, ?, ?, ?)', state, p.id, linkPerson, returnTo, now(), now() + FLOW_MS).run();
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(await verifierFor(flow)));
     const challenge = btoa(String.fromCharCode(...new Uint8Array(digest))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');

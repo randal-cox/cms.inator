@@ -48,11 +48,12 @@ export function createPeople({ db, groups, now = Date.now }) {
   const methods = async person => (await q('SELECT provider, subject, label FROM methods WHERE person_id = ? ORDER BY added_at, provider', person).all()).results;
 
   /** Remove a way of signing in. The last email stays: it's everyone's way back in. */
-  async function unlink(person, provider, subject) {
+  async function unlink(person, provider, subject, token = null) {
     const r = await q(`DELETE FROM methods WHERE person_id = ?1 AND provider = ?2 AND subject = ?3
       AND (provider <> 'email' OR (SELECT count(*) FROM methods WHERE person_id = ?1 AND provider = 'email') > 1)`, person, provider, subject).run();
     if (!r.meta.changes) throw new Refused('Keep at least one email address, so there\'s always a way back in.');
-    await log(person, 'remove-method', person, provider).run();
+    // Whoever got in that way is out too. `token` is the browser that asked, which stays.
+    await db.batch([q('DELETE FROM sessions WHERE person_id = ? AND token_hash <> ?', person, token ? await sha256(token) : ''), log(person, 'remove-method', person, provider)]);
   }
 
   async function startSession(person) {
@@ -78,10 +79,16 @@ export function createPeople({ db, groups, now = Date.now }) {
     return { person: { id: p.id, name: p.name, entry: p.entry }, granted, groups: groups.expand(granted), may: groups.permissions(granted) };
   }
 
-  const rename = async (person, name) => {
-    const s = String(name ?? '').replace(/\s+/g, ' ').trim();
+  /** A name as it's kept, or a refusal: too long, or someone else's here. Names say who did what, so two people can't share one. */
+  async function nameFor(name, person = null) {
+    const s = String(name ?? '').replace(/\s+/g, ' ').replace(/\p{C}/gu, '').trim(), same = x => x.normalize('NFKC').toUpperCase().toLowerCase().replace(/[\p{C}\s]/gu, '');
     if (!s || s.length > 100) throw new Refused('Enter a name of up to 100 characters.');
-    await q('UPDATE people SET name = ? WHERE id = ?', s, person).run();
+    if ((await q('SELECT id, name FROM people').all()).results.some(p => p.id !== person && same(p.name) === same(s))) throw new Refused('Someone here already has that name. Add something to tell you apart, such as a middle initial.', 409);
+    return s;
+  }
+  const rename = async (person, name) => {
+    const s = await nameFor(name, person), was = await q('SELECT name FROM people WHERE id = ?', person).first('name');
+    await db.batch([q('UPDATE people SET name = ? WHERE id = ?', s, person), ...(was && was !== s ? [log(person, 'rename', person, '')] : [])]);
   };
 
   /** Say which public entry is this person's own page ('' for none). Only for admins: it lets them edit that page. */
@@ -94,9 +101,12 @@ export function createPeople({ db, groups, now = Date.now }) {
     await log(actor, 'set-entry', person, s).run();
   }
 
+  // An admin who has never signed in may be a mistyped address, so they don't count as someone who can take over.
+  const HERE = 'person_id IN (SELECT id FROM people WHERE signed_in = 1)';
   /** Put someone in a group, or take them out. `actor` is who did it, or null for setting up the first admin. */
   async function setGrant({ actor, person, group, on }) {
-    if (!groups.get(group)) throw new Refused('There\'s no such group.', 404);
+    // Taking someone out works for a role that's gone as well: were it made again, they'd be back in it.
+    if (on && !groups.get(group)) throw new Refused('There\'s no such group.', 404);
     if (!await q('SELECT 1 AS yes FROM people WHERE id = ?', person).first()) throw new Refused('There\'s no such person.', 404);
     let r;
     if (on) r = await q('INSERT INTO grants (person_id, group_id, granted_by, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', person, group, actor, now()).run();
@@ -106,7 +116,7 @@ export function createPeople({ db, groups, now = Date.now }) {
       else {
         // One statement, so two admins removing each other at the same moment can't leave nobody.
         r = await q(`DELETE FROM grants WHERE person_id = ?1 AND group_id = ?2 AND EXISTS (SELECT 1 FROM grants
-          WHERE group_id IN (${admin.map((_, i) => '?' + (i + 3)).join(', ')}) AND NOT (person_id = ?1 AND group_id = ?2))`, person, group, ...admin).run();
+          WHERE group_id IN (${admin.map((_, i) => '?' + (i + 3)).join(', ')}) AND NOT (person_id = ?1 AND group_id = ?2) AND ${HERE})`, person, group, ...admin).run();
         if (!r.meta.changes && (await grantsOf(person)).includes(group)) throw new Refused('That would leave nobody able to manage people. Add another admin first.', 409);
       }
     }
@@ -130,7 +140,7 @@ export function createPeople({ db, groups, now = Date.now }) {
     const admin = groups.groupsThatMay('manage-people'), of = admin.map((_, i) => '?' + (i + 2)).join(', ') || 'NULL';
     const free = 'NOT EXISTS (SELECT 1 FROM grants WHERE person_id = ?1)';   // true once the first step has gone through
     const steps = await db.batch([
-      q(`DELETE FROM grants WHERE person_id = ?1 AND (NOT EXISTS (SELECT 1 FROM grants WHERE person_id = ?1 AND group_id IN (${of})) OR EXISTS (SELECT 1 FROM grants WHERE person_id <> ?1 AND group_id IN (${of})))`, person, ...admin),
+      q(`DELETE FROM grants WHERE person_id = ?1 AND (NOT EXISTS (SELECT 1 FROM grants WHERE person_id = ?1 AND group_id IN (${of})) OR EXISTS (SELECT 1 FROM grants WHERE person_id <> ?1 AND group_id IN (${of}) AND ${HERE}))`, person, ...admin),
       q(`DELETE FROM flows WHERE (link_person = ?1 OR email IN (SELECT subject FROM methods WHERE person_id = ?1 AND provider = 'email')) AND ${free}`, person),
       ...['methods', 'sessions', 'notes', 'notices_off', 'notices_sent', 'views'].map(t => q(`DELETE FROM ${t} WHERE person_id = ?1 AND ${free}`, person)),
       q(`UPDATE grants SET granted_by = NULL WHERE granted_by = ?1 AND ${free}`, person),
@@ -171,6 +181,7 @@ export function createPeople({ db, groups, now = Date.now }) {
     if (await personFor('email', e)) throw new Refused('Someone with that address is already here.', 409);
     if (group && !groups.get(group)) throw new Refused('There\'s no such role.', 404);
     if (!String(name ?? '').trim()) throw new Refused('Enter their name.');
+    await nameFor(name);
     const id = await personWithEmail(e);
     await rename(id, name); await log(actor, 'add-person', id, '').run();
     if (group) await setGrant({ actor, person: id, group, on: true });

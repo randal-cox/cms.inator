@@ -99,6 +99,10 @@ MINIFLARE_MODULE=/path/to/node_modules/miniflare/dist/src/index.js npm run rehea
 
 ## If something's wrong
 
+- **The first admin's address was mistyped?** Run `first-admin` again with the right one. It works until someone who can manage
+  people has signed in. Then take the wrong address out on the People page.
+- **Taking "manage people" away from a role?** Wait for the site to build before removing an admin, since until then the old
+  role still counts as able to take over.
 - **"This site isn't set up yet"** means a setting is missing. `npx wrangler tail` shows which.
 - **On the free plan,** a request may make 50 calls and use 10 ms of processor time. In the rehearsal, no page
   made more than 15 calls to GitHub. Calls to the database weren't counted. Measured on a Mac, a small site's
