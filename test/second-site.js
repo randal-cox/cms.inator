@@ -24,8 +24,8 @@ export const FILES = {
 };
 export const PEOPLE = [['bea@example.org', 'Bea Holt', 'board', null], ['dov@example.org', 'Dov Reyes', 'desk', null], ['ines@example.org', 'Ines Bell', 'authors', 'ines'], ['fay@example.org', 'Fay Orr', 'friends', null]];
 
-export async function startSecond({ cms = {}, files = {} } = {}) {
-  const site = simulateSite({ origin: ORIGIN, groups: GROUPS, site: createSite({ ...CMS, ...cms }, CONFIG), files: { ...FILES, ...files }, now: () => Date.UTC(2026, 11, 23, 12),
+export async function startSecond({ cms = {}, files = {}, origin = ORIGIN } = {}) {
+  const site = simulateSite({ origin, groups: GROUPS, site: createSite({ ...CMS, ...cms }, CONFIG), files: { ...FILES, ...files }, now: () => Date.UTC(2026, 11, 23, 12),
     assets: { fetch: async r => { const p = new URL(r.url).pathname; return p.startsWith('/cms/') || p.startsWith('/missing') ? new Response('', { status: 404 }) : new Response(`<p>The site's own page: ${p}</p>`, { headers: { 'content-type': 'text/html' } }); } } });
   for (const [email, name, group, entry] of PEOPLE) { const id = await site.people.personWithEmail(email); await site.people.rename(id, name); await site.people.setGrant({ actor: null, person: id, group, on: true }); if (entry) await site.people.setEntry({ actor: null, person: id, entry }); }
   return site;

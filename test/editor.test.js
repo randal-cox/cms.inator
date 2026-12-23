@@ -153,3 +153,13 @@ test('before publishing: save, say what looks unfinished, and let the writer dec
 test('with nothing found, or a check that fails, publishing goes ahead', async t => {
   for (const check of [async () => [], async () => { throw new Error('offline'); }, undefined]) { const did = [], e = open(t, { act: async a => { did.push(a); return {}; }, actions: ['publish'], check }); await e.press('Publish'); await tick(); assert.deepEqual(did, ['publish']); }
 });
+
+test('a chosen entry is a link to its own page, in a new tab, where this person may open that collection', async t => {
+  const rel = (name, collection, more) => ({ name, label: name, widget: 'relation', collection, display_fields: ['{{name}}'], required: false, ...more });
+  const collection = { name: 'essays', label: 'Essays', one: 'Essay', kind: 'page', fields: [{ name: 'title', label: 'Title', widget: 'string' }, rel('authors', 'people', { multiple: true }), rel('topic', 'topics'), rel('secret', 'hidden'), { name: 'visibility', label: 'Who', widget: 'string', required: false }] };
+  const e = open(t, { collection, text: '---\ntitle: A\nauthors: [ada, gone]\ntopic: "night & day"\nsecret: x\n---\nText\n',
+    site: { me: { person: { id: 'p_1' } }, people: 'people', groups: [], collections: [{ name: 'people' }, { name: 'topics' }], entries: { people: [{ slug: 'ada', name: 'Ada' }], topics: [{ slug: 'night & day', name: 'Night' }], hidden: [{ slug: 'x', name: 'X' }] } } });
+  const links = e.all('a').filter(a => a.getAttribute('target') === '_blank' && a.getAttribute('href').startsWith('/cms/edit/'));
+  assert.deepEqual(links.map(a => [a.textContent, a.getAttribute('href'), a.getAttribute('rel')]), [['Ada', '/cms/edit/people/ada', 'noopener'], ['Night', '/cms/edit/topics/night%20%26%20day', 'noopener']]);
+  assert.ok(e.all('.di-none').some(n => n.textContent === 'Everyone')); assert.equal(leaving(e), false);
+});

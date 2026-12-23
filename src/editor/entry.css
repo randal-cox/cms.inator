@@ -46,3 +46,4 @@ dialog.di-editor.cms-crop[open] { display: block; } .cms-crop::backdrop { backgr
 #cms-found ~ button { order: 2; }
 .cms-only pre { margin: .4rem 0; padding: .5rem .8rem; background: #8881; border-radius: 6px; font-size: .85rem; width: max-content; max-width: 100%; overflow-x: auto; }
 .di-editor .cms-only-for { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; } .di-editor .cms-only-for select { width: auto; margin: 0; } .di-editor .cms-only-for label { margin: 0; }
+.di-chip a, .di-pick-value a { color: inherit; text-decoration-color: var(--di-muted, currentColor); text-underline-offset: .15em; } .di-chip a:hover, .di-pick-value a:hover { text-decoration-thickness: 2px; }

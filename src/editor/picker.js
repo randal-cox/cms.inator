@@ -24,12 +24,14 @@ const SHOW = 100;   // choices drawn at once; more are reached by typing
  * @param {string} o.noun  One of them, for buttons ("author").
  * @param {boolean} [o.multiple]  Several values (an array) or one.
  * @param {*} o.value  The current value: an array when `multiple`.
- * @param {() => Array<{ value, label: string, hint?: string, thumb?: string }>} o.options  The choices.
+ * @param {() => Array<{ value, label: string, hint?: string, thumb?: string, href?: string }>} o.options  The choices. One with
+ *   an `href` is a link once it's chosen, opening in a new tab so nothing unsaved is left behind.
  * @param {true | ((typed: string) => *)} [o.create]  Allow a value not among the choices: true for the typed text,
  *   or a function giving the value for it (null if it can't be one).
  * @param {boolean} [o.ordered]  The order of several values matters: each can be moved earlier.
  * @param {boolean} [o.thumbs]  Show pictures (choices with `thumb`), as a gallery.
  * @param {boolean} [o.required]  A single value can't be removed, only changed.
+ * @param {string} [o.none]  What to say when nothing is chosen, if that means something ("Everyone").
  * @param {string} [o.describedBy]  Ids of the hint and error text.
  * @param {(value) => void} o.onChange
  * @returns {{ element: HTMLElement, focus(): void }}
@@ -54,6 +56,7 @@ export function picker(o) {
   root.append(...[shown, el('div', { class: 'di-pick-actions' }, [open, clear].filter(Boolean)), pop]);
 
   // ---------- What is chosen ----------
+  const nameOf = (c, name) => (c?.href ? el('a', { href: c.href, target: '_blank', rel: 'noopener', title: `Open ${name} in a new tab` }, [name]) : name);
   function drawChosen() {
     shown.textContent = '';
     if (o.multiple) {
@@ -72,16 +75,16 @@ export function picker(o) {
           const li = shown.children[i - 1]; li.querySelector('button').focus();
         });
         shown.append(el('li', { class: 'di-chip' + (c ? '' : ' di-chip-unknown'), title: c ? null : 'Not in the list; kept as written' },
-          [up, c?.thumb && el('img', { src: c.thumb, alt: '' }), el('span', { text: name }), x]));
+          [up, c?.thumb && el('img', { src: c.thumb, alt: '' }), el('span', {}, [nameOf(c, name)]), x]));
       }
-      if (!value.length) shown.append(el('li', { class: 'di-none', text: 'None yet' }));
+      if (!value.length) shown.append(el('li', { class: 'di-none', text: o.none ?? 'None yet' }));
       open.textContent = `Add ${o.noun}`;
     } else {
       const c = value === '' || value == null ? null : find(value);
-      if (value === '' || value == null) shown.append(el('span', { class: 'di-none', text: 'None' }));
+      if (value === '' || value == null) shown.append(el('span', { class: 'di-none', text: o.none ?? 'None' }));
       else {
         if (o.thumbs) shown.append(el('img', { src: c?.thumb || String(value), alt: '', class: 'di-pick-thumb' }));
-        shown.append(el('span', { text: c ? c.label : String(value) }));
+        shown.append(el('span', {}, [nameOf(c, c ? c.label : String(value))]));
         if (c?.hint) shown.append(el('span', { class: 'di-pick-hint', text: c.hint }));
       }
       open.textContent = value === '' || value == null ? `Choose ${o.noun}` : 'Change';

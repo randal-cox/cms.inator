@@ -388,6 +388,10 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 156. **The public pages built here are still the demo's own,** and expect its collections. A site with other names brings its own templates, as KR does.
     A second invented site, in `test/second-site.js`, tests the CMS part with different names.
 
+157. **A chosen author, tag, or other entry links to its own page** (PRD, S4.2). It opens in a new tab, so nothing unsaved is left behind. An entry
+    someone can't open, or one that isn't there, stays plain text.
+158. **With no audience chosen, "Who can read it" says "Everyone"** rather than "None", which read as nobody.
+
 ## Still open
 
 - **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the

@@ -38,8 +38,8 @@ export function copyOf(collection, text, me) {
 /** The collection's fields, with real choices for those cms.inator gives meaning to: `visibility`, `editors`, and the site's `menu`. */
 export function fieldsFor(collection, { groups, people, entries, collections = [] }, values = {}) {
   return collection.fields.map(f => {
-    if (f.name === 'visibility') return { ...f, widget: 'select', label_singular: 'audience', multiple: Array.isArray(values.visibility),
-      hint: f.hint ?? 'Everyone, unless you choose otherwise.',
+    if (f.name === 'visibility') return { ...f, widget: 'select', label_singular: 'audience', none: 'Everyone', multiple: Array.isArray(values.visibility),
+      hint: f.hint ?? 'Choose a role to keep it for the people in it.',
       options: [{ value: 'public', label: 'Everyone' }, { value: 'unlisted', label: 'Anyone with the address (not listed)' }, ...groups.filter(g => g.gate !== null || [].concat(values.visibility ?? []).includes(g.slug)).map(g => ({ value: g.slug, label: `Only ${g.label}` }))] };
     if (f.name === 'editors') return { ...f, widget: 'select', label_singular: 'person or group', multiple: true,
       options: [...(entries[people] ?? []).map(p => ({ value: p.slug, label: String(p.name ?? p.title ?? p.slug) })), ...groups.map(g => ({ value: g.slug, label: `Everyone in ${g.label}` }))] };
@@ -229,6 +229,7 @@ export function mountEntry(root, o) {
     panel = null; parts = split(t);
     const v = values();
     panel = drawDetails(host, { fields: fieldsFor(o.collection, o.site, v), frontMatter: parts.frontMatter, data, entries: o.site.entries, collection: o.collection.name, slug, images: o.editorOptions?.images, upload: o.upload,
+      openAt: (c, s) => (o.site.collections?.some(x => x.name === c) ? `/cms/edit/${encodeURIComponent(c)}/${encodeURIComponent(s)}` : null),
       write: mayEdit && o.draft && ((at, x) => o.draft.mountEditor(at, { ...o.editorOptions, ...x, storageKey: null })),
       change(fm) { parts.frontMatter = fm; if (isNew && !slugTouched && !slug) address.value = slugFrom(String(values()[leadName()] ?? '')); check(); } });
     if (data) return;

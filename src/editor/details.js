@@ -36,13 +36,14 @@ function pick(entry, template) {
  * The choices for a relation field, from the host's entries for that collection.
  * @param {object} field  A relation field.
  * @param {Record<string, Array<object>>} entries  `window.DRAFT_ENTRIES`: entries by collection name.
- * @returns {Array<{ value: string, label: string }>}
+ * @param {(collection: string, slug: string) => string | null} [openAt]  Where an entry can be opened, for a link to it.
+ * @returns {Array<{ value: string, label: string, href?: string }>}
  */
-export function relationOptions(field, entries = {}) {
+export function relationOptions(field, entries = {}, openAt = null) {
   const list = entries[field.collection] || [];
   const valueField = field.value_field || '{{slug}}';
   const display = [].concat(field.display_fields || [valueField]);
-  return list.map(e => ({ value: pick(e, valueField), label: display.map(d => pick(e, d)).filter(Boolean).join(' · ') || pick(e, valueField) }))
+  return list.map(e => ({ value: pick(e, valueField), label: display.map(d => pick(e, d)).filter(Boolean).join(' · ') || pick(e, valueField), ...(openAt && e.slug && { href: openAt(field.collection, e.slug) }) }))
     .filter(o => o.value)
     .sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -153,9 +154,10 @@ const article = w => (/^[aeiou]/i.test(w) ? 'an ' : 'a ') + w;
  * @param {(file: File) => string} [options.upload]  Takes a new image, adds it to `images`, and gives its path. Adds an Upload button.
  * @param {(host: HTMLElement, o: { label, text }) => { text: string, focus(): void }} [options.write]  Opens an editor for a longer
  *   text with Markdown in it, such as a bio (the `markdown` widget, on a field that isn't the body). Without it, a plain box.
+ * @param {(collection: string, slug: string) => string | null} [options.openAt]  Where a chosen entry can be opened. Without it, names aren't links.
  * @returns {{ sync(): string, show(problems: Array<{name, message}>): void, values(): object }}
  */
-export function drawDetails(host, { fields, frontMatter, change, entries = {}, collection = null, slug = null, images = [], upload = null, data = false, write = null }) {
+export function drawDetails(host, { fields, frontMatter, change, entries = {}, collection = null, slug = null, images = [], upload = null, data = false, write = null, openAt = null }) {
   let fm = frontMatter;
   const start = (data ? readYaml : readFrontMatter)(fm);
   const had = new Set(start.order);
@@ -256,8 +258,8 @@ export function drawDetails(host, { fields, frontMatter, change, entries = {}, c
       box.addEventListener('change', () => set(f.name, box.checked));
       add(el('span', { class: 'di-switch' }, [box]));
     } else if (f.widget === 'relation' || f.widget === 'select') {
-      const opts = () => (f.widget === 'relation' ? relationOptions(f, entries) : choicesOf(f));
-      add(choose({ noun: article(singular(f)), multiple: !!f.multiple, value: v, options: opts, ordered: f.ordered }));
+      const opts = () => (f.widget === 'relation' ? relationOptions(f, entries, openAt) : choicesOf(f));
+      add(choose({ noun: article(singular(f)), multiple: !!f.multiple, value: v, options: opts, ordered: f.ordered, none: f.none }));
     } else if (f.widget === 'list') {
       add(choose({ noun: article(singular(f)), multiple: true, value: Array.isArray(v) ? v : v == null || v === '' ? [] : [v], options: () => listSuggestions(f, siblings), create: true, ordered: f.ordered }));
     } else if (f.widget === 'image' || f.widget === 'file') {
