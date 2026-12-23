@@ -5,7 +5,7 @@
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const binary = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return s; };
-export const toBase64 = content => btoa(binary(typeof content === 'string' ? enc.encode(content) : content));
+export const toBase64 = content => { const b = typeof content === 'string' ? enc.encode(content) : content; return b.toBase64?.() ?? btoa(binary(b)); };   // the runtime's own is many times faster, where it has one
 const fromBase64 = b64 => dec.decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
 const urlSafe = b64 => b64.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 

@@ -73,11 +73,13 @@ try {
   await ada('asks for a code', '/account/email', 303, { form: { email: 'ada@example.org' } }); await ada('enters it', '/account/code', 303, { form: { code: await lastCode() } });
   await ada('gives a name', '/account/name', 303, { form: { name: 'Ada Quill' } }); await ada('reads a private page', '/members/articles/the-long-listen/', 200);
   for (let i = 1; i <= 12; i++) await ada(`draft ${i}`, `${e}draft-${i}`, 200, { method: 'PUT', json: { text: `---\ntitle: Draft ${i}\nauthors: [ada]\n---\n\nHello.\n`, sha: null } });
-  for (const p of ['/cms/', '/cms/to-fix', '/cms/content/articles', '/cms/media', '/cms/roles', '/cms/activity', '/account/people', '/you/', '/cms/api/site', '/cms/app/editor/page.js', '/cms/host.js', '/cms/preview/articles/night-ferry', '/cms/edit/articles/night-ferry', e + 'night-ferry/history', e + 'night-ferry/check']) await ada(p, p, 200);
+  for (const p of ['/cms/', '/cms/to-fix', '/cms/content/articles', '/cms/media', '/cms/roles', '/cms/activity', '/account/people', '/you/', '/cms/api/site', '/cms/app/editor/page.js', '/cms/host.js', '/cms/calendar', '/cms/preview/articles/night-ferry', '/cms/preview/series/after-dark', '/cms/export/articles/night-ferry', '/cms/edit/articles/night-ferry', e + 'night-ferry/history', e + 'night-ferry/check']) await ada(p, p, 200);
 
   const ferry = (await ada('opens an entry', e + 'night-ferry', 200)).json, folder = at('static/uploads'), picture = fs.readFileSync(path.join(folder, fs.readdirSync(folder).find(f => f.endsWith('.jpg'))));
   const saved = (await ada('saves it, with a picture', e + 'night-ferry', 200, { method: 'PUT', json: { text: ferry.text + '\nOne more line.\n\n{figure /uploads/new.jpg | alt:"Steps"}\n', sha: ferry.sha, pictures: [{ path: '/uploads/new.jpg', data: picture.toString('base64') }] } })).json;
   await ada('sees the picture', '/cms/media/articles/night-ferry/' + Object.values(saved.renamed)[0].split('/').pop(), 200);
+  const copy = await ada('downloads a copy of the draft', '/cms/export/articles/night-ferry?file=1', 200);
+  check('with its new picture inside, as a file', /attachment/.test(copy.headers.get('content-disposition') ?? '') && copy.text.includes(`base64,${picture.toString('base64').slice(0, 40)}`) && /One more line/.test(copy.text));
   await ada('publishes it', e + 'night-ferry/act', 200, { json: { action: 'publish', sha: saved.sha } }); check('it\'s in the repository', /One more line/.test(hub.file('content/articles/night-ferry.md')));
   await ada('a save over a newer version is refused', e + 'night-ferry', 409, { method: 'PUT', json: { text: 'x', sha: ferry.sha } });
   for (let i = 1; i <= 6; i++) await out(i < 6 ? `a visitor's code ${i}` : 'and no sixth in a minute', '/account/email', i < 6 ? 303 : 429, { form: { email: `p${i}@example.org` }, headers: { 'cf-connecting-ip': '192.0.2.7' } });

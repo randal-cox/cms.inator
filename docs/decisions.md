@@ -365,6 +365,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 149. **A copy can't be called back.** A restricted one says so at the top, and so does an old version that was open to more people than the entry is now.
     Downloads aren't in the activity log, since reading isn't either. Randal may want them there.
 150. **Limits on a copy:** 25 pictures, and 15 MB of them. Pictures from other sites stay there, so they need a connection.
+    Large pictures take more processor time than Cloudflare's free plan allows, about 15 ms for each MB on this Mac, so that needs the paid plan.
 
 ## Still open
 
