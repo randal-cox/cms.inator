@@ -39,6 +39,12 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
       const heads = [...html.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/g)].map(m => ({ level: Number(m[1]), text: bare(m[2]) }));
       if (heads.some(h => h.level === 1)) say(`The heading "${heads.find(h => h.level === 1).text}" is as big as the page's title. Start headings with ##.`);
       heads.reduce((was, h) => { if (h.level > was + 1 && was > 0) say(`The heading "${h.text}" skips a level. Use ${'#'.repeat(was + 1)} there.`); return h.level; }, 1);
+      // A site's Markdown may show a link it won't accept as plain words, which nobody would notice.
+      const plainly = s => { try { return decodeURI(s); } catch { return s; } }, went = [...html.matchAll(/<a\b[^>]*>/g)].map(([t]) => plainly(attr(t, 'href') ?? ''));
+      for (const [, words, to] of body.replace(/(```|~~~)[\s\S]*?\1|`[^`\n]*`/g, ' ').matchAll(/(?<![\\!])\[([^[\]\n]+)\]\(\s*<?([^)\s>]*)[^)\n]*\)/g)) {
+        if (!to) say(`The link "${words}" doesn't go anywhere yet.`);
+        else if (!went.some(h => h.startsWith(plainly(to)))) say(`The link "${words}" is left out of the page, as "${to}" isn't a full address. Start it with https:// or /.`);
+      }
       for (const [, tag, inner] of html.matchAll(/(<a\b[^>]*>)([\s\S]*?)<\/a>/g)) {
         const href = attr(tag, 'href') ?? '', words = bare(inner) || called(href);
         if (!href || href === '#') { say(`The link "${words}" doesn't go anywhere yet.`); continue; }

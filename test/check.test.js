@@ -33,7 +33,12 @@ test('links: only the site\'s own are judged, by who can open them', () => {
   assert.equal(at('/studio/y/')('/members/x/'), null, 'the studio includes members'); assert.equal(at('/members/x/')('/studio/y/'), 'restricted'); assert.equal(at('/members/x/')('/members/gone/'), 'missing');
   // Whether a restricted page exists isn't told to someone who couldn't read it.
   assert.equal(at('/members/x/', [])('/members/x/'), at('/members/x/', [])('/members/gone/')); assert.equal(open('/members/x/'), open('/members/gone/'));
-  assert.deepEqual(find('[here](/b/) and [](/a/) and [soon]()', { place: open }), ['The link "here" goes to /b/, which isn\'t on the site.', 'The link "soon" doesn\'t go anywhere yet.']);
+  assert.deepEqual(find('[here](/b/) and [](/a/) and [soon]()', { place: open }), ['The link "soon" doesn\'t go anywhere yet.', 'The link "here" goes to /b/, which isn\'t on the site.']);
+});
+
+test('a link the site\'s Markdown leaves out is noticed', () => {
+  assert.match(find('See [them](www.example.org/a).').join(), /"them" is left out of the page, as "www\.example\.org\/a"/); assert.match(find('[x](javascript:a)').join(), /left out/);
+  for (const s of ['[a](https://example.org/b_(c))', '[a](/é/)', '[a](</a b/>)', '[a](/a "Title")', '`[a](www.x)`', '```\n[a]()\n```', '\\[a](b)', '[a][b]', '[**bold** words](/a/)']) assert.deepEqual(find(s), [], s);
 });
 
 test('a tag or a byline that readers won\'t see', () => {

@@ -248,7 +248,8 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 
 105. **Before a draft is sent for review, approved, or published, the editor points out what looks unfinished:** no text, a
     picture with no description, words like TODO, headings out of order, a link to nothing on the site or to a page some
-    readers can't open, a source the site doesn't have, and a tag or byline that isn't on the site.
+    readers can't open, a link the site's Markdown would drop
+    (www.example.org without https://), a source the site doesn't have, and a tag or byline that isn't on the site.
 106. **It advises, and never blocks.** "Publish anyway" is always there, and if the check itself fails, publishing goes ahead.
 107. **"To fix" lists the same for what's on the site or scheduled,** for the entries a person may change. Taking an article off the
     site shows up there as broken links in the others.
