@@ -1,5 +1,6 @@
-/* cms.inator: emailing the sign-in codes, through Cloudflare's Email Service (a `send_email` binding). Another service
-   needs only the same one function: send({ to, code }). */
+/* cms.inator: the emails it sends, through Cloudflare's Email Service (a `send_email` binding): sign-in codes, and notices
+   about drafts. Another service needs only the same functions: send({ to, code }), and, for notices,
+   notice({ to, subject, text }). */
 import { Refused } from './people.js';
 
 /** @param {{ binding: { send: Function }, from: string, site: string }} o `from`: an address at a domain set up for sending. */
@@ -13,6 +14,7 @@ export function cloudflareMail({ binding, from, site }) {
         console.error('cms.inator: a code couldn\'t be emailed:', e?.code ?? e?.name);   // the message may hold the address
         throw new Refused('The email couldn\'t be sent. Please try again in a few minutes.', 502);
       }
-    }
+    },
+    async notice({ to, subject, text }) { await binding.send({ to, from: { email: from, name: site }, subject, text }); }
   };
 }

@@ -3,9 +3,10 @@
    need browser JavaScript, and they say so without it. */
 import { html } from '../html.js';
 import { page, problem, hidden } from './pages.js';
+import { canGet, KINDS } from './notices.js';
 import { MAY, standingOf, titleOf } from './admin.js';
 
-const TABS = [['', 'Profile'], ['reading', 'Reading'], ['roles', 'Roles'], ['contributing', 'Contributing'], ['appearance', 'Appearance'], ['access', 'Access']];
+const TABS = [['', 'Profile'], ['reading', 'Reading'], ['roles', 'Roles'], ['contributing', 'Contributing'], ['appearance', 'Appearance'], ['emails', 'Emails'], ['access', 'Access']];
 /** The tabs that say something about an account, so they need one. */
 export const needsAccount = tab => !['reading', 'appearance'].includes(tab);
 export const isTab = tab => TABS.some(([t]) => t === tab);
@@ -45,11 +46,19 @@ ${byline && html`<h2>Your page</h2><p>${byline.address ? html`<a href="${byline.
 <fieldset><legend>Colours</legend>${[['', 'As this device is set'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => html`<label class="choice"><input type="radio" name="look" value="${v}"> ${l}</label>`)}</fieldset>
 <fieldset><legend>Text size</legend>${[['', 'Usual'], ['large', 'Larger'], ['largest', 'Largest']].map(([v, l]) => html`<label class="choice"><input type="radio" name="size" value="${v}"> ${l}</label>`)}</fieldset></form><noscript><p>These need JavaScript.</p></noscript>`,
 
+  emails: ({ me, off, emails, saved }) => {
+    const kinds = Object.entries(KINDS).filter(([k]) => canGet(me, k));
+    if (!kinds.length) return html`<p>We only email you codes for signing in.</p>`;
+    return html`<p>Besides codes for signing in, we can email you about drafts. These go to <strong>${emails[0]}</strong>.</p>${saved && html`<p role="status"><strong>Saved.</strong></p>`}
+<form method="post" action="/account/emails"><fieldset><legend>Email me about</legend>${kinds.map(([k, [label, about]]) => html`${hidden('shown', k)}<label class="choice"><input type="checkbox" name="on" value="${k}"${!off.includes(k) && html` checked`} aria-describedby="about-${k}"> ${label}</label><p class="note" id="about-${k}">${about}</p>`)}</fieldset><button>Save</button></form>
+<p class="note">They have a draft's title and who did what, never its text. If only some people may read it, they leave out the title too.</p>`;
+  },
+
   access: ({ methods, providers, sessions }) => html`<h2>Ways to sign in</h2><ul class="plain">${methods.map(m => html`<li class="row"><span>${m.provider === 'email' ? 'Email' : providers.find(p => p.id === m.provider)?.label ?? m.provider}: ${m.label}</span>
 ${m.provider === 'email' && methods.filter(x => x.provider === 'email').length === 1 ? html`<span class="note">Your way back in, so it stays</span>` : html`<form method="post" action="/account/remove-method">${hidden('provider', m.provider)}${hidden('subject', m.subject)}<button aria-label="Remove ${m.label}">Remove</button></form>`}</li>`)}</ul>
 <form method="post" action="/account/email">${hidden('link', '1')}${hidden('to', '/you/access/')}<label for="email">Add an email address</label><input id="email" name="email" type="email" required> <button>Send a code</button></form>
 <div class="row">${providers.map(p => html`<form method="post" action="/account/with/${p.id}">${hidden('link', '1')}${hidden('to', '/you/access/')}<button>Add ${p.label}</button></form>`)}</div>
 <h2>Where you're signed in</h2><ul class="plain">${sessions.map(s => html`<li>${s.here ? html`<strong>This browser</strong>` : 'Another browser'}, since ${when(s.created_at)}. <span class="note">Ends ${when(s.expires_at)}.</span></li>`)}</ul>
 <div class="row"><form method="post" action="/account/sign-out"><button>Sign out</button></form><form method="post" action="/account/sign-out">${hidden('everywhere', '1')}<button>Sign out everywhere</button></form></div>
-<h2>What we keep about you</h2><p>Your name, the ways you sign in, your roles and when they changed, where you're signed in, the notes you've written on drafts, and what you've published or changed here. <a href="/you/data.json" download="about-me.json">Download it all</a>, or <a href="/account/close">close your account</a>.</p>`
+<h2>What we keep about you</h2><p>Your name, the ways you sign in, your roles and when they changed, where you're signed in, the notes you've written on drafts, which emails you've turned off, and what you've published or changed here. <a href="/you/data.json" download="about-me.json">Download it all</a>, or <a href="/account/close">close your account</a>.</p>`
 };

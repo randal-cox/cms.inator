@@ -23,6 +23,8 @@ export function createNotes({ db, now = Date.now }) {
       const { results } = await q('SELECT n.collection, n.slug, n.at, n.action, n.text, p.name AS by FROM notes n JOIN people p ON p.id = n.person_id WHERE n.id IN (SELECT max(id) FROM notes WHERE closed = 0 GROUP BY collection, slug)').all();
       return new Map(results.map(({ collection, slug, ...n }) => [`${collection}/${slug}`, n]));
     },
+    /** Who has left a note on this draft: their ids. */
+    async writers({ collection, slug }) { return (await q('SELECT DISTINCT person_id FROM notes WHERE collection = ? AND slug = ? AND closed = 0', collection, slug).all()).results.map(r => r.person_id); },
     async close({ collection, slug }) { await q('UPDATE notes SET closed = 1 WHERE collection = ? AND slug = ? AND closed = 0', collection, slug).run(); }
   };
 }

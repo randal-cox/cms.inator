@@ -18,11 +18,13 @@ const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
  * @param {{ site: object, groups: object, repository: object, index: () => Promise<{ collection, slug, text }[]>, authorEmail: (personId: string) => string }} o
  *   `index`: every published entry, from the site's last build.
  *   `activity` (createActivity) notes who did what.
+ *   `notices` (createNotices) emails the people a draft is waiting for. `later(promise)`: how to let that finish without
+ *   keeping the person waiting, where the host can.
  *   `notes` (createNotes) lets people leave notes on drafts. `render`, how the site turns Markdown into HTML, lets them see
  *   a draft in the site's design; `origin` is the site's address.
  *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
  */
-export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, activity = null, render = null, works, cite, origin = '' }) {
+export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, activity = null, notices = null, later = p => p, render = null, works, cite, origin = '' }) {
   function locate(name, slug) {
     const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
     if (!path) throw new Refused('There\'s no such entry.', 404);
@@ -32,15 +34,18 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   const versions = (at, now) => [now.published, now.draft ? now.text : null].filter(t => t !== null).map(text => ({ site, collection: at.of, slug: at.slug, entry: readEntry(at.of, text), pictures: picturesOf(text) }));
   const picturesOf = text => (site.media ? picturesIn(text, site.media.address) : []);
 
-  async function open(me, name, slug) {
+  const open = async (me, name, slug) => (await look(me, name, slug)).seen;
+  /** What open() gives, as `seen`, and the versions it was judged by. */
+  async function look(me, name, slug) {
     const at = locate(name, slug), now = await repository.load(at), all = versions(at, now);
     if (now.text === null) throw new Refused('There\'s no such entry.', 404);
     // The same answer as for an entry that doesn't exist, so a title in an address can't be tested for.
     if (!all.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
     const editable = all.every(v => mayEdit(me, v)), site_ = now.published === null ? null : standing(all[0].entry, clock()), trashed = now.published !== null && inTrash(all[0].entry);
     const { address } = now.published === null ? { address: null } : addressOf(groups, at.of, slug, all[0].entry);
-    return { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)),
+    const seen = { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)),
       notes: notes && now.draft ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, preview: !!render && previewable(at.of) };
+    return { seen, all };
   }
 
   /** What this person may do with an entry they may edit, besides saving. act() asks this same question again. */
@@ -75,7 +80,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
    */
   async function act(me, name, slug, { action, sha, to, note }) {
     const from = slug;
-    const at = locate(name, slug), seen = await open(me, name, slug);
+    const at = locate(name, slug), { seen, all } = await look(me, name, slug);
     if (!seen.mayEdit && !seen.trashed) throw new Refused('You can\'t change this entry. Ask one of its authors or an editor.', 403);
     if (!seen.actions.includes(action)) throw new Refused('That can\'t be done now. Reload to see where this entry stands.', 409);
     if (sha !== seen.sha) throw new SaveConflict();
@@ -93,18 +98,39 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
     await noted(me, action, name, slug, action === 'rename' ? from : '');
-    return open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
+    const after = await open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
+    await tell(me, action, at, all, { after, noted: !!said });
+    return after;
+  }
+
+  /**
+   * Email whoever should know what was just done to a draft: the people it now waits for, and the people working on it.
+   * Each has to be able to open every version of it, by the same rules as when they ask for it themselves.
+   */
+  async function tell(me, event, at, all, { after = null, noted = false } = {}) {
+    if (!notices || !['submit', 'approve', 'return', 'publish', 'discard', 'note'].includes(event)) return;
+    const work = async () => {
+      const { entry } = all.at(-1), names = ['authors', 'author', 'editors'].flatMap(k => (entry.unreadable.includes(k) ? [] : [].concat(entry.values[k] ?? []).map(String)));
+      const busy = new Set([...await activity?.workers(at) ?? [], ...(event === 'note' ? await notes.writers(at) : [])]);
+      const waits = { submit: ['mark-ready', 'publish'], approve: ['publish'] }[event] ?? [];
+      await notices.tell({ event, by: me.person, at, noted, entry: { title: entry.values.title ?? entry.values.name ?? at.slug, one: at.of.one, open: all.every(v => visibilityOf(v.entry).kind !== 'groups') },
+        link: after?.gone ? '/you/contributing/' : event === 'publish' && after?.address ? after.address : `/cms/edit/${at.collection}/${encodeURIComponent(at.slug)}`,
+        on: event === 'publish' && after?.onSite === 'scheduled' ? new Date(fieldsOf(at.of, after.text).published).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null,
+        kindsFor: who => (!all.every(v => mayOpen(who, v)) ? [] : [waits.some(p => who.may.includes(p)) && all.every(v => mayEdit(who, v)) && 'review', event !== 'submit' && (busy.has(who.person.id) || names.includes(who.person.entry)) && 'work'].filter(Boolean)) });
+    };
+    await later(work().catch(e => console.error('cms.inator: this was done, but nobody was emailed:', event, e?.name)));
   }
 
   const noted = (me, action, collection, slug, detail = '') => activity?.add({ actor: me.person.id, action, collection, slug, detail });
   const named = me => { if (!me.person.name) throw new Refused('Add your name on your profile first, so people know who wrote this.', 403); };
   /** Leave a note on a draft, for the others who may change it. */
   async function note(me, name, slug, { text }) {
-    const at = locate(name, slug), seen = await open(me, name, slug);
+    const at = locate(name, slug), { seen, all } = await look(me, name, slug);
     if (!seen.mayNote) throw new Refused(seen.draft ? 'Only people who may change this can leave a note.' : 'Notes go with a draft, and there\'s none waiting here.', seen.draft ? 403 : 409);
     named(me);
     const said = notes.check(text); if (!said) throw new Refused('Write something first.');
     await notes.add(at, { person: me.person.id, text: said });
+    await tell(me, 'note', at, all);
     return { notes: await notes.on(at) };
   }
 

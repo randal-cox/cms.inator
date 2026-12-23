@@ -52,6 +52,8 @@ export async function startDemo({ origin, drafts = false }) {
     if (group) await site.people.setGrant({ actor: null, person: id, group, on: true });
     if (entry) await site.people.setEntry({ actor: null, person: id, entry });
   }
+  // They've all been here before, so they can be emailed about what's waiting.
+  if (drafts) for (const [email] of PEOPLE) { const id = await site.people.personWithEmail(email); await site.people.startSession(id); await site.people.endAllSessions(id); }
   if (drafts) for (const d of DRAFTS) {
     const me = await site.people.whoami(await site.people.startSession(ids[d.by])), now = d.change && await site.content.open(me, 'articles', d.slug);
     const { sha } = await site.content.save(me, 'articles', d.slug, { text: d.text ?? d.change(now.text), sha: now?.sha ?? null });

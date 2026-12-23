@@ -14,6 +14,7 @@ import { createSignIn, FLOW_MS } from './sign-in.js';
 import { createActivity } from './activity.js';
 import * as pages from './pages.js';
 import * as admin from './admin.js';
+import { canGet, KINDS } from './notices.js';
 import { isTab, needsAccount, youPage } from './you.js';
 
 const cookies = request => Object.fromEntries((request.headers.get('cookie') ?? '').split(';').map(c => c.trim().split('=')).filter(c => c.length === 2));
@@ -69,7 +70,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       return redirect(to, cookie(SESSION, await people.startSession(person), SESSION_MS), cookie(FLOW, '', 0));
     };
     // A form's own address isn't a page, so come back to the one it's on.
-    const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(request.method !== 'POST' ? path : path.startsWith('/account/people') ? '/account/people' : path === '/account/name' ? '/you/' : '/you/access/'));
+    const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(request.method !== 'POST' ? path : path.startsWith('/account/people') ? '/account/people' : ({ '/account/name': '/you/', '/account/emails': '/you/emails/' }[path] ?? '/you/access/')));
 
     if (request.method === 'POST') {
       // Browsers always say where a form was sent from. Another site's form, or no answer, is refused.
@@ -102,6 +103,12 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
         if (path === '/account/name') { await people.rename(me.person.id, form.get('name')); return redirect('/you/'); }
         if (path === '/account/remove-method') { await people.unlink(me.person.id, String(form.get('provider')), String(form.get('subject'))); return redirect('/you/access/'); }
       } catch (e) { if (!(e instanceof Refused)) throw e; return you({ me, token, tab: path === '/account/name' ? '' : 'access', error: e.message, status: e.status }); }
+      if (path === '/account/emails') {
+        // Only the ones the page showed: a box that wasn't there isn't one they cleared.
+        const shown = form.getAll('shown').filter(k => Object.hasOwn(KINDS, k) && canGet(me, k)), on = form.getAll('on');
+        await people.setNotices(me.person.id, Object.fromEntries(shown.map(k => [k, on.includes(k)])));
+        return redirect('/you/emails/?saved=1');
+      }
       if (path === '/account/close') {
         try {
           if (!form.get('sure')) throw new Refused('Tick the box to say you\'re sure.');
@@ -150,10 +157,11 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   }
 
   /** The You page. Signed in or not; the tabs about an account ask for one. */
-  async function you({ me, token, tab, error, status }) {
+  async function you({ me, token, tab, error, status, saved = false }) {
     const o = { tab, me, error, groups, providers };
     if (me && tab === '' && me.person.entry && content) o.byline = await content.byline(me);
     if (me && tab === 'contributing') o.mine = content && me.may.includes('open-drafts') ? (await content.list(me)).filter(e => e.mine && !e.trashed && !['groups', 'settings'].includes(e.collection)) : [];
+    if (me && tab === 'emails') Object.assign(o, { saved, off: await people.noticesOff(me.person.id), emails: (await people.get(me.person.id)).emails });
     if (me && tab === 'access') Object.assign(o, { methods: await people.methods(me.person.id), sessions: await people.sessions(me.person.id, token) });
     return respond(youPage(o), status);
   }
@@ -163,7 +171,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (path === '/you/data.json') return me ? respond(JSON.stringify(await people.about(me.person.id, token), null, 2), 200, 'application/json; charset=utf-8') : ask();
     if ((tab === '' && !/^\/you\/?$/.test(path)) || !isTab(tab)) return notFound();
     if (!path.endsWith('/')) return redirect(path + '/');
-    return !me && needsAccount(tab) ? ask() : you({ me, token, tab });
+    return !me && needsAccount(tab) ? ask() : you({ me, token, tab, saved: new URL(request.url).searchParams.has('saved') });
   }
 
   /** The CMS's own requests, in JSON: GET and PUT /cms/api/entry/<collection>/<slug>. */

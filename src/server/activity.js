@@ -15,6 +15,11 @@ export function createActivity({ db, now = Date.now }) {
         await q('INSERT INTO content_log (at, actor, action, collection, slug, detail) VALUES (?, ?, ?, ?, ?, ?)', now(), actor, action, collection, slug, detail).run();
       } catch (e) { console.error('cms.inator: this change was made, but not noted:', action, e?.message); }
     },
+    /** Who has worked on an entry's latest draft: whoever started it, or asked for its review. Their ids. */
+    async workers({ collection, slug }) {
+      return (await q(`SELECT DISTINCT actor FROM content_log WHERE collection = ?1 AND slug = ?2 AND action IN ('start', 'submit')
+        AND id >= (SELECT coalesce(max(id), 0) FROM content_log WHERE collection = ?1 AND slug = ?2 AND action = 'start')`, collection, slug).all()).results.map(r => r.actor);
+    },
     /** One page, newest first. `show`: 'people', 'content', or both. */
     async list({ show = '', page = 1 } = {}) {
       const from = { people: PEOPLE, content: CONTENT }[show] ?? `${PEOPLE} UNION ALL ${CONTENT}`;

@@ -22,6 +22,8 @@ import { createContent } from './content.js';
 import { createAppToken, createRepository } from './github.js';
 import { cloudflareMail } from './mail.js';
 import { createNotes } from './notes.js';
+import { createNotices } from './notices.js';
+import { createPeople } from './people.js';
 import { github, google } from './providers.js';
 
 /** One visitor, for counting. An IPv6 visitor has a whole /64 to themselves, so that's what's counted. */
@@ -44,21 +46,22 @@ export function createWorker({ site: built, render = null, works, cite, mailer =
   const settings = built.entries.find(e => e.collection === 'settings'), title = String((settings && readYaml(settings.text).values.title) ?? site.repository.repo);
   const token = {};   // GitHub's, kept between requests. Only the text of it: Workers don't let requests share work under way.
 
-  function start(env) {
+  function start(env, context) {
     const missing = ['ORIGIN', 'DB', 'ASSETS'].filter(n => !env[n]); if (missing.length) throw new Error(`${missing.join(', ')} isn't set.`);
     const mail = together(env, 'EMAIL', 'MAIL_FROM'), withGoogle = together(env, 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'), withGitHub = together(env, 'GITHUB_CLIENT_ID', 'GITHUB_CLIENT_SECRET'), app = together(env, 'GITHUB_APP_ID', 'GITHUB_APP_INSTALLATION_ID', 'GITHUB_APP_KEY');
     if (!mailer && !mail) throw new Error('EMAIL and MAIL_FROM aren\'t set, so nobody could sign in.');
-    const db = env.DB, origin = env.ORIGIN;
+    const db = env.DB, origin = env.ORIGIN, post = mailer ? mailer(env) : cloudflareMail({ binding: mail[0], from: mail[1], site: title });
+    const later = context?.waitUntil ? p => { context.waitUntil(p); } : undefined;
     const repository = app && createRepository({ ...site.repository, fetch: f, token: createAppToken({ appId: app[0], installationId: app[1], privateKey: app[2], fetch: f, now, cache: token }) });
-    const content = repository && createContent({ site, groups, repository, index, render, works, cite, origin, now, notes: createNotes({ db, now }), activity: createActivity({ db, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
-    return createApp({ origin, groups, db, content, now, publicPolicy, assets: env.ASSETS, mailer: mailer ? mailer(env) : cloudflareMail({ binding: mail[0], from: mail[1], site: title }),
+    const content = repository && createContent({ site, groups, repository, index, render, works, cite, origin, now, notes: createNotes({ db, now }), activity: createActivity({ db, now }), later, notices: createNotices({ db, people: createPeople({ db, groups, now }), mailer: post, origin, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
+    return createApp({ origin, groups, db, content, now, publicPolicy, assets: env.ASSETS, mailer: post,
       providers: [withGoogle && google({ clientId: withGoogle[0], clientSecret: withGoogle[1], fetch: f, now }), withGitHub && github({ clientId: withGitHub[0], clientSecret: withGitHub[1], fetch: f })].filter(Boolean),
       mayAsk: env.CODES_LIMIT ? async request => (await env.CODES_LIMIT.limit({ key: visitorOf(request.headers.get('cf-connecting-ip')) })).success : null });
   }
 
   return {
-    async fetch(request, env) {
-      let app; try { app = start(env); } catch (e) { console.error('cms.inator can\'t start:', e.message); return new Response('This site isn\'t set up yet.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }); }
+    async fetch(request, env, context) {
+      let app; try { app = start(env, context); } catch (e) { console.error('cms.inator can\'t start:', e.message); return new Response('This site isn\'t set up yet.', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } }); }
       // One address for the site: a sign-in at another name for it wouldn't carry over.
       const url = new URL(request.url);
       if (url.origin !== env.ORIGIN) return ['GET', 'HEAD'].includes(request.method) ? new Response(null, { status: 308, headers: { location: env.ORIGIN + url.pathname + url.search } }) : new Response(null, { status: 421 });

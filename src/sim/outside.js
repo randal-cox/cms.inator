@@ -4,8 +4,8 @@
 import { html, page } from '../server/pages.js';
 
 export function simulateMail() {
-  const sent = [];
-  return { sent, async send({ to, code }) { sent.push({ to, code }); }, last: to => sent.findLast(m => m.to === to)?.code };
+  const sent = [], notices = [];
+  return { sent, notices, async notice(m) { notices.push(m); }, async send({ to, code }) { sent.push({ to, code }); }, last: to => sent.findLast(m => m.to === to)?.code };
 }
 
 /** @param {{ id: string, label: string, origin: string, proves?: (email: string) => boolean }} o `proves`: the addresses this provider vouches for. */
@@ -39,7 +39,8 @@ export function simulatorPages({ mail, providers, hub = null }) {
   return async request => {
     const url = new URL(request.url);
     if (url.pathname === '/sim/mail') return respond(page('Simulated mailbox', html`<p>Codes the site has "sent", newest first. <a href="/account/code">Back to entering the code</a></p>
-${mail.sent.length ? html`<ul class="plain">${mail.sent.toReversed().map(m => html`<li><strong>${m.code.slice(0, 4)} ${m.code.slice(4)}</strong> to ${m.to}</li>`)}</ul>` : html`<p>Nothing yet.</p>`}`));
+${mail.sent.length ? html`<ul class="plain">${mail.sent.toReversed().map(m => html`<li><strong>${m.code.slice(0, 4)} ${m.code.slice(4)}</strong> to ${m.to}</li>`)}</ul>` : html`<p>Nothing yet.</p>`}
+<h2>Other emails</h2>${mail.notices.length ? mail.notices.toReversed().map(m => html`<details><summary>${m.subject} <span class="note">to ${m.to}</span></summary><p>${m.text.split(/(https?:\/\/\S+)/).map((s, i) => (i % 2 ? html`<a href="${s}">${s}</a>` : s.split('\n').map((l, n) => html`${n > 0 && html`<br>`}${l}`)))}</p></details>`) : html`<p>Nothing yet.</p>`}`));
     if (hub && (url.pathname === '/sim/github' || url.pathname.startsWith('/sim/github/'))) {
       if (request.method === 'POST') { const f = await request.formData(); hub[f.get('do') === 'merge' ? 'merge' : 'close'](Number(f.get('number'))); return new Response(null, { status: 303, headers: { location: '/sim/github' } }); }
       return respond(page('Simulated GitHub', html`<p>Drafts the site has saved, newest first. Merging one here publishes it to the simulated repository.</p>

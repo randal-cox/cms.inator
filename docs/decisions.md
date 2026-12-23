@@ -144,7 +144,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     Hypothesis does that. The dashboard shows each draft's latest.
 65. **Notes are kept in the database, not on GitHub,** where a public repository's pull requests are public. Someone
     working only on GitHub won't see them. Old ones are hidden when a draft ends, and are kept for now.
-66. **No emails yet,** so a writer learns of a note from the dashboard.
+66. **No emails yet,** so a writer learns of a note from the dashboard. (Replaced by 93.)
 
 ## Removing people, and seeing what they can see (23 Dec 2026)
 
@@ -211,6 +211,18 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 
 92. **The editor is tested on a small stand-in for a web page,** `test/page.js`, so there's still nothing to install. It
     covers what's saved, kept, and refused. How things look is still checked by eye, in a browser.
+
+## Emails about drafts (23 Dec 2026)
+
+93. **The CMS emails people about drafts.** Whoever can approve or publish a draft hears when it's waiting for them. Whoever
+    is working on it hears when someone else approves, returns, publishes, or discards it, or leaves a note. Everyone
+    gets both kinds until they turn one off, under Emails on their You page.
+94. **An email says little:** the title, who did what, and a link. Never the text, or a note's words. If only some people
+    may read the entry, not its title either. Nobody hears of an entry they couldn't open.
+95. **Only people who have signed in are emailed,** as an address an admin typed may not be theirs.
+96. **The same thing about the same entry isn't sent to someone twice in ten minutes.** A busy exchange of notes is one email.
+97. **An email that can't be sent never undoes or blocks the work.** It isn't tried again. What's merged or closed on GitHub
+    itself sends nothing.
 
 ## Still open
 

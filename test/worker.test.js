@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createGroups } from '../src/content/groups.js';
 import { cloudflareMail } from '../src/server/mail.js';
+import { createPeople } from '../src/server/people.js';
 import { github, google } from '../src/server/providers.js';
 import { createWorker, visitorOf } from '../src/server/worker.js';
 import { simulateD1 } from '../src/sim/d1.js';
@@ -156,4 +157,14 @@ test('public pages have a policy, and a site can bring its own', async () => {
   assert.equal((await start({ publicPolicy: 'default-src https:' }).browser().send('/')).headers.get('content-security-policy'), 'default-src https:');
   const own = start({ env: { ASSETS: { fetch: async () => new Response('x', { headers: { 'content-type': 'text/html', 'content-security-policy': 'theirs' } }) } } }); assert.equal((await own.browser().send('/')).headers.get('content-security-policy'), 'theirs');
   for (const f of listFiles(out).filter(f => f.endsWith('.html'))) { const t = fs.readFileSync(path.join(out, f), 'utf8'); assert.ok(!/<style|\sstyle=|\son\w+=|<script(?![^>]*\ssrc=)/i.test(t), `${f} has something the policy would block`); }
+});
+
+test('emails about drafts are sent after the answer, not before it', async () => {
+  const { worker, env, db, sent } = start(), { personWithEmail, rename, setGrant, startSession } = createPeople({ db, groups: createGroups(site.groups) }), cookie = {}, waits = [];
+  for (const [n, group] of [['cleo', 'curators'], ['ada', 'admins']]) { const id = await personWithEmail(`${n}@example.org`); await rename(id, n); await setGrant({ actor: null, person: id, group, on: true }); cookie[n] = `__Host-session=${await startSession(id)}`; }
+  let go; const held = new Promise(r => { go = r; }), send = env.EMAIL.send; env.EMAIL.send = async m => { await held; return send(m); };
+  const call = async (n, p, method, json) => (await worker.fetch(new Request(`${ORIGIN}/cms/api/entry/articles/geese${p}`, { method, headers: { cookie: cookie[n], origin: ORIGIN }, body: JSON.stringify(json) }), env, { waitUntil: p => { waits.push(p); } })).json();
+  const { sha } = await call('cleo', '', 'PUT', { text: '---\ntitle: Geese\n---\nOne.\n', sha: null }); assert.ok(sha);
+  assert.equal((await call('ada', '/act', 'POST', { action: 'discard', sha })).gone, true); assert.equal(sent.length, 0); go(); await Promise.all(waits);
+  assert.deepEqual(sent.map(m => [m.to, m.subject, m.from.email]), [['cleo@example.org', 'A draft of “Geese” was discarded', 'sign-in@low-water.example']]);
 });

@@ -58,6 +58,7 @@ export function createPeople({ db, groups, now = Date.now }) {
   async function startSession(person) {
     const token = randomToken();
     await db.batch([
+      q('UPDATE people SET signed_in = 1 WHERE id = ?', person),
       q('DELETE FROM sessions WHERE expires_at <= ?', now()),
       q('INSERT INTO sessions (token_hash, person_id, created_at, expires_at) VALUES (?, ?, ?, ?)', await sha256(token), person, now(), now() + SESSION_MS)
     ]);
@@ -131,7 +132,7 @@ export function createPeople({ db, groups, now = Date.now }) {
     const steps = await db.batch([
       q(`DELETE FROM grants WHERE person_id = ?1 AND (NOT EXISTS (SELECT 1 FROM grants WHERE person_id = ?1 AND group_id IN (${of})) OR EXISTS (SELECT 1 FROM grants WHERE person_id <> ?1 AND group_id IN (${of})))`, person, ...admin),
       q(`DELETE FROM flows WHERE (link_person = ?1 OR email IN (SELECT subject FROM methods WHERE person_id = ?1 AND provider = 'email')) AND ${free}`, person),
-      ...['methods', 'sessions', 'notes'].map(t => q(`DELETE FROM ${t} WHERE person_id = ?1 AND ${free}`, person)),
+      ...['methods', 'sessions', 'notes', 'notices_off', 'notices_sent'].map(t => q(`DELETE FROM ${t} WHERE person_id = ?1 AND ${free}`, person)),
       q(`UPDATE grants SET granted_by = NULL WHERE granted_by = ?1 AND ${free}`, person),
       q(`UPDATE access_log SET detail = '' WHERE person_id = ?1 AND action = 'set-entry' AND ${free}`, person),   // a byline is as good as a name
       q(`DELETE FROM people WHERE id = ?1 AND ${free}`, person)
@@ -149,6 +150,18 @@ export function createPeople({ db, groups, now = Date.now }) {
     ]);
     const of = (rows, id, key) => rows.results.filter(r => r.person_id === id).map(r => r[key]);
     return people.results.map(p => ({ ...p, emails: of(emails, p.id, 'label'), granted: of(grants, p.id, 'group_id') }));
+  }
+
+  /** Everyone who may be emailed about work here, as whoami() gives them, with one address and the kinds they've turned off. */
+  async function toTell() {
+    const [all, here, off] = await Promise.all([list(), q('SELECT id FROM people WHERE signed_in = 1').all(), q('SELECT person_id, kind FROM notices_off').all()]), known = new Set(here.results.map(r => r.id));
+    return all.filter(p => known.has(p.id) && p.emails.length).map(p => ({ person: { id: p.id, name: p.name, entry: p.entry }, granted: p.granted, groups: groups.expand(p.granted), may: groups.permissions(p.granted), email: p.emails[0], off: off.results.filter(o => o.person_id === p.id).map(o => o.kind) }));
+  }
+  const noticesOff = async person => (await q('SELECT kind FROM notices_off WHERE person_id = ? ORDER BY kind', person).all()).results.map(r => r.kind);
+  /** Turn kinds of email on or off: { review: false }. Kinds not named stay as they are. */
+  async function setNotices(person, choices) {
+    const steps = Object.entries(choices).map(([kind, on]) => (on ? q('DELETE FROM notices_off WHERE person_id = ? AND kind = ?', person, kind) : q('INSERT INTO notices_off (person_id, kind) VALUES (?, ?) ON CONFLICT DO NOTHING', person, kind)));
+    if (steps.length) await db.batch(steps);
   }
 
   /** An admin adds someone before they've ever signed in: they'll find their name and role waiting. */
@@ -179,10 +192,10 @@ export function createPeople({ db, groups, now = Date.now }) {
       q('SELECT at, action, detail FROM access_log WHERE person_id = ? ORDER BY id', person).all(),
       q('SELECT at, collection, slug, text FROM notes WHERE person_id = ? ORDER BY id', person).all(),
       q('SELECT at, action, collection, slug, detail FROM content_log WHERE actor = ? ORDER BY id', person).all()]);
-    return { name: p.name, page: p.entry, since: at(p.created_at), waysToSignIn: ways.results.map(m => ({ with: m.provider, as: m.label, since: at(m.added_at) })), roles: grants.results.map(g => ({ role: g.group_id, since: at(g.granted_at) })),
+    return { name: p.name, page: p.entry, since: at(p.created_at), waysToSignIn: ways.results.map(m => ({ with: m.provider, as: m.label, since: at(m.added_at) })), emailsTurnedOff: await noticesOff(person), roles: grants.results.map(g => ({ role: g.group_id, since: at(g.granted_at) })),
       signedIn: (await sessions(person, token)).map(s => ({ since: at(s.created_at), until: at(s.expires_at), thisBrowser: s.here })), changes: log.results.map(l => ({ at: at(l.at), what: l.action, detail: l.detail })), notes: notes.results.map(n => ({ at: at(n.at), on: `${n.collection}/${n.slug}`, text: n.text })),
       work: work.results.map(w => ({ at: at(w.at), what: w.action, on: w.collection ? `${w.collection}/${w.slug}` : w.slug, detail: w.detail })) };
   }
 
-  return { get, remove, sessions, about, add, personFor, link, personWithEmail, methods, unlink, startSession, endSession, endAllSessions, whoami, rename, setEntry, setGrant, list };
+  return { toTell, noticesOff, setNotices, get, remove, sessions, about, add, personFor, link, personWithEmail, methods, unlink, startSession, endSession, endAllSessions, whoami, rename, setEntry, setGrant, list };
 }
