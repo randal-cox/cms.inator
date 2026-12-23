@@ -5,7 +5,7 @@ import { createSite } from '../src/content/site-file.js';
 import { versionsOf } from '../src/content/access.js';
 import { mayOpen, readEntry } from '../src/content/entries.js';
 import { findLeaks } from '../src/content/leaks.js';
-import { passagesOf, readPassages, textFor } from '../src/content/passages.js';
+import { passagesOf, readPassages, textFor, zonesOf } from '../src/content/passages.js';
 import { buildSite } from '../src/site/build.js';
 import { readSite } from '../tools/read-site.js';
 import { startDemo } from '../demo/start.js';
@@ -107,4 +107,16 @@ test('from saving to reading: who gets which page, who may open it, and previews
   // Another part, for a group editors aren't in: they can't open the file now, and the panel says so.
   await put(as.ada, 'two-ways', only('members', 'Hush now.') + only('studio', 'Paint.'), JSON.parse((await as.ada.get('/cms/api/entry/articles/two-ways')).text).sha);
   assert.equal((await as.cleo.get('/cms/api/entry/articles/two-ways')).status, 404); assert.deepEqual((await access(as.colin)).edit.roles, ['Admins']); assert.deepEqual((await access(as.colin)).parts, ['Admins']);
+});
+
+test('for merging, each part is a zone, in the text\'s own positions', () => {
+  const named = t => zonesOf(t).map(z => [z.zone ?? (z.marker ? 'marker' : 'problem'), t.slice(z.start, z.end)]);
+  assert.deepEqual(named('A\n\n{only studio, members}\nB\n{otherwise}\nC\n{end only}\nD\n'), [['marker', '{only studio, members}\n'], ['only members, studio', 'B\n'], ['marker', '{otherwise}\n'], ['all but members, studio', 'C\n'], ['marker', '{end only}\n']]);
+  assert.deepEqual(zonesOf('No parts here.\n'), []);
+  // However its lines end, the words in a zone are the words that part has for its readers.
+  for (const nl of ['\n', '\r\n', '\r', '\u2028\n']) { const t = ['A', '{only members}', 'B', '', 'C', '{end only}', 'D'].join(nl); assert.deepEqual(named(t).filter(([k]) => k !== 'marker').map(([k, x]) => [k, x.match(/\w+/g)]), [['only members', ['B', 'C']]], JSON.stringify(nl)); }
+  // A part left empty by a merge is pointed out, but an empty {otherwise} is ordinary.
+  assert.deepEqual(named('{only members}\n\n{end only}\n').map(z => z[0]), ['marker', 'problem', 'marker']); assert.ok(!named('{only members}\nB\n{otherwise}\n{end only}\n').some(([k]) => k === 'problem'));
+  // When there's no telling who a text is for, all of it is "unclear", so mending its markers counts as a change of audience.
+  for (const t of ['A\n{only members}\nB\n', '{only member s}\nB\n{end only}\n', 'B\n{end only}\n']) { const z = zonesOf(t); assert.deepEqual([z[0].zone, z[0].start, z[0].end, typeof z[1].problem], ['unclear', 0, t.length, 'string']); }
 });

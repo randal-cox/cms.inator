@@ -64,3 +64,25 @@ export function textFor(body, sees, mark = (_, text) => text) {
   const { parts, problem } = readPassages(body); if (problem) throw new Error(`The text ${problem}.`);
   return parts.map(p => (!p.groups ? p.text : sees(p.groups) ? `\n${mark(p.groups, p.text)}\n` : p.otherwise === null ? '\n' : `\n${p.otherwise}\n`)).join('');
 }
+
+/**
+ * Where each part is in the text, for draft.inator's merge (its `zones` option): words never move from one audience to
+ * another without someone deciding. Text in no zone is for everyone. A part with nothing in it is a problem here, though
+ * not to readers: after a merge, it means the words it was round have gone elsewhere.
+ * @returns {({ start: number, end: number } & ({ zone: string } | { marker: true } | { problem: string }))[]}
+ */
+export function zonesOf(text) {
+  const { problem } = readPassages(text); if (problem) return [{ start: 0, end: text.length, zone: 'unclear' }, { start: 0, end: text.length, problem: `It ${problem}.` }];   // so mending it counts as a change of audience
+  const zones = []; let at = 0, open = null, zone = null;
+  const close = end => { if (zone && text.slice(zone.start, end).trim()) zones.push({ ...zone, end }); else if (zone && zone.zone.startsWith('only ')) zones.push({ start: open.at, end, problem: 'It has a part for some readers with nothing in it.' }); zone = null; };
+  for (const l of text.split(/(?<=\n|\r(?!\n))/)) {
+    const line = l.replace(/[\r\n]+$/, '').replace(/[\u2028\u2029]/g, ' '), start = START.exec(line), end = at + l.length;
+    if (start || OTHER.test(line) || END.test(line)) {
+      close(at); zones.push({ start: at, end, marker: true });
+      if (start) open = { at, groups: [...new Set(start[1].split(/, */))].sort().join(', ') };
+      zone = END.test(line) ? null : { start: end, zone: `${start ? 'only' : 'all but'} ${open.groups}` };
+    }
+    at = end;
+  }
+  return zones;
+}

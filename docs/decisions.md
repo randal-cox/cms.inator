@@ -459,6 +459,9 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     it, so an unready site isn't deployed. It fetches cms.inator's `main` until there are releases to name.
 186. **The newest draft.inator is in, with its own versions turned off.** Turned on, they'd add a second Save button beside ours, and keep
     unsaved writing in the browser after signing out. In the text's File menu, "Versions…" opens the entry's History page in a new tab.
+187. **When two people's edits are merged, words mustn't change audience without someone deciding.** draft.inator is designing the merge, and
+    `zonesOf` in `src/content/passages.js` tells it which words are for whom. Nothing uses it yet: a second save is still refused, as before.
+    A text whose markers are broken counts as "unclear", so mending it while someone else adds to it asks too.
 
 ## Still open
 
