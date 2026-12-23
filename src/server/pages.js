@@ -5,21 +5,28 @@ import { html } from '../html.js';
 export { html };
 
 export const STYLE = `:root{color-scheme:light dark;--line:#8886;--soft:#8881;--accent:light-dark(#1d5fa8,#8cc0ff);--bad:light-dark(#a3201a,#ff9d94)}
-*{box-sizing:border-box}body{font:1rem/1.55 system-ui,sans-serif;max-width:44rem;margin:0 auto;padding:2rem 1.25rem}
+html{background:Canvas;color:CanvasText}*{box-sizing:border-box}body{font:1rem/1.55 system-ui,sans-serif;max-width:44rem;margin:0 auto;padding:2rem 1.25rem}
 h1{font-size:1.6rem;line-height:1.25;margin:0 0 1rem}h2{font-size:1.15rem;margin:2rem 0 .5rem}a{color:var(--accent)}
 label{display:block;font-weight:600;margin:.75rem 0 .25rem}input,button{font:inherit;padding:.55rem .75rem;border:1px solid var(--line);border-radius:.4rem}
 input{width:100%;max-width:24rem;background:Canvas;color:CanvasText}button{cursor:pointer;background:var(--soft);color:inherit}button.main{background:var(--accent);color:Canvas;border-color:transparent}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}form{margin:.6rem 0}.row{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.row form{margin:0}
 ul.plain{list-style:none;padding:0}ul.plain>li{padding:.6rem 0;border-top:1px solid var(--line)}.note{color:light-dark(#555,#bbb)}
-.error{border-left:4px solid var(--bad);padding:.5rem .75rem;background:var(--soft)}button[aria-pressed=true]{background:var(--accent);color:Canvas}`;
+.error{border-left:4px solid var(--bad);padding:.5rem .75rem;background:var(--soft)}button[aria-pressed=true]{background:var(--accent);color:Canvas}
+:root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}:root[data-size=large]{font-size:112.5%}:root[data-size=largest]{font-size:131.25%}
+a.button{display:inline-block;text-decoration:none;padding:.55rem .75rem;border-radius:.4rem}a.main{background:var(--accent);color:Canvas}fieldset{border:0;padding:0;margin:0 0 1.5rem}legend{font-weight:600;padding:0;margin-bottom:.3rem}label.choice{font-weight:400;margin:0;padding:.3rem 0}label.choice input{width:auto;margin:0 .4rem 0 0}
+.you{max-width:60rem}.you main{display:grid;grid-template-columns:12rem minmax(0,1fr);gap:3rem}.tabs ul{list-style:none;margin:0 0 1.5rem;padding:0}.tabs p{margin:0 0 .8rem}.tabs li a{display:block;padding:.45rem .75rem;border-left:3px solid transparent;text-decoration:none;color:inherit}.tabs li a:hover{background:var(--soft)}.tabs li [aria-current]{border-color:var(--accent);background:var(--soft);font-weight:600}.tab li.row{justify-content:space-between}
+@media(max-width:44rem){.you main{grid-template-columns:1fr;gap:1.25rem}.tabs{border-bottom:1px solid var(--line)}.tabs ul{display:flex;flex-wrap:wrap;margin-bottom:.6rem}.tabs li a{border-left:0;border-bottom:3px solid transparent;padding:.4rem .6rem}}`;
 
-export const page = (title, body) => html`<!doctype html>
+/** The reader's own choice of colours and text size, before the page is drawn. A site without it looks as usual. */
+export const LOOK = html`<script src="/theme/look.js"></script>`;
+
+export const page = (title, body, { you = false } = {}) => html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex"><title>${title}</title><link rel="stylesheet" href="/account/style.css"></head>
-<body><main><h1>${title}</h1>${body}</main></body></html>`;
+<meta name="robots" content="noindex"><title>${title}</title><link rel="stylesheet" href="/account/style.css">${LOOK}${you && html`<script type="module" src="/theme/you.js"></script>`}</head>
+<body${you && html` class="you"`}>${you ? html`<main>${body}</main>` : html`<main><h1>${title}</h1>${body}</main>`}</body></html>`;
 
-const problem = error => error && html`<p class="error" role="alert">${error}</p>`;
-const hidden = (name, value) => html`<input type="hidden" name="${name}" value="${value}">`;
+export const problem = error => error && html`<p class="error" role="alert">${error}</p>`;
+export const hidden = (name, value) => html`<input type="hidden" name="${name}" value="${value}">`;
 
 export const signInPage = ({ providers, to, error }) => page('Sign in', html`${problem(error)}
 <form method="post" action="/account/email">${hidden('to', to)}
@@ -33,19 +40,6 @@ export const codePage = ({ error }) => page('Enter your code', html`${problem(er
 <form method="post" action="/account/code"><label for="code">Code</label>
 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required>
 <p><button class="main">Continue</button></p></form><p><a href="/account/sign-in">Start again</a></p>`);
-
-export const accountPage = ({ me, methods, providers, groups, error }) => page('Your account', html`${problem(error)}
-<p>${me.person.name ? html`Signed in as <strong>${me.person.name}</strong>.` : 'You\'re signed in. Add your name so others know who you are.'}</p>
-<form method="post" action="/account/name"><label for="name">Name</label><input id="name" name="name" autocomplete="name" maxlength="100" value="${me.person.name}" required> <button>Save name</button></form>
-<h2>Groups</h2>${me.groups.length ? html`<ul>${me.groups.map(id => { const g = groups.get(id); return html`<li>${g.gate ? html`<a href="${g.gate}">${g.label}</a>` : g.label}</li>`; })}</ul>` : html`<p>You're not in any groups yet.</p>`}
-${me.may.includes('open-drafts') && html`<p><a href="/cms/">Write and edit</a></p>`}
-${me.may.includes('manage-people') && html`<p><a href="/account/people">Manage people</a></p>`}
-<h2>Ways to sign in</h2><ul class="plain">${methods.map(m => html`<li class="row"><span>${m.provider === 'email' ? 'Email' : providers.find(p => p.id === m.provider)?.label ?? m.provider}: ${m.label}</span>
-<form method="post" action="/account/remove-method">${hidden('provider', m.provider)}${hidden('subject', m.subject)}<button aria-label="Remove ${m.label}">Remove</button></form></li>`)}</ul>
-<form method="post" action="/account/email">${hidden('link', '1')}<label for="email">Add an email address</label><input id="email" name="email" type="email" required> <button>Send a code</button></form>
-<div class="row">${providers.map(p => html`<form method="post" action="/account/with/${p.id}">${hidden('link', '1')}<button>Add ${p.label}</button></form>`)}</div>
-<h2>Sign out</h2><div class="row"><form method="post" action="/account/sign-out"><button>Sign out</button></form>
-<form method="post" action="/account/sign-out">${hidden('everywhere', '1')}<button>Sign out everywhere</button></form></div>`);
 
 export const editorPage = ({ collection, slug }) => html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Editing</title>

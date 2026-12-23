@@ -65,8 +65,8 @@ test('forms from another site are refused', async () => {
 test('names are shown as text, never as HTML', async () => {
   const { as } = await withPeople(), mia = await as('mia'), ada = await as('ada');
   await mia.post('/account/name', { name: '<img src=x onerror=alert(1)>"' });
-  for (const page of [await mia.get('/account'), await ada.get('/account/people')]) { assert.ok(!page.text.includes('<img')); assert.ok(page.text.includes('&lt;img')); }
-  assert.match((await mia.get('/account')).headers.get('content-security-policy'), /default-src 'none'/);
+  for (const page of [await mia.get('/you/'), await ada.get('/account/people')]) { assert.ok(!page.text.includes('<img')); assert.ok(page.text.includes('&lt;img')); }
+  assert.match((await mia.get('/you/')).headers.get('content-security-policy'), /default-src 'none'/);
 });
 
 test('the simulator can\'t be reached from a deployed site', async () => {

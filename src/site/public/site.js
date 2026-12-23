@@ -1,10 +1,21 @@
-// The public site's only script: who's signed in, a way to edit the page for those who can, and search.
+// The public site's script: who's signed in, saving an article for later, a way to edit the page for those who can, and search.
+import { saved, setSaved } from './saved.js';
+
 const make = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+
+// Saved for later, in this browser. Restricted articles don't offer it, so their titles aren't left on a shared computer.
+const title = document.body.dataset.save, head = title && document.querySelector('.head');
+if (head) {
+  const url = location.pathname, on = () => saved().some(a => a.url === url), button = make('button', { type: 'button', className: 'save' });
+  const draw = () => { button.setAttribute('aria-pressed', on()); button.textContent = on() ? 'Saved for later' : 'Save for later'; };
+  button.addEventListener('click', () => { const rest = saved().filter(a => a.url !== url); if (!setSaved(on() ? rest : [{ url, title }, ...rest])) button.textContent = 'This browser doesn\'t allow saving'; else draw(); });
+  draw(); head.append(button);
+}
 
 const me = await fetch('/account/whoami').then(r => (r.ok ? r.json() : null)).catch(() => null);
 if (me) {
   const link = document.querySelector('#account');
-  link.href = '/account'; link.textContent = me.person.name || 'Your account';
+  link.href = '/you/'; link.textContent = me.person.name || 'Your account';
   if (me.may.includes('open-drafts')) {
     link.before(make('a', { href: '/cms/', textContent: 'Dashboard' }));
     const at = document.body.dataset.edit;

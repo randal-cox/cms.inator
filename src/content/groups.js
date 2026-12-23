@@ -35,7 +35,7 @@ export function checkGroups(defs) {
     if (typeof g.label !== 'string' || !g.label.trim()) say('needs a label.');
     if (g.gate != null) {
       if (typeof g.gate !== 'string' || !GATE.test(g.gate)) say('the gate must look like /members/, in lowercase.');
-      else if (g.gate.startsWith('/account/')) say('/account/ is where people sign in, so it can\'t be a gate.');
+      else if (/^\/(account|you)\//.test(g.gate)) say(`${g.gate} is where people see their own account, so it can't be a gate.`);
       else if (gates.has(g.gate)) say(`"${gates.get(g.gate)}" already has the gate ${g.gate}`);
       else gates.set(g.gate, id);
     }

@@ -2,9 +2,10 @@
    and forms, with no browser JavaScript. What's shown was already narrowed to what this person may see. */
 import { html } from '../html.js';
 import { PERMISSIONS } from '../content/groups.js';
+import { LOOK } from './pages.js';
 
-const MAY = { 'open-drafts': 'Write drafts', 'edit-others': 'Edit others\' work', 'mark-ready': 'Approve', publish: 'Publish', 'manage-people': 'Manage people, roles, and settings' };
-const titleOf = e => String(e.values.title ?? e.values.name ?? e.values.label ?? e.slug);
+export const MAY = { 'open-drafts': 'Write drafts', 'edit-others': 'Edit others\' work', 'mark-ready': 'Approve', publish: 'Publish', 'manage-people': 'Manage people, roles, and settings' };
+export const titleOf = e => String(e.values.title ?? e.values.name ?? e.values.label ?? e.slug);
 const day = v => { const t = typeof v === 'number' ? v : Date.parse(String(v ?? '')); return Number.isNaN(t) ? '' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
 const hidden = (name, value) => html`<input type="hidden" name="${name}" value="${value}">`;
 const at = e => `/cms/edit/${e.collection}/${e.slug}`;
@@ -14,15 +15,15 @@ export function shell({ me, collections, groups, active, title, tools, body, err
   const plain = collections.filter(c => !['groups', 'settings'].includes(c.name));
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>
-<link rel="stylesheet" href="/account/admin.css"></head><body><nav class="side" aria-label="CMS"><a class="home" href="/">View the site</a>
+<link rel="stylesheet" href="/account/admin.css">${LOOK}</head><body><nav class="side" aria-label="CMS"><a class="home" href="/">View the site</a>
 <ul>${link('/cms/', 'Dashboard')}</ul>${plain.length > 0 && html`<h2>Content</h2><ul>${plain.map(c => link(`/cms/content/${c.name}`, c.label))}${link('/cms/media', 'Pictures')}</ul>`}
 ${admin && html`<h2>Running it</h2><ul>${link('/account/people', 'People')}${collections.some(c => c.name === 'groups') && link('/cms/roles', 'Roles')}${collections.length > 0 && link('/cms/activity', 'Activity')}${collections.some(c => c.name === 'settings') && link('/cms/edit/settings/site', 'Settings')}</ul>`}
-<p class="me"><a href="/account">${me.person.name || 'Your account'}</a><span>${me.groups.length ? me.granted.map(g => groups.get(g)?.label ?? g).join(', ') : 'No role yet'}</span></p></nav>
+<p class="me"><a href="/you/">${me.person.name || 'Your account'}</a><span>${me.groups.length ? me.granted.map(g => groups.get(g)?.label ?? g).join(', ') : 'No role yet'}</span></p></nav>
 <main><header><h1>${title}</h1>${tools}</header>${error && html`<p class="error" role="alert">${error}</p>`}${body}</main></body></html>`;
 }
 
 /** Where an entry stands: [word, tone]. */
-function standingOf(e) {
+export function standingOf(e) {
   if (e.onSite === null) return { draft: ['Draft', 'quiet'], review: ['In review', 'warm'], ready: ['Approved', 'good'] }[e.draft?.stage ?? 'draft'];
   return { published: ['Published', 'good'], scheduled: [`Scheduled for ${day(e.values.published)}`, 'cool'], off: ['Off the site', 'quiet'] }[e.onSite];
 }
@@ -36,7 +37,7 @@ export function dashboard({ me, collections, groups, entries, now }) {
   const rows = (list, none) => list.length ? html`<ul class="lines">${list.map(e => html`<li><a href="${at(e)}">${titleOf(e)}</a> <span>${marks(e, groups)}</span></li>`)}</ul>` : html`<p class="note">${none}</p>`;
   const n = (label, count, to) => html`<li><a href="${to}"><strong>${count}</strong> ${label}</a></li>`, first = collections.find(c => c.name === 'articles') ?? collections[0], to = q => `/cms/content/${first?.name}${q}`;
   return shell({ me, collections, groups, active: '/cms/', title: `Hello${me.person.name ? `, ${me.person.name.split(' ')[0]}` : ''}`, tools: first?.create && html`<a class="main" href="/cms/new/${first.name}">New ${first.one.toLowerCase()}</a>`, body: html`
-${!me.person.name && html`<p class="error">Add your name on <a href="/account">your account page</a>, so your edits carry it.</p>`}
+${!me.person.name && html`<p class="error">Add your name on <a href="/you/">your profile</a>, so your edits carry it.</p>`}
 <ul class="counts">${n('published', articles.filter(e => e.onSite === 'published').length, to('?status=published'))}${n('in review', articles.filter(e => e.draft?.stage === 'review').length, to('?status=review'))}${n('drafts', articles.filter(e => e.draft?.stage === 'draft').length, to('?status=draft'))}${n('scheduled', articles.filter(e => e.onSite === 'scheduled').length, to('?status=scheduled'))}</ul>
 <div class="panels">${(can('edit-others') || can('mark-ready')) && html`<section><h2>Waiting for you</h2>${rows(waiting, 'Nothing is waiting for review.')}</section>`}
 <section><h2>Your work in progress</h2>${rows(mine, 'No drafts. A good day to start one.')}</section>
@@ -119,5 +120,6 @@ button,input,select{font:inherit;color:inherit;background:var(--panel);border:1p
 .scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:0 0 1.5rem}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.65rem .9rem;vertical-align:top;border-top:1px solid var(--line)}thead th{border:0;font-size:.78rem;color:var(--soft);vertical-align:bottom}tbody th{font-weight:600;min-width:13rem}tbody th a{text-decoration:none}tbody th a:hover{text-decoration:underline}.date{white-space:nowrap;color:var(--soft)}.matrix td:is(.yes,.included){color:light-dark(#17512a,#bfeccb);font-weight:700}.matrix .included{opacity:.75}
 .people{list-style:none;padding:0;display:grid;gap:1rem}.row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}.row form{margin:0}.people .row{margin:.5rem 0}.add{margin-bottom:1rem}.add summary{cursor:pointer;font-weight:600}.add form{margin-top:.8rem}
 .pictures{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:1rem}.pictures li{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.pictures img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--line)}.pictures li>div{padding:.8rem 1rem}.pictures h2{margin:0}.pictures h2::first-letter{text-transform:uppercase}.pictures p{margin:.3rem 0}
+:root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}:root[data-size=large]{font-size:112.5%}:root[data-size=largest]{font-size:131.25%}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:48rem){body{grid-template-columns:1fr;grid-template-rows:auto 1fr}.side ul{display:flex;flex-wrap:wrap}.side a{padding:.35rem 1rem}.side h2{margin:.5rem 0 0;padding:0 1rem}.side .me{padding-top:.5rem}main{padding:1.25rem 1rem 3rem}}`;

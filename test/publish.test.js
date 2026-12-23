@@ -109,7 +109,7 @@ test('the public site names nothing scheduled, taken off, or restricted, and has
   assert.ok(files.get('/members/index.html').includes('The long listen'));
   const lists = ['/index.html', '/articles/index.html', '/sitemap.xml', '/feed.xml', '/search.json'].map(p => files.get(p)).join('');
   assert.ok(!lists.includes('press-notes')); assert.ok(files.get('/articles/press-notes/index.html').includes('noindex'));
-  for (const [page, t] of files) for (const [, to] of t.matchAll(/(?:href|src)="(\/[^"#?]*)/g)) if (!/^\/(account|cms|theme)\b/.test(to)) assert.ok(files.has(to.endsWith('/') ? to + 'index.html' : to) || copies.has(to), `${page} → ${to}`);
+  for (const [page, t] of files) for (const [, to] of t.matchAll(/(?:href|src)="(\/[^"#?]*)/g)) if (!/^\/(account|cms|theme|you)\b/.test(to)) assert.ok(files.has(to.endsWith('/') ? to + 'index.html' : to) || copies.has(to), `${page} → ${to}`);
   assert.ok(buildSite({ ...s, render: text, now: Date.UTC(2027, 0, 2), origin: 'https://example.org' }).files.has('/articles/first-swim-of-the-year/index.html'), 'and the scheduled one appears on its day');
 });
 

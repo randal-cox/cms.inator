@@ -239,7 +239,7 @@ export function drawDetails(host, { fields, frontMatter, change, entries = {}, c
       const opts = () => (f.widget === 'relation' ? relationOptions(f, entries) : choicesOf(f));
       add(choose({ noun: article(singular(f)), multiple: !!f.multiple, value: v, options: opts }));
     } else if (f.widget === 'list') {
-      add(choose({ noun: article(singular(f)), multiple: true, value: Array.isArray(v) ? v : v == null || v === '' ? [] : [v], options: () => listSuggestions(f, siblings), create: true }));
+      add(choose({ noun: article(singular(f)), multiple: true, value: Array.isArray(v) ? v : v == null || v === '' ? [] : [v], options: () => listSuggestions(f, siblings), create: true, ordered: f.ordered }));
     } else if (f.widget === 'image' || f.widget === 'file') {
       const thumb = p => images.find(i => i.path === p)?.url || p;
       const chooser = v => choose({ noun: article(f.widget === 'image' ? 'image' : 'file'), value: v, thumbs: f.widget === 'image',

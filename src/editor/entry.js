@@ -5,6 +5,7 @@
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { checkDetails, drawDetails } from './details.js';
+import { BUILT_IN } from '../content/menu.js';
 
 /** An address made from a title: "Reading the tide!" → "reading-the-tide". */
 export const slugFrom = title => title.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
@@ -18,14 +19,16 @@ export function newEntry(collection, me) {
   return collection.kind === 'data' ? writeYaml('', values) : writeFrontMatter('', values);
 }
 
-/** The collection's fields, with real choices for the two that cms.inator gives meaning to: `visibility` and `editors`. */
-export function fieldsFor(collection, { groups, people, entries }, values = {}) {
+/** The collection's fields, with real choices for those cms.inator gives meaning to: `visibility`, `editors`, and the site's `menu`. */
+export function fieldsFor(collection, { groups, people, entries, collections = [] }, values = {}) {
   return collection.fields.map(f => {
     if (f.name === 'visibility') return { ...f, widget: 'select', label_singular: 'audience', multiple: Array.isArray(values.visibility),
       hint: f.hint ?? 'Everyone, unless you choose otherwise.',
       options: [{ value: 'public', label: 'Everyone' }, { value: 'unlisted', label: 'Anyone with the address (not listed)' }, ...groups.map(g => ({ value: g.slug, label: `Only ${g.label}` }))] };
     if (f.name === 'editors') return { ...f, widget: 'select', label_singular: 'person or group', multiple: true,
       options: [...(entries[people] ?? []).map(p => ({ value: p.slug, label: String(p.name ?? p.title ?? p.slug) })), ...groups.map(g => ({ value: g.slug, label: `Everyone in ${g.label}` }))] };
+    if (f.name === 'menu' && collection.name === 'settings') return { ...f, label_singular: 'menu item', ordered: true, options: [...BUILT_IN.map(([value, label]) => ({ value, label, hint: value })),
+      ...collections.filter(c => c.address).flatMap(c => (entries[c.name] ?? []).filter(e => !e.visibility || e.visibility === 'public').map(e => { const value = c.address.replaceAll('{slug}', e.slug); return { value, label: String(e.title ?? e.name ?? e.slug), hint: value }; }))] };
     return f;
   });
 }

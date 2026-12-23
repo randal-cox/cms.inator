@@ -27,6 +27,7 @@ const SHOW = 100;   // choices drawn at once; more are reached by typing
  * @param {() => Array<{ value, label: string, hint?: string, thumb?: string }>} o.options  The choices.
  * @param {true | ((typed: string) => *)} [o.create]  Allow a value not among the choices: true for the typed text,
  *   or a function giving the value for it (null if it can't be one).
+ * @param {boolean} [o.ordered]  The order of several values matters: each can be moved earlier.
  * @param {boolean} [o.thumbs]  Show pictures (choices with `thumb`), as a gallery.
  * @param {boolean} [o.required]  A single value can't be removed, only changed.
  * @param {string} [o.describedBy]  Ids of the hint and error text.
@@ -65,8 +66,13 @@ export function picker(o) {
           drawChosen(); o.onChange(value.slice());
           (shown.querySelector('.di-chip-x') || open).focus();
         });
+        const i = value.indexOf(v), up = o.ordered && i > 0 && el('button', { type: 'button', class: 'di-chip-x', 'aria-label': `Move ${name} earlier`, text: '←' });
+        if (up) up.addEventListener('click', () => {
+          value.splice(i, 1); value.splice(i - 1, 0, v); drawChosen(); o.onChange(value.slice());
+          const li = shown.children[i - 1]; li.querySelector('button').focus();
+        });
         shown.append(el('li', { class: 'di-chip' + (c ? '' : ' di-chip-unknown'), title: c ? null : 'Not in the list; kept as written' },
-          [c?.thumb && el('img', { src: c.thumb, alt: '' }), el('span', { text: name }), x]));
+          [up, c?.thumb && el('img', { src: c.thumb, alt: '' }), el('span', { text: name }), x]));
       }
       if (!value.length) shown.append(el('li', { class: 'di-none', text: 'None yet' }));
       open.textContent = `Add ${o.noun}`;

@@ -13,6 +13,7 @@ import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
 import * as pages from './pages.js';
 import * as admin from './admin.js';
+import { isTab, needsAccount, youPage } from './you.js';
 
 const cookies = request => Object.fromEntries((request.headers.get('cookie') ?? '').split(';').map(c => c.trim().split('=')).filter(c => c.length === 2));
 
@@ -27,7 +28,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   const people = createPeople({ db, groups, now });
   const signIn = createSignIn({ db, people, mailer, providers, now, redirectUri: id => `${origin}/account/back/${id}` });
 
-  const CSP = `default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${providers.map(p => p.origin).join(' ')}`.trim();
+  const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${providers.map(p => p.origin).join(' ')}`.trim();
   // The editor draws pictures the writer is adding, and nothing from any other site.
   const EDITOR_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
   const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin' };
@@ -47,7 +48,6 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (route === 'GET /account/admin.css') return respond(admin.STYLE, 200, 'text/css; charset=utf-8');
     const me = await people.whoami(token);
     const signInPage = (error, to, status) => respond(pages.signInPage({ providers, to: returnTo(to), error }), status);
-    const accountPage = async (error, status) => respond(pages.accountPage({ me, methods: await people.methods(me.person.id), providers, groups, error }), status);
     const peoplePage = async (error, status) => respond(admin.peoplePage({ me, collections: content?.collections(me) ?? [], people: await people.list(), groups, error }), status);
     // A new session for every sign-in; the one this browser had is ended, not left behind.
     const enter = async ({ person, returnTo: to }) => {
@@ -65,7 +65,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
 
       if (path === '/account/email') {
         try { return redirect('/account/code', cookie(FLOW, await signIn.startEmail({ email: form.get('email'), returnTo: returnTo(form.get('to')), linkPerson: link ? me.person.id : null }), FLOW_MS)); }
-        catch (e) { if (!(e instanceof Refused)) throw e; return link ? accountPage(e.message, e.status) : signInPage(e.message, form.get('to'), e.status); }
+        catch (e) { if (!(e instanceof Refused)) throw e; return link ? you({ me, token, tab: 'access', error: e.message, status: e.status }) : signInPage(e.message, form.get('to'), e.status); }
       }
       if (path === '/account/code') {
         try { return await enter(await signIn.finishEmail({ flow, code: form.get('code'), current: me?.person.id })); }
@@ -83,9 +83,9 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       }
       if (!me) return needSignIn();
       try {
-        if (path === '/account/name') { await people.rename(me.person.id, form.get('name')); return redirect('/account'); }
-        if (path === '/account/remove-method') { await people.unlink(me.person.id, String(form.get('provider')), String(form.get('subject'))); return redirect('/account'); }
-      } catch (e) { if (!(e instanceof Refused)) throw e; return accountPage(e.message, e.status); }
+        if (path === '/account/name') { await people.rename(me.person.id, form.get('name')); return redirect('/you/'); }
+        if (path === '/account/remove-method') { await people.unlink(me.person.id, String(form.get('provider')), String(form.get('subject'))); return redirect('/you/access/'); }
+      } catch (e) { if (!(e instanceof Refused)) throw e; return you({ me, token, tab: path === '/account/name' ? '' : 'access', error: e.message, status: e.status }); }
       if (path === '/account/people') {
         if (!me.may.includes('manage-people')) return forbidden();
         try {
@@ -107,9 +107,26 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       const r = await signIn.finishProvider({ id: back[1], flow, state: url.searchParams.get('state'), code: url.searchParams.get('code'), current: me?.person.id });
       return r.flow ? redirect('/account/code', cookie(FLOW, r.flow, FLOW_MS)) : enter(r);
     }
-    if (route === 'GET /account' || route === 'GET /account/') return me ? accountPage() : needSignIn();
+    if (route === 'GET /account' || route === 'GET /account/') return redirect('/you/');
     if (route === 'GET /account/people') return !me ? needSignIn() : me.may.includes('manage-people') ? peoplePage() : forbidden();
     return notFound();
+  }
+
+  /** The You page. Signed in or not; the tabs about an account ask for one. */
+  async function you({ me, token, tab, error, status }) {
+    const o = { tab, me, error, groups, providers };
+    if (me && tab === '' && me.person.entry && content) o.byline = await content.byline(me);
+    if (me && tab === 'contributing') o.mine = content && me.may.includes('open-drafts') ? (await content.list(me)).filter(e => e.mine && !['groups', 'settings'].includes(e.collection)) : [];
+    if (me && tab === 'access') Object.assign(o, { methods: await people.methods(me.person.id), sessions: await people.sessions(me.person.id, token) });
+    return respond(youPage(o), status);
+  }
+  async function youAt(request, path) {
+    const token = cookies(request)[SESSION], me = await people.whoami(token), tab = /^\/you(?:\/(?:([a-z]+)\/?)?)?$/.exec(path)?.[1] ?? '';
+    const ask = () => redirect('/account/sign-in?to=' + encodeURIComponent(path));
+    if (path === '/you/data.json') return me ? respond(JSON.stringify(await people.about(me.person.id, token), null, 2), 200, 'application/json; charset=utf-8') : ask();
+    if ((tab === '' && !/^\/you\/?$/.test(path)) || !isTab(tab)) return notFound();
+    if (!path.endsWith('/')) return redirect(path + '/');
+    return !me && needsAccount(tab) ? ask() : you({ me, token, tab });
   }
 
   /** The CMS's own requests, in JSON: GET and PUT /cms/api/entry/<collection>/<slug>. */
@@ -171,6 +188,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const url = new URL(request.url), path = canonicalPath(url.pathname);
     if (path === null) return respond(pages.noticePage('Bad address', 'This address can\'t be read.'), 400);
     if (/^\/account(\/|$)/i.test(path)) return account(request, path);
+    if (/^\/you(\/|$)/.test(path) && (request.method === 'GET' || request.method === 'HEAD')) return youAt(request, path);
     if (content && path.startsWith('/cms/api/')) return api(request, path);
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);

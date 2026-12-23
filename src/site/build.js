@@ -7,6 +7,7 @@ import { html, trusted } from '../html.js';
 import { addressOf } from '../content/access.js';
 import { visibilityOf } from '../content/entries.js';
 import { cover } from './cover.js';
+import { BUILT_IN, menuItem } from '../content/menu.js';
 import { FIGURE, readFigure } from '../content/figure.js';
 import { pictureLinks, sizeIn } from '../content/pictures.js';
 
@@ -60,18 +61,25 @@ export function buildSite({ site, groups, entries, render, now, origin, pictures
   const newest = (a, b) => (b.at ?? 0) - (a.at ?? 0) || a.title.localeCompare(b.title), ordered = (a, b) => a.order - b.order || a.title.localeCompare(b.title);
   const articles = all('articles').sort(newest), people = all('people').sort((a, b) => a.title.localeCompare(b.title));
   const tags = all('tags').map(t => ({ ...t, articles: articles.filter(a => a.tags.includes(t.slug)) })).sort(ordered), pages = all('pages').sort(ordered);
-  const personOf = id => people.find(p => p.slug === id), tagOf = id => tags.find(t => t.slug === id), menu = pages.filter(p => p.menu === true);
+  const personOf = id => people.find(p => p.slug === id), tagOf = id => tags.find(t => t.slug === id), menu = [];
+  // The menu from the settings; without one, the lists and any page that asks to be in it. It names only what everyone may see.
+  const places = new Map([...BUILT_IN, ['/', 'Front page'], ...groups.list.filter(g => g.gate).map(g => [g.gate, g.label]), ...[...articles, ...tags, ...people, ...pages].map(e => [e.address, e.title.replace(` ${name}`, '')])]);
+  for (const text of Array.isArray(settings.menu) ? settings.menu : [...BUILT_IN.slice(0, 3).map(([to]) => to), ...pages.filter(p => p.menu === true).map(p => p.address)]) {
+    const item = menuItem(text), here = item?.to.startsWith('/');
+    if (!item || (here && !places.has(item.to))) problems.push(`The menu's "${text}" isn't a page everyone can see, so it's left out.`);
+    else menu.push([item.to, item.label ?? places.get(item.to)]);
+  }
 
   const layout = ({ title, description, address, active, body, wide = false, index = true, image = null, entry = null }) => html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title ? `${title} · ${name}` : `${name}: ${settings.tagline ?? ''}`}</title>
 ${description && html`<meta name="description" content="${description}">`}${!index && html`<meta name="robots" content="noindex">`}
 <meta property="og:site_name" content="${name}"><meta property="og:title" content="${title ?? name}">${description && html`<meta property="og:description" content="${description}">`}<meta property="og:type" content="${entry?.kind === 'articles' ? 'article' : 'website'}">${image && html`<meta property="og:image" content="${origin + image}">`}
-<link rel="canonical" href="${origin + address}"><link rel="alternate" type="application/atom+xml" title="${name}" href="/feed.xml"><link rel="stylesheet" href="/theme/theme.css"><script type="module" src="/theme/site.js"></script></head>
-<body${entry && html` data-edit="${entry.kind}/${entry.slug}"`}><a class="skip" href="#main">Skip to the text</a>
-<header class="top"><a class="name" href="/">${name}</a><nav aria-label="Main">${[['/articles/', 'Articles'], ['/tags/', 'Tags'], ['/people/', 'People'], ...menu.map(p => [p.address, p.title.replace(` ${name}`, '')])].map(([to, label]) => html`<a href="${to}"${active === to && html` aria-current="page"`}>${label}</a>`)}</nav>
+<link rel="canonical" href="${origin + address}"><link rel="alternate" type="application/atom+xml" title="${name}" href="/feed.xml"><link rel="stylesheet" href="/theme/theme.css"><script src="/theme/look.js"></script><script type="module" src="/theme/site.js"></script></head>
+<body${entry && html` data-edit="${entry.kind}/${entry.slug}"`}${entry?.kind === 'articles' && entry.listed && html` data-save="${entry.title}"`}><a class="skip" href="#main">Skip to the text</a>
+<header class="top"><a class="name" href="/">${name}</a><nav aria-label="Main">${menu.map(([to, label]) => html`<a href="${to}"${active === to && html` aria-current="page"`}>${label}</a>`)}</nav>
 <div class="tools"><a href="/search/">Search</a><a id="account" href="/account/sign-in">Sign in</a></div></header>
 <main id="main"${wide && html` class="wide"`}>${body}</main>
-<footer><p><strong>${name}</strong> ${settings.tagline}</p><p>${settings.footer}</p><p>${pages.map(p => html`<a href="${p.address}">${p.title}</a> `)}<a href="/feed.xml">Feed</a></p></footer></body></html>`;
+<footer><p><strong>${name}</strong> ${settings.tagline}</p><p>${settings.footer}</p><p>${pages.map(p => html`<a href="${p.address}">${p.title}</a> `)}<a href="/feed.xml">Feed</a> <a href="/you/appearance/">Appearance</a></p></footer></body></html>`;
 
   const picture = a => (typeof a.image === 'string' && /^(\/(?!\/)|https:\/\/)/.test(a.image) ? shown(a.image, a.gate) : `${a.address}cover.svg`);
   const chips = (a, max = 9) => { const mine = a.tags.map(tagOf).filter(Boolean).slice(0, max); return mine.length > 0 && html`<ul class="chips" aria-label="Tags">${mine.map(t => html`<li><a href="${t.address}">${t.title}</a></li>`)}</ul>`; };

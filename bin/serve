@@ -29,7 +29,8 @@ say() { printf '\033[1m%s\033[0m\n' "$*"; }
 start="$(git -C "$CMS_ROOT" branch --show-current)"
 finish() {
   [[ -n "${server:-}" ]] && kill "$server" 2>/dev/null
-  if [[ -n "$start" && "$(git branch --show-current)" != "$start" && -z "$(git status --porcelain --untracked-files=no)" ]]; then
+  # Only if this moved you, and you haven't moved since.
+  if [[ -n "$start" && -n "${moved:-}" && "$(git branch --show-current)" == "$moved" && "$moved" != "$start" && -z "$(git status --porcelain --untracked-files=no)" ]]; then
     git switch --quiet "$start" && say "Back on $start."
   fi
   rm -rf "$CMS_SERVE_COPY"
@@ -55,12 +56,14 @@ if [[ -n "$branch" ]]; then
   git fetch --quiet origin "$branch"
   if git show-ref --verify --quiet "refs/heads/$branch"; then
     git switch --quiet "$branch"
+    moved="$branch"
     if ! git merge --ff-only --quiet "origin/$branch"; then
       say "Your copy of $branch has commits GitHub doesn't, so it wasn't updated. Showing it as it is."
     fi
   else
     git switch --quiet --track "origin/$branch"
   fi
+  moved="$branch"
 fi
 say "Branch: $(git branch --show-current) at $(git log -1 --format='%h %s')"
 

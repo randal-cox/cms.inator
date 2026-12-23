@@ -87,7 +87,7 @@ test('adding and removing ways to sign in', async () => {
   const site = newSite(), mia = newBrowser(site), bob = newBrowser(site);
   await mia.signIn('mia@example.org'); await bob.signIn('bob@example.org');
   await mia.with('github', 'mia@work.example', { form: { link: '1' }, subject: 'gh-9' });
-  assert.match((await mia.get('/account')).text, /mia@work\.example/);
+  assert.match((await mia.get('/you/access/')).text, /mia@work\.example/);
   assert.equal((await bob.with('github', 'x@example.org', { form: { link: '1' }, subject: 'gh-9' })).status, 409, 'never taken from its owner');
 
   assert.equal((await mia.post('/account/remove-method', { provider: 'email', subject: 'mia@example.org' })).status, 400, 'the last email stays');
@@ -95,7 +95,7 @@ test('adding and removing ways to sign in', async () => {
   await mia.post('/account/code', { code: site.mail.last('mia@home.example') });
   assert.equal((await mia.post('/account/remove-method', { provider: 'email', subject: 'mia@example.org' })).status, 303);
   await bob.post('/account/remove-method', { provider: 'email', subject: 'mia@home.example' });
-  assert.match((await mia.get('/account')).text, /mia@home\.example/, 'only your own');
+  assert.match((await mia.get('/you/access/')).text, /mia@home\.example/, 'only your own');
 });
 
 test('adding a way to sign in can\'t be finished after signing out', async () => {

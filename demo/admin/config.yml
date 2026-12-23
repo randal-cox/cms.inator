@@ -83,4 +83,5 @@ collections:
       - { name: title, label: Site name, widget: string, required: true }
       - { name: tagline, label: Tagline, widget: string, required: false }
       - { name: description, label: Description, widget: text, required: false, hint: "For search engines and feeds." }
+      - { name: menu, label: Menu, widget: list, required: false, hint: "Pages in the site's menu, in order. For another site, type: Shop | https://shop.example/" }
       - { name: footer, label: Footer, widget: string, required: false }

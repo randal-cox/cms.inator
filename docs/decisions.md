@@ -106,7 +106,22 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 49. **Alt text, credit, and licence stay in the text, with each figure,** not in a second record beside the picture. The
     PRD asks for a record; this is simpler, and can become one. Covers are treated as decoration, with no alt text.
 
+## The You page and the menu (23 Dec 2026)
+
+50. **The You page is at `/you/`,** with a tab at each address, and replaces the account page. `/account` leads there.
+    No group can use `/you/` as its private area.
+51. **Reading and Appearance work without signing in,** and stay in the browser: nothing is sent to the server. The tab
+    is "Reading", not "Reading & citations", until public pages have citations to collect.
+52. **"Save for later" isn't offered on restricted articles,** so their titles aren't left on a shared computer.
+53. **People can download what we keep about them.** It has no one else's details: a role's history doesn't say who
+    changed it. Closing your own account isn't built yet.
+54. **The menu is a list in the site's settings,** which only admins can change. It holds pages here, or words and a
+    secure address elsewhere. A page not everyone can see is left out and reported, so the menu can't reveal its title.
+55. **The editor's colours still follow the device,** not the Appearance tab, because its styles are draft.inator's.
+
 ## Still open
+
+- **Closing an account,** and an admin removing a person.
 
 - **Deleting unused pictures,** and cropping or rotating in the CMS.
 

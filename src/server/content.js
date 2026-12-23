@@ -5,6 +5,7 @@ import { addressOf } from '../content/access.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { standing } from '../site/build.js';
+import { menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { figuresIn } from '../content/figure.js';
 import { PublishRefused, SaveConflict } from './github.js';
@@ -85,6 +86,15 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
   }
 
+  /** This person's own page: { title, address, edit }, or null. */
+  async function byline(me) {
+    const c = site.people && site.collection(site.people); if (!c || !me.person.entry || !site.pathOf(c, me.person.entry)) return null;
+    try {
+      const e = await open(me, c.name, me.person.entry), v = fieldsOf(c, e.text);
+      return { title: String(v.title ?? v.name ?? e.slug), address: e.address, edit: e.mayEdit && me.may.includes('open-drafts') ? `/cms/edit/${c.name}/${e.slug}` : null };
+    } catch (e) { if (e instanceof Refused) return null; throw e; }
+  }
+
   /** An entry's versions, for someone who may open it as it is now. */
   async function history(me, name, slug) {
     const now = await open(me, name, slug);
@@ -118,6 +128,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (before.length && !before.every(v => mayEdit(me, v))) throw new Refused('You can\'t edit this entry. Ask one of its authors or a curator.', 403);
     if (!before.length) {
       if (!at.of.create) throw new Refused(`New entries can't be added to ${at.of.label}.`, 403);
+      if (/^\/(account|you|cms|theme|sim)\//.test(at.of.address?.replaceAll('{slug}', slug.toLowerCase()) ?? '')) throw new Refused(`"${slug}" is an address the site uses itself. Choose another.`);
       if (!mayEdit(me, after)) throw new Refused('Add yourself to the authors, so you can go on editing this. If you can\'t find yourself there, ask an admin to link your account to your page.', 403);
     }
     if (restore !== undefined && text === now.text) throw new Refused('That version is the same as the current one.');
@@ -125,6 +136,10 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (v.problem) throw new Refused(`"visibility" ${v.problem}.`);
     const unknown = v.groups.filter(g => !groups.get(g));
     if (unknown.length) throw new Refused(`"visibility" names a group that doesn't exist: ${unknown.join(', ')}.`);
+    if (at.of.name === 'settings' && after.entry.values.menu !== undefined) {
+      const bad = [].concat(after.entry.values.menu ?? []).find(x => !menuItem(x));
+      if (bad !== undefined) throw new Refused(`The menu can't use "${bad}". Give an address on this site, such as /tags/, or words and a web address: Shop | https://shop.example/`);
+    }
     if (at.of.folder === site.groupsFolder) {
       try { createGroups({ ...groups.definitions, [slug]: parseGroup(slug, text) }); } catch (e) { throw new Refused(e.message); }
     }
@@ -234,7 +249,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
     for (const e of await list(me)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
     return { me: { person: me.person, may: me.may }, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
-      collections: collections(me).map(({ name, label, one, kind, fields, create }) => ({ name, label, one, kind, fields, create })) };
+      collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address })) };
   }
-  return { open, save, act, media, picture, history, version, list, describe, collections };
+  return { open, byline, save, act, media, picture, history, version, list, describe, collections };
 }
