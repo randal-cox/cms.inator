@@ -220,15 +220,16 @@ export function mountEntry(root, o) {
   const previewLink = () => { const a = el('a', { href: previewAt(), target: '_blank' }, 'Preview'); a.addEventListener('click', look); return a; };
   const showPr = () => prLink.replaceChildren(...(slug && o.preview ? [previewLink()] : []), ...(slug ? [el('a', { href: historyAt() }, 'History')] : []), ...(pr ? [el('a', { href: pr.url, target: '_blank', rel: 'noopener' }, `${{ review: 'In review', ready: 'Approved' }[pr.stage] ?? 'Draft'} (#${pr.number})`)] : []));
   const ask = (message, ...actions) => { notice.replaceChildren(el('p', { role: 'alert' }, message), ...actions.map(([label, act]) => { const b = el('button', { type: 'button' }, label); b.addEventListener('click', act); return b; })); notice.hidden = false; };
-  const whole = () => joinFrontMatter({ frontMatter: parts.frontMatter, body: article ? article.text : parts.body });
+  const whole = () => { if (panel) parts.frontMatter = panel.sync(); return joinFrontMatter({ frontMatter: parts.frontMatter, body: article ? article.text : parts.body }); };
   const leadName = () => ['title', 'name', 'label'].find(n => o.collection.fields.some(f => f.name === n));
   const values = () => (data ? readYaml : readFrontMatter)(parts.frontMatter).values;
   const titled = () => String(values()[leadName()] || slug);
 
   function draw(t) {
-    parts = split(t);
+    panel = null; parts = split(t);
     const v = values();
     panel = drawDetails(host, { fields: fieldsFor(o.collection, o.site, v), frontMatter: parts.frontMatter, data, entries: o.site.entries, collection: o.collection.name, slug, images: o.editorOptions?.images, upload: o.upload,
+      write: mayEdit && o.draft && ((at, x) => o.draft.mountEditor(at, { ...o.editorOptions, ...x, storageKey: null })),
       change(fm) { parts.frontMatter = fm; if (isNew && !slugTouched && !slug) address.value = slugFrom(String(values()[leadName()] ?? '')); check(); } });
     if (data) return;
     if (!mayEdit) { const a = el('article', { class: 'di-article ' + (o.editorOptions?.previewClass ?? '') }); a.innerHTML = o.draft.renderArticle(parts.body, o.editorOptions).html; text.classList.add('di-editor', 'cms-read'); text.replaceChildren(a); return; }

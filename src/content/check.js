@@ -28,8 +28,10 @@ function leftToDo(text) {
  */
 export function findUnfinished({ collection, entry, render = null, place = () => null, named = null, works = null }) {
   const out = new Set(), say = m => out.add(m), { values, body } = entry;
-  if (collection.kind !== 'data') {
-    if (!body.trim()) say('There\'s no text yet.');
+  if (collection.kind !== 'data' && !body.trim()) say('There\'s no text yet.');
+  // The text, and any field with Markdown in it, such as a bio.
+  for (const text of [...(collection.kind !== 'data' ? [body] : []), ...longTexts(collection, values)]) read(text);
+  function read(body) {
     const figures = [...body.matchAll(FIGURE)].map(m => readFigure(m[1]));
     // An alt that's there but empty says the picture is only for show.
     for (const f of figures) if (f.alt === undefined) say(`The picture "${called(f.src)}" has no description, for people who can't see it.`);
@@ -75,6 +77,9 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
   }
   return [...out];
 }
+
+/** What an entry's fields say in Markdown: the `markdown` widget, on fields other than the text itself. */
+export const longTexts = (collection, values) => collection.fields.filter(f => f.widget === 'markdown' && f.name !== 'body').map(f => values[f.name]).filter(v => typeof v === 'string' && v.trim());
 
 /**
  * Judges the addresses in one entry's links, from the built site. It knows only the site's own pages, so a file it can't

@@ -373,6 +373,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 151. **Text that would stall or crash the Markdown renderer can't be saved.** One paragraph may have 300 square brackets and 1,000 asterisks or underscores,
     and a line may start 30 quotes or lists deep. Code doesn't count, and there's no limit on length here. If such text arrives through GitHub, the
     build names the entry and says why, instead of hanging.
+152. **A bio, or any longer field with formatting, opens in an editor of its own** (PRD, S4.1). It's for fields with Sveltia's `markdown` widget, which
+    the form used to leave as written. Fields with the `text` widget, such as a summary, stay plain. A site chooses by changing the widget in
+    its `config.yml`; the demo's bios have changed.
+153. **On the demo site, a formatted bio is the text of its person's page.** In lists, search, and descriptions it's plain words, cut at about 240
+    characters. A host site's own templates have to do the same, KR's included. The checks before publishing read these fields too.
 
 ## Still open
 

@@ -156,9 +156,9 @@ const RESERVED = /^(true|false|null|~|yes|no|on|off)$/i;
 const NUMBERISH = /^[-+]?(\d[\d_]*|\d*\.\d+)([eE][-+]?\d+)?$|^0[xo]|^\.(inf|nan)$/i;
 function plainOk(s, flow) {
   return s !== '' && s === s.trim() && !RESERVED.test(s) && !NUMBERISH.test(s) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(s) &&
-    !/: |:$| #|\n|\t/.test(s) && !(flow && /[,[\]{}]/.test(s));
+    !/: |:$| #|[\n\t\r\u0085\u2028\u2029]/.test(s) && !(flow && /[,[\]{}]/.test(s));
 }
-const dq = s => '"' + s.replace(/[\\"]/g, c => '\\' + c).replace(/\n/g, '\\n').replace(/\t/g, '\\t').replace(/\r/g, '\\r') + '"';
+const dq = s => '"' + s.replace(/[\\"]/g, c => '\\' + c).replace(/\n/g, '\\n').replace(/\t/g, '\\t').replace(/\r/g, '\\r').replace(/[\u0085\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) + '"';
 const sq = s => "'" + s.replace(/'/g, "''") + "'";
 function scalar(v, style = 'plain', flow = false) {
   if (v === null || v === undefined) return 'null';
@@ -181,7 +181,9 @@ function writeEntry(old, key, value, nl) {
     }
     return [sep + '[' + value.map(v => scalar(v, 'plain', true)).join(', ') + ']' + comment + nl];
   }
-  if (typeof value === 'string' && (kind === 'text' || /\n/.test(value))) {
+  // Literal text can't start with a space, or end in blank lines, and come back the same. Quoted text can.
+  const literal = typeof value === 'string' && !/^\s|\n\s*\n$|\n[ \t]+$|[\r\u0085\u2028\u2029]/.test(value);
+  if (literal && value !== '' && (kind === 'text' || /\n/.test(value))) {
     const indent = old?.indent ?? '  ';
     const keep = /\n$/.test(value), body = keep ? value.slice(0, -1) : value;
     return [sep + (keep ? '|' : '|-') + comment + nl, ...body.split('\n').map(l => (l ? indent + l : '') + nl)];

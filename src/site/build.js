@@ -12,6 +12,7 @@ import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { CITE, createCite, citeThis } from '../content/cite.js';
 import { FIGURE, readFigure } from '../content/figure.js';
 import { readNotes, withNotes, wordsOf } from '../content/footnotes.js';
+import { longTexts } from '../content/check.js';
 import { tangled } from '../content/tangled.js';
 import { pictureLinks, sizeIn } from '../content/pictures.js';
 import { byWords, longDate, shortDate } from '../content/words.js';
@@ -19,6 +20,8 @@ import { byWords, longDate, shortDate } from '../content/words.js';
 const day = v => { const t = Date.parse(String(v ?? '')); return Number.isNaN(t) ? null : t; };
 const said = longDate;
 const plain = md => md.replace(FIGURE, '').replace(/^[ \t]*(?:([-*_])[ \t]*)(?:\1[ \t]*){2,}$/gm, '').replace(/\s*\{[a-z][^}]*\}/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]*(?:(?:#{1,6}|[-*+]|\d+[.)])[ \t]+|>[ \t]?)+/gm, ' ').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+/** Markdown as plain words; with `most`, up to about that many characters, ending at a whole word. */
+const brief = (md, most = Infinity) => { const t = plain(wordsOf(md).replace(CITE, '')); return t.length <= most ? t : t.slice(0, most).replace(/\s+\S*$/, '') + '…'; };
 const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
 const slugOf = s => s.replace(/<[^>]*>|&[^;]+;/g, '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
@@ -74,18 +77,20 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
     const wanted = preview?.collection === e.collection.name && preview.slug === e.slug;
     if (!e.collection.address || (standing(e.entry, now) !== 'published' && !wanted)) continue;
     const { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), v = visibilityOf(e.entry), x = e.entry.values;
-    const wrong = problem ?? (tangled(e.entry.body) ? `its text ${tangled(e.entry.body)}` : null);
+    // A bio with Markdown in it (the `markdown` widget) is the text of its person's page.
+    const long = longTexts(e.collection, x), bio = !e.entry.body && long.includes(x.bio) ? x.bio.replace(/[\uE000-\uE002]/g, '') : null, knot = [e.entry.body, ...long].map(t => tangled(t ?? '')).find(Boolean);
+    const wrong = problem ?? (knot ? `its text ${knot}` : null);
     if (wrong) { problems.push(`${e.collection.name}/${e.slug}: ${wrong}.`); continue; }
     // What goes in lists comes from the version with the least in it, since a list may have more readers than the page.
     const words = sees => plain(wordsOf(textFor(e.entry.body, sees, (_, t) => wordsOf(t))).trim().replace(CITE, m => citing(m).text)), least = versions.length ? words(versions[0].sees) : '';
     for (const { address, gate, sees } of versions) {
     const fuller = address === versions[0].address ? null : versions[0].address;
     // Each part for some readers only is set off by a pair of marks, for prose() to turn into a box. None of the text can have them.
-    const body = textFor(e.entry.body.replace(/[\uE000-\uE002]/g, ''), sees, (list, t) => `\n\uE000${list.join(' ')}\uE002\n\n${t}\n\n\uE001\n`).trim(), text = words(sees);
+    const body = textFor(e.entry.body.replace(/[\uE000-\uE002]/g, ''), sees, (list, t) => `\n\uE000${list.join(' ')}\uE002\n\n${t}\n\n\uE001\n`).trim() || (bio ?? ''), text = bio === null ? words(sees) : brief(bio);
     // The entry's own fields first, so none of them can stand in for what's decided here (an entry with `listed: true`).
     const was = [].concat(e.entry.unreadable.includes('formerly') ? [] : x.formerly ?? []).map(String).filter(s => site.pathOf(e.collection, s)).map(s => address.replace(e.collection.address.replaceAll('{slug}', e.slug).slice(1), e.collection.address.replaceAll('{slug}', s).slice(1)));
     on.push({ ...x, was, kind: e.collection.name, slug: e.slug, address, fuller, listed: v.kind === 'public' && !fuller, gate, title: String(x.title ?? x.name ?? e.slug), at: day(x.published), body, text,
-      excerpt: x.excerpt ?? x.summary ?? x.bio ?? least.slice(0, 180), minutes: Math.max(1, Math.round(text.split(' ').length / 220)), authors: [].concat(x.authors ?? []).map(String), tags: [].concat(x.tags ?? []).map(String), order: x.order ?? 999 });
+      excerpt: x.excerpt ?? x.summary ?? (bio === null ? x.bio : brief(bio, 240)) ?? least.slice(0, 180), minutes: Math.max(1, Math.round(text.split(' ').length / 220)), authors: [].concat(x.authors ?? []).map(String), tags: [].concat(x.tags ?? []).map(String), order: x.order ?? 999 });
     }
   }
   const all = (kind, listed = true) => on.filter(e => e.kind === kind && (!listed || e.listed));
@@ -94,7 +99,7 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
   const tags = all('tags').map(t => ({ ...t, articles: articles.filter(a => a.tags.includes(t.slug)) })).sort(ordered), pages = all('pages').sort(ordered);
   // A series is an ordered list of articles. A part someone may not read isn't named or counted, except behind the gate it's behind itself.
   const partsOf = (s, gate) => [...new Set([].concat(s.parts ?? []).map(String))].map(slug => articles.find(a => a.slug === slug) ?? (gate && on.find(e => e.kind === 'articles' && e.slug === slug && !e.fuller && e.gate?.id === gate.id))).filter(Boolean);
-  const series = all('series').sort(ordered), everything = [...articles, ...tags, ...series, ...people, ...pages], written = everything.filter(e => e.kind !== 'people');
+  const series = all('series').sort(ordered), everything = [...articles, ...tags, ...series, ...people, ...pages], written = everything.filter(e => e.kind !== 'people' || e.body);
   const seriesWith = a => on.filter(s => s.kind === 'series' && (s.listed || (a.gate && !s.fuller && s.gate?.id === a.gate.id))).sort(ordered).map(s => ({ s, parts: partsOf(s, a.gate) })).filter(({ parts }) => parts.some(p => p.slug === a.slug));
   const personOf = id => people.find(p => p.slug === id), tagOf = id => tags.find(t => t.slug === id), menu = [];
   // The menu from the settings; without one, the lists and any page that asks to be in it. It names only what everyone may see.
@@ -110,7 +115,7 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
 
   // Every text, rendered once; and what the ones everyone can find cite, with where.
   const texts = lazy ? new Lazy() : new Map(), cited = new Map();
-  for (const e of on.filter(e => ['articles', 'pages', 'tags', 'series'].includes(e.kind))) { const text = () => prose(e.body, e.gate); texts.set(e.address, lazy ? text : text()); }
+  for (const e of on.filter(e => ['articles', 'pages', 'tags', 'series', 'people'].includes(e.kind))) { const text = () => prose(e.body, e.gate); texts.set(e.address, lazy ? text : text()); }
   for (const e of written.filter(e => e.body.match(CITE))) for (const w of texts.get(e.address).works) { if (!cited.has(w.id)) cited.set(w.id, { ...w, by: [] }); cited.get(w.id).by.push(e); }
   const inOrder = list => [...list].sort((a, b) => byWords(a.sort, b.sort)), sources = ({ works }) => works.length > 0 && html`<section class="sources" aria-labelledby="its-sources"><h2 id="its-sources">Sources</h2><ul>${inOrder(works).map(w => html`<li id="${w.anchor}"><span class="ref">${trusted(w.html)}</span></li>`)}</ul>${cited.size > 0 && html`<p><a href="/sources/">Everything we cite</a></p>`}</section>`;
 
@@ -222,7 +227,7 @@ ${beside.length > 0 && html`<p class="by">Often with ${beside.map(([, x], i) => 
   if (series.length) put('/series/index.html', () => layout({ title: 'Series', description: `Articles from ${name} to read in order.`, address: SERIES[0], active: SERIES[0], wide: true, body: html`<h1>Series</h1><p class="sub">Articles to read in order.</p>${seriesList('h2')}` }));
 
   put('/people/index.html', () => layout({ title: 'People', description: `Who writes ${name}.`, address: '/people/', active: '/people/', body: html`<h1>People</h1><ul class="rows">${people.map(p => html`<li><div><a href="${p.address}">${p.title}</a> <span class="by">${p.role}</span><p>${p.excerpt}</p></div></li>`)}</ul>` }));
-  for (const p of [...people, ...apart('people')]) { const mine = articles.filter(a => a.authors.includes(p.slug)); put(`${p.address}index.html`, () => layout({ title: p.title, description: p.excerpt, address: p.address, active: '/people/', index: p.listed, wide: true, entry: p, body: html`<div class="about"><p class="badge">${p.role ?? 'Writer'}</p><h1>${p.title}</h1><p class="sub">${p.excerpt}</p></div><section><h2>${many(mine.length, 'article')}</h2>${mine.length > 0 && cards(mine)}</section>` })); }
+  for (const p of [...people, ...apart('people')]) { const mine = articles.filter(a => a.authors.includes(p.slug)); put(`${p.address}index.html`, () => layout({ title: p.title, description: p.excerpt, address: p.address, active: '/people/', index: p.listed, wide: true, entry: p, body: html`<div class="about"><p class="badge">${p.role ?? 'Writer'}</p><h1>${p.title}</h1>${p.body ? html`<div class="prose">${texts.get(p.address).body}${sources(texts.get(p.address))}</div>` : html`<p class="sub">${p.excerpt}</p>`}</div><section><h2>${many(mine.length, 'article')}</h2>${mine.length > 0 && cards(mine)}</section>` })); }
 
   // A gate's own front page: what's behind it. It's behind the gate too, so it may name them.
   for (const g of groups.list.filter(g => g.gate)) {

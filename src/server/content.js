@@ -13,7 +13,7 @@ import { tangled } from '../content/tangled.js';
 import { hasWordsOf } from '../content/leaks.js';
 import { figuresIn } from '../content/figure.js';
 import { acceptText, creditText } from '../content/credit.js';
-import { findUnfinished, placesIn } from '../content/check.js';
+import { findUnfinished, longTexts, placesIn } from '../content/check.js';
 import { blobSha, PublishRefused, SaveConflict, toBase64 } from './github.js';
 import { copyFile } from './export.js';
 import { Refused } from './people.js';
@@ -147,6 +147,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { notes: await notes.on(at) };
   }
 
+  const knotIn = ({ collection, entry }) => [entry.body ?? '', ...longTexts(collection, entry.values)].map(tangled).find(Boolean);
   /** People whose own page isn't for everyone. A page made for someone who can't open it mustn't name them either. */
   const hiddenPeople = list => list.filter(e => e.collection.name === 'people' && visibilityOf(e.entry).kind !== 'public').map(e => e.slug);
   const previewable = of => !!of.address || of.name === 'settings';
@@ -162,7 +163,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const entry = readEntry(at.of, seen.text), mine = picturesOf(seen.text), { versions, problem } = at.of.address ? versionsOf(groups, at.of, slug, entry) : { versions: [{ address: '/', gate: null }] };
     const now = versions.find(v => (v.gate?.id ?? '') === as) ?? versions[0], address = now?.address;
     if (problem) throw new Refused(`This can't be shown: ${problem}.`);
-    const knot = tangled(entry.body ?? ''); if (knot) throw new Refused(`This can't be shown: its text ${knot}.`);
+    const knot = knotIn({ collection: at.of, entry }); if (knot) throw new Refused(`This can't be shown: its text ${knot}.`);
     const { files } = buildSite({ site, groups, entries: [...entries, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin, lazy: true, unnamed: hiddenPeople(rest),
       preview: { collection: at.of.name, slug, versions: versions.map((v, i) => ({ label: v.gate?.label ?? 'Everyone', href: `?as=${i ? v.gate.id : ''}`, now: v === now })), back: `/cms/edit/${name}/${encodeURIComponent(slug)}`, pictureAt: p => (mine.includes(p) ? `/cms/media/${name}/${encodeURIComponent(slug)}/${p.slice(site.media.address.length + 1)}` : null) } });
     const html = files.get(`${address}index.html`), cover = files.get(`${address}cover.svg`);
@@ -433,7 +434,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   async function exported(me, name, slug, { id = null, as = '' } = {}) {
     const at = locate(name, slug); if (!render || !at.of.address || at.of.kind === 'data') throw new Refused('This has no text of its own to export.', 404);
     const saved = await version(me, name, slug, id); if (saved.text === null) throw new Refused('The entry wasn\'t there in that version.', 409);
-    const entry = readEntry(at.of, saved.text), { versions, problem } = versionsOf(groups, at.of, slug, entry); if (problem) throw new Refused(`This version can't be exported: ${problem}.`); const knot = tangled(entry.body ?? ''); if (knot) throw new Refused(`This version can't be exported: its text ${knot}.`);
+    const entry = readEntry(at.of, saved.text), { versions, problem } = versionsOf(groups, at.of, slug, entry); if (problem) throw new Refused(`This version can't be exported: ${problem}.`); const knot = knotIn({ collection: at.of, entry }); if (knot) throw new Refused(`This version can't be exported: its text ${knot}.`);
     const mine = versions.find(v => (v.gate?.id ?? '') === as); if (!mine) throw new Refused('This version has no page for those readers. Choose again.');
     const rest = (await onSite()).filter(e => !(e.collection === at.of && e.slug === slug)), others = rest.filter(e => (visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }))), pictures = picturesOf(saved.text), mark = `/cms-copy-${crypto.randomUUID()}/`, marked = new RegExp(` src="${mark}(\\d+)"`, 'g');
     const built = buildSite({ site, groups, entries: [...others, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin, lazy: true, unnamed: hiddenPeople(rest), preview: { collection: name, slug, back: '', pictureAt: p => (pictures.includes(p) ? `${mark}${pictures.indexOf(p)}` : null) } });
@@ -492,7 +493,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     // Nor is anything saved that has nowhere safe to go, or a part for some readers that can't be told apart. The whole site would wait for it to be put right.
     const split = versionsOf(groups, at.of, slug, after.entry).problem;
     if (split) throw new Refused(`This can't be saved yet: ${split}.`);
-    const knot = tangled(after.entry.body ?? ''); if (knot) throw new Refused(`This can't be saved yet: its text ${knot}.`);
+    const knot = knotIn(after); if (knot) throw new Refused(`This can't be saved yet: its text ${knot}.`);
     if (at.of.name === 'settings' && after.entry.values.menu !== undefined) {
       const bad = [].concat(after.entry.values.menu ?? []).find(x => !menuItem(x));
       if (bad !== undefined) throw new Refused(`The menu can't use "${bad}". Give an address on this site, such as /tags/, or words and a web address: Shop | https://shop.example/`);

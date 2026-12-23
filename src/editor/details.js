@@ -7,7 +7,7 @@ import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../conte
 import { picker } from './picker.js';
 
 // Widgets the panel edits. Anything else (object, code, map, a list of objects, a site's own widget) is kept as is.
-const EDITED = new Set(['string', 'text', 'number', 'boolean', 'datetime', 'date', 'select', 'relation', 'list', 'image', 'file']);
+const EDITED = new Set(['string', 'text', 'number', 'boolean', 'datetime', 'date', 'select', 'relation', 'list', 'image', 'file', 'markdown']);
 
 /**
  * The fields the panel shows, from a collection's fields: defaults filled in (widget `string`, required true, as in
@@ -151,16 +151,18 @@ const article = w => (/^[aeiou]/i.test(w) ? 'an ' : 'a ') + w;
  * @param {string} [options.slug]  The page's own slug, so it isn't its own sibling.
  * @param {Array<{label, path, url?}>} [options.images]  Images an image field can offer.
  * @param {(file: File) => string} [options.upload]  Takes a new image, adds it to `images`, and gives its path. Adds an Upload button.
- * @returns {{ show(problems: Array<{name, message}>): void, values(): object }}
+ * @param {(host: HTMLElement, o: { label, text }) => { text: string, focus(): void }} [options.write]  Opens an editor for a longer
+ *   text with Markdown in it, such as a bio (the `markdown` widget, on a field that isn't the body). Without it, a plain box.
+ * @returns {{ sync(): string, show(problems: Array<{name, message}>): void, values(): object }}
  */
-export function drawDetails(host, { fields, frontMatter, change, entries = {}, collection = null, slug = null, images = [], upload = null, data = false }) {
+export function drawDetails(host, { fields, frontMatter, change, entries = {}, collection = null, slug = null, images = [], upload = null, data = false, write = null }) {
   let fm = frontMatter;
   const start = (data ? readYaml : readFrontMatter)(fm);
   const had = new Set(start.order);
   const values = { ...start.values };
   const shown = panelFields(fields).filter(f => f.widget !== 'hidden');
   const siblings = (collection && entries[collection] || []).filter(e => !slug || e.slug !== slug);
-  const errors = {};
+  const errors = {}, writers = [];
   host.textContent = '';
   host.classList.add('di-fields');
 
@@ -194,8 +196,26 @@ export function drawDetails(host, { fields, frontMatter, change, entries = {}, c
       field.append(...[el('label', { for: id, class: 'di-top-label' }, [document.createTextNode(f.label), req]), input, hint, err].filter(Boolean));
       top.append(field); continue;
     }
+    // Text with Markdown in it: one line of it, and an editor of its own when wanted, which stays once it's open.
+    if (!kept && f.widget === 'markdown' && write) {
+      const place = el('div', { id, class: 'cms-long', role: 'group', 'aria-label': f.label, 'aria-describedby': describedBy, hidden: true }), peek = el('span', { class: 'di-peek' });
+      const toggle = el('button', { type: 'button', class: 'di-disclose', 'aria-expanded': 'false', 'aria-controls': id }, [el('span', { class: 'di-disclose-label' }, [document.createTextNode(f.label), req]), peek]);
+      const drawPeek = () => { const now = String(values[f.name] ?? '').trim(); peek.textContent = now ? now.replace(/\s+/g, ' ') : `Add ${article(f.label.toLowerCase())}`; peek.classList.toggle('di-none', !now); };
+      let mine = null; drawPeek();
+      toggle.addEventListener('click', () => {
+        const opening = place.hidden; sync();
+        place.hidden = !opening; toggle.setAttribute('aria-expanded', String(opening)); peek.hidden = opening;
+        if (!opening) { drawPeek(); return; }
+        // Only what's typed is a change: `was` is the text as the editor gives it back, untouched.
+        if (!mine) { const editor = write(place, { label: f.label, text: String(v ?? '') }); writers.push(mine = { name: f.name, editor, was: editor.text }); }
+        mine.editor.focus?.();
+      });
+      field.classList.add('di-text');
+      field.append(...[toggle, place, hint, err].filter(Boolean));
+      top.append(field); continue;
+    }
     // Longer text: one line of it, opened when wanted.
-    if (!kept && f.widget === 'text') {
+    if (!kept && (f.widget === 'text' || f.widget === 'markdown')) {
       const area = el('textarea', { id, rows: 3, 'aria-describedby': describedBy, hidden: true });
       area.value = v == null ? '' : String(v);
       const peek = el('span', { class: 'di-peek' });
@@ -283,8 +303,17 @@ export function drawDetails(host, { fields, frontMatter, change, entries = {}, c
     el('span', { class: 'di-prop-label', text: 'Other fields' }),
     el('div', { class: 'di-prop-value' }, [el('span', { class: 'di-kept', text: extra.join(', ') + ' · kept as written' })])]));
 
+  /** The front matter with what's in the open editors. They don't say when their text changes, so whoever needs it asks. */
+  function sync() {
+    for (const w of writers) {
+      const now = w.editor.text; if (now === w.was) continue;
+      w.was = values[w.name] = now; fm = applyDetail(fm, w.name, now, had.has(w.name), data);
+      errors[w.name].textContent = ''; errors[w.name].hidden = true;
+    }
+    return fm;
+  }
   return {
-    values: () => ({ ...values }),
+    sync, values: () => ({ ...(sync(), values) }),
     /** One line for the closed panel: "Masks in ritual · Mara Ellison · 2026-11-21 · draft". */
     peek() {
       const text = (f, x) => {

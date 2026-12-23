@@ -56,7 +56,7 @@ collections:
     fields:
       - { name: name, label: Name, widget: string, required: true }
       - { name: role, label: Role, widget: string, required: false }
-      - { name: bio, label: About, widget: text, required: false }
+      - { name: bio, label: About, widget: markdown, required: false }
       - { name: draft, label: Off the site, widget: hidden, required: false }
   - name: pages
     label: Pages

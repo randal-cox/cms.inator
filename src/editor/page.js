@@ -70,7 +70,9 @@ try {
   // What was done just before the page opened again, said once.
   const DID = 'cms:did', did = sessionStorage.getItem(DID); sessionStorage.removeItem(DID);
   const titlePage = () => { document.title = `${editor.title || 'New ' + collection.one.toLowerCase()} · Editing`; };
-  const editor = mountEntry(root, { ...entry, did, collection, slug, site, draft: { mountEditor, renderArticle }, editorOptions: { openFiles: true, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
+  // Each editor takes the news of an upload for itself as it opens. The page's own way of hearing it has to stay.
+  const mountOne = (at, options) => { const was = forms.onUpload, e = mountEditor(at, options); if (was) forms.onUpload = was; return e; };
+  const editor = mountEntry(root, { ...entry, did, collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { openFiles: true, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
     note: site.notes && (text => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })),
     check: async () => (await ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/check`)).found,
     preview: entry.preview ?? collection.preview,
