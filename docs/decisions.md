@@ -24,7 +24,33 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 11. **Our own simulator** (question 8), using the SQLite that comes with Node, so real SQL runs in the tests. Node still
     calls it experimental. Checking against Cloudflare's own runtime is still to do, before the first deployment.
 
+## Saving, and who may edit what (day 2, 23 Dec 2026)
+
+12. **The site describes itself in two files:** Sveltia's own `admin/config.yml`, read unchanged, and a short `cms.yml`
+    for the rest (where groups are, which collection is people, page addresses, and GitHub names for CODEOWNERS).
+13. **A strict YAML reader of our own** for those files, so there's no package to install. It refuses what it doesn't
+    understand, naming the line.
+14. **Contributors edit only their own entries:** where they're in `authors` or `editors`, or it's their own page.
+    Curators edit others'. A new entry must name its writer as an author.
+15. **An unreviewed draft can't widen access.** Who may open or edit is judged by the published entry and the draft
+    together, and both must allow it.
+16. **A restricted entry looks like one that doesn't exist** to people who can't open it.
+17. **Commits carry the person's name and a made-up address** (`<id>@users.noreply.<site>`), never their real email.
+    Someone with no name must add one before saving.
+18. **An admin links an account to a person's public page,** since that lets them edit it.
+19. **Whoever can edit groups can open any gate,** so the site refuses to start unless that collection needs
+    `manage-people`. A change that would break the groups can't be saved.
+20. **A restricted page lives behind its group's gate:** `/curators/essays/x/`. If an entry names several groups, one gate
+    must open for exactly those; otherwise the check says so.
+21. **The leak check** looks for restricted pages, links, addresses in sitemaps, feeds, and search indexes, and any eight
+    words in a row from a restricted entry. Links to a gate's front page are allowed. It can't read text inside images
+    or PDFs.
+22. **An old branch left after merging starts afresh,** unless it holds work that never reached a pull request.
+
 ## Still open
+
+- **Publishing from the site.** Merging still happens on GitHub. People without a GitHub account will need a Publish
+  button, and that means deciding how the App may merge.
 
 - **Which service emails the codes** (question 7). Nothing needs it until there's a real site.
 - **The licence.** `yaml.js` came from draft.inator, which is MIT. This repository has none yet.

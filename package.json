@@ -5,10 +5,18 @@
   "description": "A content layer for git-based static sites: entries, people, and who may do what.",
   "type": "module",
   "author": "Randal Cox",
-  "repository": { "type": "git", "url": "git+https://github.com/randal-cox/cms.inator.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/randal-cox/cms.inator.git"
+  },
   "scripts": {
     "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js",
     "demo": "node --disable-warning=ExperimentalWarning scripts/demo.js"
   },
-  "engines": { "node": ">=22.13" }
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "cms-inator": "tools/cli.js"
+  }
 }

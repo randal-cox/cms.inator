@@ -53,6 +53,7 @@ export const peoplePage = ({ people, groups, error }) => page('People', html`${p
 <p>Choose the groups each person is in. A change works at once. Some groups include others; those are listed too.</p>
 <ul class="plain">${people.map(p => { const all = groups.expand(p.granted), name = p.name || p.emails[0]; return html`<li><strong>${p.name || '(no name yet)'}</strong> <span class="note">${p.emails.join(', ')}</span>
 <div class="row" role="group" aria-label="Groups for ${name}">${groups.list.map(g => { const on = p.granted.includes(g.id); return html`<form method="post" action="/account/people">${hidden('person', p.id)}${hidden('group', g.id)}${hidden('on', on ? '' : '1')}<button aria-pressed="${on}">${g.label}</button></form>`; })}</div>
+<form method="post" action="/account/people" class="row">${hidden('person', p.id)}<label for="entry-${p.id}">Their page</label><input id="entry-${p.id}" name="entry" value="${p.entry ?? ''}" placeholder="none"> <button aria-label="Save the page for ${name}">Save</button></form>
 <p class="note">Can read: ${all.length ? all.map(id => groups.get(id).label).join(', ') : 'public pages only'}</p></li>`; })}</ul>
 <p><a href="/account">Your account</a></p>`);
 

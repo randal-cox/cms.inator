@@ -1,0 +1,14 @@
+# What cms.inator needs to know about this site, beyond Sveltia's own config.
+config: admin/config.yml
+groups: content/groups
+people: people
+addresses:
+  essays: "/essays/{slug}/"
+  people: "/people/{slug}/"
+  topics: "/topics/{slug}/"
+needs:
+  groups: manage-people
+github:
+  owners: ["@example/publishers"]
+  groups: { curators: "@example/curators" }
+  people: { ada: "@example-ada" }

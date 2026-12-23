@@ -1,0 +1,49 @@
+/* cms.inator: what an entry's own fields say about who may see and change it.
+
+     visibility: public            the default. Or: unlisted (public, but in no list), or a group, or [groups]
+     editors: [ada, curators]      people or groups who may edit it, besides its authors and those who may edit others'
+
+   A field we can't read is treated as the stricter answer. No file or network access here; runs anywhere. */
+import { splitFrontMatter } from './frontmatter.js';
+import { readFrontMatter, readYaml } from './yaml.js';
+
+/** An entry's fields and text. `unreadable` lists fields that are there but too complex to read. */
+export function readEntry(collection, text) {
+  const { frontMatter, body } = collection.kind === 'data' ? { frontMatter: text, body: '' } : splitFrontMatter(text);
+  const { values, editable, order } = collection.kind === 'data' ? readYaml(text) : readFrontMatter(frontMatter);
+  const twice = order.filter((k, i) => order.indexOf(k) !== i);
+  return { values, body, unreadable: order.filter(k => !editable[k]).concat(twice) };
+}
+
+const names = v => [].concat(v ?? []).map(String);
+
+/** { kind: 'public' | 'unlisted' | 'groups', groups }. Anything unclear gives groups: [], which nobody is in. */
+export function visibilityOf(entry) {
+  const v = entry.values.visibility;
+  if (entry.unreadable.includes('visibility')) return { kind: 'groups', groups: [], problem: 'can\'t be read' };
+  if (v == null || v === 'public') return { kind: 'public', groups: [] };
+  if (v === 'unlisted') return { kind: 'unlisted', groups: [] };
+  const groups = names(v);
+  if (!groups.length || groups.includes('public') || groups.includes('unlisted')) return { kind: 'groups', groups: [], problem: 'must be public, unlisted, or a list of groups' };
+  return { kind: 'groups', groups };
+}
+
+/** Is this entry this person's own: they're an author, they're named in `editors`, or it's their page? */
+function isOwn(me, { site, collection, slug, entry }) {
+  const mine = me.person.entry;
+  if (site.people && collection.name === site.people) { if (mine && slug === mine) return true; }
+  const readable = key => entry.unreadable.includes(key) ? [] : names(entry.values[key]);
+  const people = [...readable('authors'), ...readable('author'), ...readable('editors')];
+  return (!!mine && people.includes(mine)) || readable('editors').some(g => me.groups.includes(g));
+}
+
+/** May this person see the entry in the CMS? */
+export function mayOpen(me, at) {
+  if (!me?.may.includes('open-drafts')) return false;
+  if (at.collection.needs && !me.may.includes(at.collection.needs)) return false;
+  const v = visibilityOf(at.entry);
+  return v.kind !== 'groups' || v.groups.some(g => me.groups.includes(g)) || isOwn(me, at) || me.may.includes('manage-people');
+}
+
+/** May this person change the entry? Judge by the entry as it's stored now, never by what they sent. */
+export const mayEdit = (me, at) => mayOpen(me, at) && (me.may.includes('edit-others') || isOwn(me, at));

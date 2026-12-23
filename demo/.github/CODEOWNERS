@@ -1,0 +1,6 @@
+# Written by `cms-inator codeowners` from cms.yml and each entry's "editors". Don't edit by hand.
+# On GitHub, the last line that matches a file wins.
+
+* @example/publishers
+
+/content/essays/the-lamp-room.md @example-ada
