@@ -2,14 +2,13 @@
    and forms, with no browser JavaScript. What's shown was already narrowed to what this person may see. */
 import { html } from '../html.js';
 import { PERMISSIONS } from '../content/groups.js';
-import { MAX_AT_ONCE } from './content.js';
+import { titleOf } from './listing.js';
 import { LOOK } from './pages.js';
 
 export const MAY = { 'open-drafts': 'Write drafts', 'edit-others': 'Edit others\' work', 'mark-ready': 'Approve', publish: 'Publish', 'manage-people': 'Manage people, roles, and settings' };
-export const titleOf = e => String(e.values.title ?? e.values.name ?? e.values.label ?? e.slug);
-const day = v => { const t = typeof v === 'number' ? v : Date.parse(String(v ?? '')); return Number.isNaN(t) ? '' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
+export const day = v => { const t = typeof v === 'number' ? v : Date.parse(String(v ?? '')); return Number.isNaN(t) ? '' : new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); };
 const hidden = (name, value) => html`<input type="hidden" name="${name}" value="${value}">`;
-const at = e => `/cms/edit/${e.collection}/${e.slug}`;
+export const at = e => `/cms/edit/${e.collection}/${e.slug}`;
 
 export function shell({ me, collections, groups, active, title, tools, body, error }) {
   const link = (to, label) => html`<li><a href="${to}"${active === to && html` aria-current="page"`}>${label}</a></li>`, admin = me.may.includes('manage-people');
@@ -17,7 +16,7 @@ export function shell({ me, collections, groups, active, title, tools, body, err
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>
 <link rel="stylesheet" href="/account/admin.css">${LOOK}</head><body><a class="skip" href="#main">Skip to the page</a><nav class="side" aria-label="CMS"><a class="home" href="/">View the site</a>
-<ul>${link('/cms/', 'Dashboard')}${link('/cms/to-fix', 'To fix')}</ul>${plain.length > 0 && html`<p class="part" id="part-content">Content</p><ul aria-labelledby="part-content">${plain.map(c => link(`/cms/content/${c.name}`, c.label))}${link('/cms/media', 'Pictures')}</ul>`}
+<ul>${link('/cms/', 'Dashboard')}${link('/cms/to-fix', 'To fix')}</ul>${plain.length > 0 && html`<p class="part" id="part-content">Content</p><ul aria-labelledby="part-content">${link('/cms/all', 'Everything')}${plain.map(c => link(`/cms/content/${c.name}`, c.label))}${link('/cms/media', 'Pictures')}</ul>`}
 ${admin && html`<p class="part" id="part-running">Running it</p><ul aria-labelledby="part-running">${link('/account/people', 'People')}${collections.some(c => c.name === 'groups') && link('/cms/roles', 'Roles')}${collections.length > 0 && link('/cms/activity', 'Activity')}${collections.some(c => c.name === 'settings') && link('/cms/edit/settings/site', 'Settings')}</ul>`}
 <p class="me"><a href="/you/">${me.person.name || 'Your account'}</a><span>${me.groups.length ? me.granted.map(g => groups.get(g)?.label ?? g).join(', ') : 'No role yet'}</span></p></nav>
 <main id="main" tabindex="-1"><header><h1>${title}</h1>${tools}</header>${error && html`<p class="error" role="alert" tabindex="-1" autofocus>${error}</p>`}${body}</main></body></html>`;
@@ -30,7 +29,7 @@ export function standingOf(e) {
   return { published: ['Published', 'good'], scheduled: [`Scheduled for ${day(e.values.published)}`, 'cool'], off: ['Off the site', 'quiet'] }[e.onSite];
 }
 const tag = ([word, tone]) => html`<span class="tag ${tone}">${word}</span>`;
-const marks = (e, groups) => html`${tag(standingOf(e))}${e.onSite && e.draft && html` ${tag([{ draft: 'Changes drafted', review: 'Changes in review', ready: 'Changes approved' }[e.draft.stage], 'warm'])}`}${e.visibility === 'unlisted' && html` ${tag(['Unlisted', 'cool'])}`}${e.visibility === 'groups' && html` ${tag([`Only ${e.groups.map(g => groups.get(g)?.label ?? g).join(', ') || 'nobody'}`, 'lock'])}`}`;
+export const marks = (e, groups) => html`${tag(standingOf(e))}${e.onSite && e.draft && html` ${tag([{ draft: 'Changes drafted', review: 'Changes in review', ready: 'Changes approved' }[e.draft.stage], 'warm'])}`}${e.visibility === 'unlisted' && html` ${tag(['Unlisted', 'cool'])}`}${e.visibility === 'groups' && html` ${tag([`Only ${e.groups.map(g => groups.get(g)?.label ?? g).join(', ') || 'nobody'}`, 'lock'])}`}`;
 
 export function dashboard({ me, collections, groups, entries, now }) {
   const can = p => me.may.includes(p), articles = entries.filter(e => e.collection === 'articles').length ? entries.filter(e => e.collection === 'articles') : entries;
@@ -49,38 +48,6 @@ ${!me.person.name && html`<p class="error">Add your name on <a href="/you/">your
 /** What readers may be tripping on now, in the entries this person may change. */
 export const toFixPage = ({ me, collections, groups, list }) => shell({ me, collections, groups, active: '/cms/to-fix', title: 'To fix', body: html`<p>What readers may trip on, in what's on the site or scheduled and is yours to change. Links to other sites aren't checked.</p>
 ${list.length ? html`<div class="panels fixes">${list.map(e => html`<section><h2><a href="${at(e)}">${titleOf(e)}</a> <span class="note">${collections.find(c => c.name === e.collection)?.one ?? ''}</span></h2><ul>${e.found.map(f => html`<li>${f}</li>`)}</ul></section>`)}</div>` : html`<p class="result">Nothing to fix.</p>`}` });
-
-export function contentPage({ me, collections, groups, entries, of, ask, result, error, gone = [] }) {
-  const every = entries.filter(e => e.collection === of.name), bin = ask.status === 'trash', trashed = every.filter(e => e.trashed).length, all = every.filter(e => e.trashed === bin), has = f => of.fields.some(x => x.name === f), flat = s => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
-  const named = (collection, id) => { const e = entries.find(x => x.collection === collection && x.slug === id); return e ? titleOf(e) : id; };
-  const holds = (e, f, v) => [].concat(e.values[f] ?? []).map(String).includes(v), dated = has('published'), words = flat(ask.q ?? '').split(/\s+/).filter(Boolean);
-  const STATUS = { published: ['Published', e => e.onSite === 'published'], scheduled: ['Scheduled', e => e.onSite === 'scheduled'], off: ['Off the site', e => e.onSite === 'off'], draft: ['Drafts', e => e.draft?.stage === 'draft'], review: ['In review', e => e.draft?.stage === 'review'], ready: ['Approved', e => e.draft?.stage === 'ready'], restricted: ['Restricted', e => e.visibility === 'groups'], mine: ['Mine', e => e.mine], ...((trashed > 0 || bin || me.may.includes('edit-others')) && { trash: [`Trash (${trashed})`, () => true] }) };
-  const test = Object.hasOwn(STATUS, ask.status ?? '') ? STATUS[ask.status][1] : () => true;
-  const shown = all.filter(e => test(e) && (!ask.tag || holds(e, 'tags', ask.tag)) && (!ask.author || holds(e, 'authors', ask.author)) && words.every(w => flat(titleOf(e) + ' ' + e.slug + ' ' + (e.values.excerpt ?? e.values.summary ?? '')).includes(w)));
-  const sort = ask.sort ?? (dated ? 'newest' : 'title'), when = e => Date.parse(e.values.published ?? '') || (e.onSite === null ? Infinity : 0);
-  shown.sort((a, b) => (sort === 'title' ? 0 : (when(b) === when(a) ? 0 : when(b) > when(a) ? 1 : -1) * (sort === 'oldest' ? -1 : 1)) || titleOf(a).localeCompare(titleOf(b)));
-  // Several at once, for those who may publish. One with a draft waiting can't be ticked: this never publishes a draft.
-  const bulk = me.may.includes('publish') && has('draft'), mayPick = e => bulk && e.sha && !e.draft && e.mayEdit, link = more => '?' + new URLSearchParams(Object.entries({ ...ask, ...more }).filter(([, v]) => v));
-  const DO = bin ? [['untrash', 'Take out of the trash']] : [...(has('tags') ? [['tag', 'Add a tag'], ['untag', 'Remove a tag']] : []), ['unpublish', 'Take off the site'], ['republish', 'Put back on the site'], ['trash', 'Move to trash']];
-  const ticked = new Set(ask.all ? shown.filter(mayPick).slice(0, MAX_AT_ONCE) : []);
-  const select = (name, label, options) => html`<label>${label} <select name="${name}"><option value="">Any</option>${options.map(([v, l]) => html`<option value="${v}"${ask[name] === v && html` selected`}>${l}</option>`)}</select></label>`;
-  const used = f => [...new Set(all.flatMap(e => [].concat(e.values[f] ?? []).map(String)))].map(v => [v, named(f === 'authors' ? 'people' : f, v)]).sort((a, b) => a[1].localeCompare(b[1]));
-  const count = id => entries.filter(e => e.collection === 'articles' && holds(e, 'tags', id)).length;
-  return shell({ me, collections, groups, active: `/cms/content/${of.name}`, title: of.label, error, tools: of.create && html`<a class="main" href="/cms/new/${of.name}">New ${of.one.toLowerCase()}</a>`, body: html`
-${result && html`<div class="result" role="status" tabindex="-1" autofocus>${result.done.length > 0 && html`<p><strong>${result.done.length === 1 ? 'Done' : `${result.done.length} done`}:</strong> ${result.done.join(', ')}</p>`}${result.not.length > 0 && html`<p><strong>Not changed:</strong></p><ul>${result.not.map(n => html`<li>${n.title}: ${n.why}</li>`)}</ul>`}</div>`}
-${bin && html`<p>These aren't on the site, and keep their history and their address. Taking one out leaves it off the site until someone puts it back.</p>`}
-<form class="filter" role="search"><label>Find <input type="search" name="q" value="${ask.q ?? ''}"></label>${select('status', 'Status', Object.entries(STATUS).map(([k, [l]]) => [k, l]))}
-${has('tags') && select('tag', 'Tag', used('tags'))}${has('authors') && select('author', 'Author', used('authors'))}
-<label>Sort <select name="sort">${[...(dated ? [['newest', 'Newest'], ['oldest', 'Oldest']] : []), ['title', 'Title']].map(([v, l]) => html`<option value="${v}"${sort === v && html` selected`}>${l}</option>`)}</select></label><button>Show</button>${Object.values(ask).some(Boolean) && html` <a href="/cms/content/${of.name}">Clear</a>`}</form>
-<p class="note" role="status">${shown.length === all.length ? `${all.length} in all` : `${shown.length} of ${all.length}`}</p>
-${shown.length > 0 && html`${bulk && html`<form method="post" id="several" class="filter bulk"><label>With the ticked ones <select name="action" required><option value="">Choose…</option>${DO.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select></label>
-${!bin && has('tags') && html`<label>Tag <select name="tag"><option value="">None</option>${entries.filter(e => e.collection === 'tags' && !e.trashed).map(e => [e.slug, titleOf(e)]).sort((a, b) => a[1].localeCompare(b[1])).map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select></label>`}<button>Do it</button> ${ask.all ? html`<a href="${link({ all: '' })}">Tick none</a>` : html`<a href="${link({ all: '1' })}">${shown.filter(mayPick).length > MAX_AT_ONCE ? `Tick the first ${MAX_AT_ONCE}` : 'Tick all'}</a>`}</form>`}
-<div class="scroll" tabindex="0" role="region" aria-label="${of.label}"><table><thead><tr>${bulk && html`<th scope="col"><span class="sr">Tick</span></th>`}<th scope="col">Title</th><th scope="col">Status</th>${has('authors') && html`<th scope="col">Authors</th>`}${has('tags') && html`<th scope="col">Tags</th>`}${dated && html`<th scope="col">Date</th>`}${of.name === 'tags' && html`<th scope="col">Articles</th>`}<th scope="col"><span class="sr">History</span></th></tr></thead>
-<tbody>${shown.map(e => html`<tr>${bulk && html`<td class="pick">${mayPick(e) && html`<input type="checkbox" form="several" name="pick" value="${e.sha} ${e.slug}" aria-label="${titleOf(e)}"${ticked.has(e) && html` checked`}>`}</td>`}<th scope="row"><a href="${at(e)}">${titleOf(e)}</a>${!e.mayEdit && !e.trashed && html` <span class="note">read only</span>`}</th><td>${marks(e, groups)}</td>${has('authors') && html`<td>${[].concat(e.values.authors ?? []).map(a => named('people', String(a))).join(', ')}</td>`}
-${has('tags') && html`<td>${[].concat(e.values.tags ?? []).map((t, i) => html`${i > 0 && ', '}<a href="?tag=${t}">${named('tags', String(t))}</a>`)}</td>`}${dated && html`<td class="date">${day(e.values.published)}</td>`}${of.name === 'tags' && html`<td><a href="/cms/content/articles?tag=${e.slug}">${count(e.slug)}</a></td>`}<td><a href="/cms/history/${e.collection}/${e.slug}" aria-label="History of ${titleOf(e)}">History</a></td></tr>`)}</tbody></table></div>`}
-${gone.length > 0 && html`<section class="gone"><h2>Deleted on GitHub</h2><p>Their files are gone, but their history isn't. Whoever deleted one may have had a reason, so ask before bringing it back.</p>
-<ul>${gone.map(e => html`<li><a href="/cms/history/${e.collection}/${e.slug}">${e.title}</a> <span class="note">by ${e.by}, ${day(e.at)}</span></li>`)}</ul></section>`}` });
-}
 
 export const renamePage = ({ me, collections, groups, of, entry, to, others = [], problem, error }) => { const [before, after] = of.address.split('{slug}'); return shell({ me, collections, groups, active: `/cms/content/${of.name}`, title: 'Change the address', error, body: html`
 <p><a href="/cms/edit/${of.name}/${entry.slug}">Back to the ${of.one.toLowerCase()}</a></p>
@@ -172,5 +139,7 @@ button,input,select{font:inherit;color:inherit;background:var(--panel);border:1p
 .said{flex-basis:100%;margin:0;font-size:.88rem;color:var(--soft)}
 .result{background:var(--panel);border:1px solid var(--line);border-left:4px solid light-dark(#1d6b3a,#7fca97);border-radius:6px;padding:.6rem 1rem;margin-bottom:1rem}.result p,.result ul{margin:.2rem 0}.bulk{margin:0 0 .8rem}.pick{width:1%;padding-right:0}.address label{font-weight:600}.address input[name=to]{min-width:min(24rem,60vw)}
 .skip{position:absolute;left:-99rem;z-index:9}.skip:focus{left:1rem;top:1rem;background:var(--panel);padding:.5rem 1rem;border-radius:6px}main:focus{outline:none}
+.tabs,.views{display:flex;flex-wrap:wrap;gap:.3rem .4rem;margin:0 0 1rem;align-items:center}.tabs a{text-decoration:none;color:var(--soft);padding:.3rem .7rem;border-radius:6px;border:1px solid transparent}.tabs a:hover{border-color:var(--line)}.tabs a[aria-current]{background:var(--panel);border-color:var(--line);color:var(--ink);font-weight:600}.tabs .n{font-size:.8rem;font-weight:400;color:var(--soft)}
+.views a{border:1px solid var(--line);border-radius:99px;padding:.2rem .8rem;text-decoration:none;background:var(--panel)}.views a[aria-current]{border-color:var(--accent);font-weight:600}.more{flex-basis:100%;margin:.2rem 0}.more summary{padding:.2rem 0;cursor:pointer;color:var(--soft);font-size:.9rem}.more .filter{margin:.7rem 0 0}.more fieldset{border:0;padding:0}.more legend{float:left;font-size:.85rem;color:var(--soft);margin-right:.5rem}.keep{margin:0 0 1.5rem}mark{background:light-dark(#fce6c4,#5a4212);color:inherit}td.words{text-align:right}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:48rem){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}.side ul{display:flex;flex-wrap:wrap}.side a{padding:.35rem 1rem}.side .part{margin:.5rem 0 0;padding:0 1rem}.side .me{padding-top:.5rem}main{padding:1.25rem 1rem 3rem}}`;

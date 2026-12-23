@@ -150,7 +150,7 @@ test('several at once: out of date, too many, nothing ticked, or from another si
   assert.equal((await cleo.post(P, new URLSearchParams([['action', 'trash'], ...Array(21).fill(['pick', 'x y'])]))).status, 400);
   assert.equal((await cleo.post(P, { action: 'trash', pick: `${sha} night-ferry` }, { headers: { origin: 'https://evil.example' } })).status, 403);
   const all = (await cleo.get(P + '?all=1')).text;
-  assert.match(all, /Tick none/); assert.ok(all.match(/ checked>/g).length <= 20);
+  assert.match(all, /Tick none/); assert.ok(all.match(/aria-label="[^"]*" checked>/g).length <= 20);
   const listed = /value="([0-9a-f]{40}) night-ferry"/.exec((await cleo.get(P)).text)[1];
   assert.equal(listed, (await cleo.open(FERRY)).sha, 'the list says which version it shows');
 });

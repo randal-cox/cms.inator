@@ -82,3 +82,9 @@ export const placesIn = ({ files, groups, origin, address, mayRead }) => href =>
   if (page === undefined) return /\.[a-z0-9]+$/i.test(path) ? null : 'missing';
   return part && part !== 'top' && !part.startsWith(':~:') && !page.includes(` id="${part.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`) ? 'part' : null;
 };
+
+/** What's found, by kind, for choosing entries from a list: [label, which of findUnfinished()'s sentences]. */
+export const PROBLEMS = {
+  any: ['Anything', /./], picture: ['Pictures with no description', /^The picture /], link: ['Links that go nowhere, or shouldn\'t', /^The link /],
+  left: ['Words left to fill in, or no text', / is still in the text\.$|^There's no text yet\.$/], heading: ['Headings', /^The heading /], related: ['Sources and related entries', /^The source |isn't on the site, so readers won't see it\.$/]
+};

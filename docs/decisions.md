@@ -277,6 +277,17 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     was pasted, or suggested by someone else, isn't recorded yet, and neither is who accepted it.
 116. **It covers an entry's text, not its fields.** The history already shows who changed each field.
 
+## The entry list (23 Dec 2026)
+
+117. **Search looks through whole texts,** not only titles, and shows where the words are. Drafts are searched too, for people who
+    could open them. A match in the title comes first.
+118. **Each status is a link with its count,** as in WordPress. The counts follow the other filters.
+119. **"To fix" is a filter as well as a page.** It checks what's on the site or scheduled, and yours to change, as that page does.
+120. **A saved view is one person's own,** kept in the database (`0006_views.sql`), up to 30 each, and deleted with their account.
+    Views shared by a team can come later, if anyone asks.
+121. **"Everything" lists all the collections together,** without roles and settings, which have pages of their own. Changing several at
+    once stays on each collection's own list, since what can be done differs.
+
 ## Still open
 
 - **How long to keep old notes.**

@@ -4,7 +4,8 @@
 import { html } from '../html.js';
 import { page, problem, hidden } from './pages.js';
 import { canGet, KINDS } from './notices.js';
-import { MAY, standingOf, titleOf } from './admin.js';
+import { MAY, standingOf } from './admin.js';
+import { titleOf } from './listing.js';
 
 const TABS = [['', 'Profile'], ['reading', 'Reading'], ['roles', 'Roles'], ['contributing', 'Contributing'], ['appearance', 'Appearance'], ['emails', 'Emails'], ['access', 'Access']];
 /** The tabs that say something about an account, so they need one. */

@@ -12,6 +12,9 @@ import { blobSha, SaveConflict } from './github.js';
 import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
 import { createActivity } from './activity.js';
+import { contentPage } from './list-page.js';
+import { askOf } from './listing.js';
+import { createViews } from './views.js';
 import * as pages from './pages.js';
 import * as admin from './admin.js';
 import { canGet, KINDS } from './notices.js';
@@ -34,7 +37,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   const secure = site.protocol === 'https:', SESSION = secure ? '__Host-session' : 'session', FLOW = secure ? '__Host-flow' : 'flow';
   const cookie = (name, value, ms) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ms / 1000)}${secure ? '; Secure' : ''}`;
 
-  const people = createPeople({ db, groups, now }), activity = createActivity({ db, now });
+  const people = createPeople({ db, groups, now }), activity = createActivity({ db, now }), views = createViews({ db, now });
   const signIn = createSignIn({ db, people, mailer, providers, now, redirectUri: id => `${origin}/account/back/${id}` });
 
   const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${providers.map(p => p.origin).join(' ')}`.trim();
@@ -224,13 +227,22 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       } catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) throw e; error = e.message; status = e.status ?? 409; }
       return respond(admin.mediaPage({ me, collections, groups, pictures: await content.media(me), ask: Object.fromEntries(url.searchParams), error, removed }), status, undefined, CSP + "; img-src 'self'");
     }
-    if (of) {
-      let result = null, error = null;
+    if (path === '/cms/views') {
+      const name = String(sent.get('list') ?? ''), to = name ? `/cms/content/${name}` : '/cms/all';
+      if (name && !collections.some(c => c.name === name)) return notFound();
+      if (sent.get('remove')) { await views.remove(me.person.id, sent.get('remove')); return redirect(to + '?kept=no'); }
+      try { const v = await views.save(me.person.id, { name: sent.get('name'), list: name, query: sent.get('query') }); return redirect(`${to}?${v.query}&kept=yes`); }
+      catch (e) { if (!(e instanceof Refused)) throw e; return respond(pages.noticePage('Not saved', e.message, { href: to, text: 'Back to the list' }), e.status); }
+    }
+    if (of || path === '/cms/all') {
+      const ask = askOf(url.searchParams); let result = null, error = null;
       if (sent) try { result = await content.several(me, of.name, { action: String(sent.get('action') ?? ''), tag: String(sent.get('tag') ?? ''), picks: sent.getAll('pick').map(p => { const [sha, slug] = String(p).split(/ (.*)/s); return { sha, slug }; }) }); }
       catch (e) { if (!(e instanceof Refused)) throw e; error = e.message; }
       const entries = await content.list(me);
-      for (const e of entries) if (e.collection === of.name && e.onSite !== null) e.sha = await blobSha(e.text);
-      return respond(admin.contentPage(await shown({ of, entries, result, error, gone: url.searchParams.get('status') === 'trash' ? await content.deleted(me, of.name) : [], ask: Object.fromEntries(url.searchParams) })), error ? 400 : 200);
+      if (of) for (const e of entries) if (e.collection === of.name && e.onSite !== null) e.sha = await blobSha(e.text);
+      return respond(contentPage(await shown({ of, entries, result, error, ask, gone: of && ask.status === 'trash' ? await content.deleted(me, of.name) : [], views: await views.list(me.person.id),
+        saved: { yes: 'Saved. It\'s at the top of this list from now on.', no: 'The view is deleted. What was in it isn\'t touched.' }[url.searchParams.get('kept')] ?? '',
+        ...(ask.problem && { problems: new Map((await content.unfinished(me)).map(e => [`${e.collection}/${e.slug}`, e.found])) }) })), error ? 400 : 200);
     }
     if (path === '/cms/to-fix') return respond(admin.toFixPage({ me, collections, groups, list: await content.unfinished(me) }));
     const looking = /^\/cms\/preview\/([^/]+)\/([^/]+)$/.exec(path);
@@ -282,8 +294,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (content && path.startsWith('/cms/api/')) return api(request, path);
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
-    if (content && request.method === 'POST' && /^\/cms\/(media$|(content|rename)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
-    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview)\/.*|\/(roles|activity|media|to-fix))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && request.method === 'POST' && /^\/cms\/((media|views)$|(content|rename)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
+    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview)\/.*|\/(roles|activity|media|to-fix|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);

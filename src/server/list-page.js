@@ -1,0 +1,58 @@
+/* cms.inator: the back office's lists of entries: one collection's, or everything. Plain HTML, links, and forms. */
+import { html } from '../html.js';
+import { PROBLEMS } from '../content/check.js';
+import { MAX_AT_ONCE } from './content.js';
+import { at, day, marks, shell } from './admin.js';
+import { choose, COLUMNS, glimpse, queryOf, STATUS, titleOf } from './listing.js';
+
+const HIDDEN = ['groups', 'settings'];   // roles and settings have pages of their own
+const wordsIn = e => ((e.text ?? '').replace(/^---\n[\s\S]*?\n---\n/, '').replace(/\{[a-z]+ [^}]*\}/g, ' ').match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
+
+/** `of`: the collection, or null for everything. `views`: this person's saved lists. `problems`: see choose(). */
+export function contentPage({ me, collections, groups, entries, of, ask, result, error, saved = '', views = [], problems = new Map(), gone = [] }) {
+  const here = of ? `/cms/content/${of.name}` : '/cms/all', kinds = of ? [of] : collections.filter(c => !HIDDEN.includes(c.name)), has = f => kinds.some(c => c.fields.some(x => x.name === f));
+  const mine = entries.filter(e => kinds.some(c => c.name === e.collection)), bin = ask.status === 'trash', { shown, all, counts, sort } = choose({ entries: mine, ask, problems });
+  const named = (collection, id) => { const e = entries.find(x => x.collection === collection && x.slug === id); return e ? titleOf(e) : id; };
+  const link = more => { const s = queryOf({ ...ask, all: '', ...more }); return s ? '?' + s : here; };
+  // Several at once, for those who may publish. One with a draft waiting can't be ticked: this never publishes a draft.
+  const bulk = !!of && me.may.includes('publish') && has('draft'), mayPick = e => bulk && e.sha && !e.draft && e.mayEdit;
+  const DO = bin ? [['untrash', 'Take out of the trash']] : [...(has('tags') ? [['tag', 'Add a tag'], ['untag', 'Remove a tag']] : []), ['unpublish', 'Take off the site'], ['republish', 'Put back on the site'], ['trash', 'Move to trash']];
+  const ticked = new Set(ask.all ? shown.filter(mayPick).slice(0, MAX_AT_ONCE) : []);
+  const select = (name, label, options, none = 'Any') => html`<label>${label} <select name="${name}">${none && html`<option value="">${none}</option>`}${options.map(([v, l]) => html`<option value="${v}"${ask[name] === v && html` selected`}>${l}</option>`)}</select></label>`;
+  const used = f => [...new Set(all.flatMap(e => [].concat(e.values[f] ?? []).map(String)))].map(v => [v, named(f === 'authors' ? 'people' : f, v)]).sort((a, b) => a[1].localeCompare(b[1]));
+  const count = id => entries.filter(e => e.collection === 'articles' && !e.trashed && [].concat(e.values.tags ?? []).map(String).includes(id)).length;
+
+  const can = { kind: !of, authors: has('authors'), tags: has('tags'), date: has('published'), words: kinds.some(c => c.kind !== 'data'), address: kinds.some(c => c.address) };
+  const usual = ['kind', 'authors', 'tags', 'date'], pick = from => Object.keys(COLUMNS).filter(c => can[c] && from.includes(c));
+  if (ask.col && String(pick(ask.col)) === String(pick(usual))) ask = { ...ask, col: undefined };   // the form sends them all
+  const cols = pick(ask.col ?? usual);
+  const cell = { kind: e => collections.find(c => c.name === e.collection)?.one ?? '', authors: e => [].concat(e.values.authors ?? []).map(a => named('people', String(a))).join(', '),
+    tags: e => [].concat(e.values.tags ?? []).map((t, i) => html`${i > 0 && ', '}<a href="${link({ tag: String(t) })}">${named('tags', String(t))}</a>`), date: e => day(e.values.published),
+    words: e => (collections.find(c => c.name === e.collection)?.kind === 'data' ? '' : wordsIn(e).toLocaleString('en-GB')), address: e => (e.address ? html`<a href="${e.address}">${e.address}</a>` : '') };
+
+  const tabs = Object.entries({ '': ['All'], ...STATUS }).filter(([k]) => k === '' || k === (ask.status ?? '') || counts[k] > 0 || (k === 'trash' && me.may.includes('edit-others')));
+  const reads = [['everyone', 'Everyone'], ['unlisted', 'Anyone with the address'], ...groups.list.map(g => [g.id, `Only ${g.label}`])].filter(([v]) => v === ask.read || mine.some(e => (v === 'everyone' ? e.visibility === 'public' : v === 'unlisted' ? e.visibility === 'unlisted' : e.groups.includes(v))));
+  const more = 'read from to problem col'.split(' ').some(k => ask[k]), asked = queryOf(ask, { keep: true }), theirs = views.filter(v => v.list === (of?.name ?? ''));
+  const now = theirs.find(v => v.query === asked);
+  return shell({ me, collections, groups, active: here, title: of?.label ?? 'Everything', error, tools: of?.create && html`<a class="main" href="/cms/new/${of.name}">New ${of.one.toLowerCase()}</a>`, body: html`
+${result && html`<div class="result" role="status" tabindex="-1" autofocus>${result.done.length > 0 && html`<p><strong>${result.done.length === 1 ? 'Done' : `${result.done.length} done`}:</strong> ${result.done.join(', ')}</p>`}${result.not.length > 0 && html`<p><strong>Not changed:</strong></p><ul>${result.not.map(n => html`<li>${n.title}: ${n.why}</li>`)}</ul>`}</div>`}
+${saved && html`<p class="result" role="status" tabindex="-1" autofocus>${saved}</p>`}
+${theirs.length > 0 && html`<nav class="views" aria-label="Your views"><span class="note">Your views</span>${theirs.map(v => html`<a href="${here}?${v.query}"${v === now && html` aria-current="page"`}>${v.name}</a>`)}</nav>`}
+<nav class="tabs" aria-label="Status">${tabs.map(([k, [l]]) => html`<a href="${link({ status: k })}"${(ask.status ?? '') === k && html` aria-current="page"`}>${l} <span class="n">${counts[k]}</span></a>`)}</nav>
+${bin && html`<p>These aren't on the site, and keep their history and their address. Taking one out leaves it off the site until someone puts it back.</p>`}
+<form class="filter" role="search">${ask.status && html`<input type="hidden" name="status" value="${ask.status}">`}<label>Find <input type="search" name="q" value="${ask.q ?? ''}"></label>${!of && select('kind', 'Kind', kinds.map(c => [c.name, c.label]))}
+${has('tags') && select('tag', 'Tag', used('tags'))}${has('authors') && select('author', 'Author', used('authors'))}
+<label>Sort <select name="sort"><option value="">${ask.q ? 'Best match' : 'Usual'}</option>${[...(has('published') ? [['newest', 'Newest'], ['oldest', 'Oldest']] : []), ['title', 'Title']].map(([v, l]) => html`<option value="${v}"${ask.sort === v && html` selected`}>${l}</option>`)}</select></label><button>Show</button>${asked && html` <a href="${here}">Clear</a>`}
+<details class="more"${more && html` open`}><summary>More filters and columns</summary><div class="filter">${reads.length > 1 && select('read', 'Read by', reads)}${has('published') && html`<label>Dated from <input type="date" name="from" value="${ask.from ?? ''}"></label><label>to <input type="date" name="to" value="${ask.to ?? ''}"></label>`}
+${select('problem', 'To fix', Object.entries(PROBLEMS).map(([k, [l]]) => [k, l]), 'Anything or nothing')}</div><fieldset class="filter"><legend>Columns</legend>${Object.entries(COLUMNS).filter(([c]) => can[c]).map(([c, l]) => html`<label><input type="checkbox" name="col" value="${c}"${cols.includes(c) && html` checked`}> ${l}</label>`)}</fieldset></details></form>
+<p class="note" role="status">${shown.length === all.length ? `${all.length} in all` : `${shown.length} of ${all.length}`}${ask.problem && '. Only what\'s on the site or scheduled, and yours to change, is checked.'}</p>
+${shown.length > 0 && html`${bulk && html`<form method="post" id="several" class="filter bulk"><label>With the ticked ones <select name="action" required><option value="">Choose…</option>${DO.map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select></label>
+${!bin && has('tags') && html`<label>Tag <select name="tag"><option value="">None</option>${entries.filter(e => e.collection === 'tags' && !e.trashed).map(e => [e.slug, titleOf(e)]).sort((a, b) => a[1].localeCompare(b[1])).map(([v, l]) => html`<option value="${v}">${l}</option>`)}</select></label>`}<button>Do it</button> ${ask.all ? html`<a href="${link({ all: '' })}">Tick none</a>` : html`<a href="${link({ all: '1' })}">${shown.filter(mayPick).length > MAX_AT_ONCE ? `Tick the first ${MAX_AT_ONCE}` : 'Tick all'}</a>`}</form>`}
+<div class="scroll" tabindex="0" role="region" aria-label="${of?.label ?? 'Everything'}"><table><thead><tr>${bulk && html`<th scope="col"><span class="sr">Tick</span></th>`}<th scope="col">Title</th><th scope="col">Status</th>${cols.map(c => html`<th scope="col">${COLUMNS[c]}</th>`)}${of?.name === 'tags' && html`<th scope="col">Articles</th>`}<th scope="col"><span class="sr">History</span></th></tr></thead>
+<tbody>${shown.map(e => { const g = glimpse(e, ask.q), found = ask.problem ? (problems.get(`${e.collection}/${e.slug}`) ?? []).filter(p => PROBLEMS[ask.problem]?.[1].test(p)) : []; return html`<tr>${bulk && html`<td class="pick">${mayPick(e) && html`<input type="checkbox" form="several" name="pick" value="${e.sha} ${e.slug}" aria-label="${titleOf(e)}"${ticked.has(e) && html` checked`}>`}</td>`}<th scope="row"><a href="${at(e)}">${titleOf(e)}</a>${!e.mayEdit && !e.trashed && html` <span class="note">read only</span>`}${g && html`<p class="note">${g.before}<mark>${g.word}</mark>${g.after}</p>`}${found.map(p => html`<p class="note">${p}</p>`)}</th><td>${marks(e, groups)}</td>${cols.map(c => html`<td class="${c}">${cell[c](e)}</td>`)}
+${of?.name === 'tags' && html`<td><a href="/cms/content/articles?tag=${e.slug}">${count(e.slug)}</a></td>`}<td><a href="/cms/history/${e.collection}/${e.slug}" aria-label="History of ${titleOf(e)}">History</a></td></tr>`; })}</tbody></table></div>`}
+${now ? html`<form method="post" action="/cms/views" class="filter keep"><input type="hidden" name="remove" value="${now.id}"><input type="hidden" name="list" value="${of?.name ?? ''}"><span>This is your view "${now.name}".</span> <button>Delete the view</button></form>`
+    : asked && html`<form method="post" action="/cms/views" class="filter keep"><input type="hidden" name="query" value="${asked}"><input type="hidden" name="list" value="${of?.name ?? ''}"><label>Keep this list as <input name="name" required maxlength="60" autocomplete="off"></label> <button>Save the view</button> <span class="note">Only you see your views.</span></form>`}
+${gone.length > 0 && html`<section class="gone"><h2>Deleted on GitHub</h2><p>Their files are gone, but their history isn't. Whoever deleted one may have had a reason, so ask before bringing it back.</p>
+<ul>${gone.map(e => html`<li><a href="/cms/history/${e.collection}/${e.slug}">${e.title}</a> <span class="note">by ${e.by}, ${day(e.at)}</span></li>`)}</ul></section>`}` });
+}

@@ -530,11 +530,14 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const add = (name, slug, text, pr, isNew = false) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
       const at = { site, collection, slug, entry: readEntry(collection, text) };
-      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), note: (pr && said?.get(`${name}/${slug}`)) || null, text });
+      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), address: standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null, note: (pr && said?.get(`${name}/${slug}`)) || null, text });
     };
+    // A draft of something on the site is searched too, by those who may open it.
+    const texts = new Map(drafts.filter(d => d.text !== null && mayOpen(me, { site, collection: d.of, slug: d.slug, entry: readEntry(d.of, d.text) })).map(d => [`${d.collection}/${d.slug}`, d.text]));
     const draftOf = (c, s) => drafts.find(d => d.collection === c && d.slug === s)?.pr;
     for (const e of published) add(e.collection, e.slug, e.text, draftOf(e.collection, e.slug));
     for (const d of drafts) if (d.text !== null && !published.some(e => e.collection === d.collection && e.slug === d.slug)) add(d.collection, d.slug, d.text, d.pr, true);
+    for (const e of out) if (e.onSite !== null && texts.has(`${e.collection}/${e.slug}`)) e.draftText = texts.get(`${e.collection}/${e.slug}`);
     return out;
   }
 
