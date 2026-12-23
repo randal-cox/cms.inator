@@ -205,3 +205,8 @@ test('words that can\'t be found once are left to the editor, and declining take
   await e.press('Decline'); e.page.root.querySelector('#cms-reply').value = 'We like it.'; e.page.root.querySelector('.cms-notice').querySelectorAll('button').find(b => b.textContent === 'Decline').click(); await tick(); await tick();
   assert.deepEqual(said, [[1, 'We like it.']]); assert.equal(e.asked().hidden, true); await e.press('Save'); assert.deepEqual(e.sent, []);
 });
+
+test('unsaved work that\'s restored still says which suggestions went into it', async t => {
+  const e = asking(t, [{ quote: 'old tide came', text: 'old tide crept' }]); await e.press('Use it'); e.api.close();
+  const back = asking(t, [{ quote: 'old tide came', text: 'old tide crept' }], { storage: e.storage }); await back.press('Restore it'); await back.press('Save'); assert.deepEqual(back.sent[0][4], [1]);
+});

@@ -126,7 +126,7 @@ export function mountEntry(root, o) {
   const stayAt = id => ([...askedList.querySelectorAll('button')].find(b => b.getAttribute('data-id') === String(id)) ?? askedSummary).focus();
   function use(s) {
     const was = article.text, c = changeFor(was, s.quote, s.text);
-    if (!('put' in c)) { say(c.found ? `Those words are in the text ${c.found} times. Make the change by hand.` : 'Those words aren\'t in the text as it is now. Make the change by hand, if it still applies.', 'cms-bad'); return; }
+    if (!('put' in c)) { say(c.marked ? 'There\'s a link, emphasis, a new paragraph, or a brace among those words. Make the change by hand.' : c.found ? `Those words are in the text ${c.found} times. Make the change by hand.` : 'Those words aren\'t in the text as it is now. Make the change by hand, if it still applies.', 'cms-bad'); return; }
     article.text = was.slice(0, c.start) + c.put + was.slice(c.end); arrivals.changed(article.text); if (c.put) arrivals.add({ kind: 'suggestion', text: c.put });
     used.set(s.id, { was, now: article.text }); seen = null; check(); showSuggested(); stayAt(s.id); say('Changed in the text. Save to keep it');
   }
@@ -290,7 +290,7 @@ export function mountEntry(root, o) {
     seen = now;
     if (now === base) { if (!offered) store.set(null); say(sha ? 'Saved' : ''); return; }
     // An older unsaved copy is on offer: don't write over it until that's answered.
-    say(!offered && store.set({ text: now, sha, at: Date.now(), arrived: arrivedIn() }) ? 'Not saved yet (kept in this browser)' : 'Not saved yet');
+    say(!offered && store.set({ text: now, sha, at: Date.now(), arrived: arrivedIn(), used: [...used.keys()] }) ? 'Not saved yet (kept in this browser)' : 'Not saved yet');
   }
   const timer = setInterval(check, 1000);
 
@@ -319,7 +319,7 @@ export function mountEntry(root, o) {
     } catch (e) {
       say('Not saved', 'cms-bad');
       conflict = !!e.conflict;
-      if (conflict) ask(e.message, ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now(), arrived: arrivedIn() }); api.close(); location.reload(); }]);
+      if (conflict) ask(e.message, ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now(), arrived: arrivedIn(), used: [...used.keys()] }); api.close(); location.reload(); }]);
       else ask(e.message);
       return false;
     } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || !notice.hidden) say('Not saved', 'cms-bad'); }
@@ -342,7 +342,7 @@ export function mountEntry(root, o) {
       const answer = () => { offered = false; notice.hidden = true; seen = null; };
       const when = new Date(kept.at).toLocaleString();
       ask(kept.sha === sha ? `You have unsaved work here from ${when}.` : `You have unsaved work here from ${when}, and this entry has been saved since. Restoring yours and saving will replace what's here now.`,
-        ['Restore it', () => { answer(); arrivals.load(kept.arrived); draw(kept.text); check(); }], ['Discard it', () => { answer(); store.set(null); check(); }]);
+        ['Restore it', () => { answer(); arrivals.load(kept.arrived); for (const s of suggested) if (Array.isArray(kept.used) && kept.used.includes(s.id)) used.set(s.id, null); draw(kept.text); showSuggested(); check(); }], ['Discard it', () => { answer(); store.set(null); check(); }]);
     }
   } else say(o.trashed ? 'In the trash. Take it out to change it.' : 'You can read this, but not change it.');
   // The page opened again after a move: say how it went, and start the keyboard at the top, which reads it out.

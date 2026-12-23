@@ -53,8 +53,10 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (!all.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
     const editable = all.every(v => mayEdit(me, v)), site_ = now.published === null ? null : standing(all[0].entry, clock()), trashed = now.published !== null && inTrash(all[0].entry);
     const { address } = now.published === null ? { address: null } : addressOf(groups, at.of, slug, all[0].entry);
+    const asked = suggestions && now.published !== null && editable && !trashed;
+    if (asked && !now.draft) await suggestions.settle(at, now);
     const seen = { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)),
-      notes: notes && now.draft && editable ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, suggestions: suggestions && now.published !== null && editable && !trashed ? await suggestions.on(at) : [], preview: !!render && previewable(at.of) };
+      notes: notes && now.draft && editable ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, suggestions: asked ? await suggestions.on(at) : [], preview: !!render && previewable(at.of) };
     return { seen, all };
   }
 
@@ -142,16 +144,18 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   const named = me => { if (!me.person.name) throw new Refused('Add your name on your profile first, so people know who wrote this.', 403); };
   /** Suggest a change to something on the site. Anyone signed in may, about any page they can read: `quote` is what it says, `text` what it could. */
   async function suggest(me, name, slug, { quote, text, why }) {
-    const gone = new Refused('There\'s no such page.', 404), at = locate(name, slug), now = suggestions && await repository.load(at); if (!now || now.published === null) throw gone;
-    const [v] = versions(at, now); if (standing(v.entry, clock()) !== 'published') throw gone;
+    const gone = new Refused('There\'s no such page.', 404), at = locate(name, slug), page = suggestions && (await index()).find(e => e.collection === at.collection && e.slug === at.slug);
+    // Asked of the site as it was built, the page they're looking at. GitHub isn't asked, so nobody can use up the site's share of it from here.
+    const entry = page && readEntry(at.of, page.text); if (!entry || standing(entry, clock()) !== 'published') throw gone;
     // Their page is one of the entry's versions, and which one makes no difference. The answer's the same as for a page that isn't there.
-    if (!versionsOf(groups, at.of, slug, v.entry).versions.some(x => !x.gate || groups.mayRead(x.address, me.granted))) throw gone;
+    if (!versionsOf(groups, at.of, slug, entry).versions.some(x => !x.gate || groups.mayRead(x.address, me.granted))) throw gone;
     named(me);
     const said = { quote: suggestions.words(quote, 'What it says now'), text: suggestions.words(text, 'What it should say'), why: suggestions.words(why, 'Your reason') };
     if (!said.quote) throw new Refused('Say which words you mean.');
     if (said.quote === said.text && !said.why) throw new Refused('Change the words, or say what\'s wrong with them.');
     await suggestions.add(at, { person: me.person.id, ...said });
-    await tell(me, 'suggest', at, versions(at, now));
+    // Who may be told depends on the entry as it is now, draft and all.
+    if (notices) await later(repository.load(at).then(now => now.published !== null && tell(me, 'suggest', at, versions(at, now))).catch(e => console.error('cms.inator: a suggestion came in, but nobody was emailed:', e?.name)));
     return { sent: true };
   }
   /** Turn one down, with a few words for whoever sent it, or none. */
@@ -653,7 +657,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const draftOf = (c, s) => drafts.find(d => d.collection === c && d.slug === s)?.pr;
     for (const e of published) add(e.collection, e.slug, e.text, draftOf(e.collection, e.slug));
     for (const d of drafts) if (d.text !== null && !published.some(e => e.collection === d.collection && e.slug === d.slug)) add(d.collection, d.slug, d.text, d.pr, true);
-    for (const e of out) e.suggestions = e.mayEdit && !e.trashed ? asked?.get(`${e.collection}/${e.slug}`) ?? 0 : 0;
+    for (const e of out) { const n = asked?.get(`${e.collection}/${e.slug}`); e.suggestions = n && e.mayEdit && !e.trashed ? n.waiting + (e.draft ? 0 : n.used) : 0; }
     for (const e of out) if (e.onSite !== null && texts.has(`${e.collection}/${e.slug}`)) { e.draftText = texts.get(`${e.collection}/${e.slug}`); const c = site.collection(e.collection); e.draftDate = readEntry(c, e.draftText).values[c.dates] ?? null; }
     return out;
   }

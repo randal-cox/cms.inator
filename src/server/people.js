@@ -204,7 +204,7 @@ export function createPeople({ db, groups, now = Date.now }) {
       q('SELECT at, action, detail FROM access_log WHERE person_id = ? ORDER BY id', person).all(),
       q('SELECT at, collection, slug, text FROM notes WHERE person_id = ? ORDER BY id', person).all(),
       q('SELECT at, action, collection, slug, detail FROM content_log WHERE actor = ? ORDER BY id', person).all(),
-      q('SELECT at, collection, slug, quote, text, why, state, reply FROM suggestions WHERE person_id = ? ORDER BY id', person).all()]);
+      q('SELECT at, collection, slug, quote, text, why, state, reply FROM suggestions WHERE person_id = ? AND state <> \'withdrawn\' ORDER BY id', person).all()]);
     return { name: p.name, page: p.entry, since: at(p.created_at), waysToSignIn: ways.results.map(m => ({ with: m.provider, as: m.label, since: at(m.added_at) })), emailsTurnedOff: await noticesOff(person), roles: grants.results.map(g => ({ role: g.group_id, since: at(g.granted_at) })),
       signedIn: (await sessions(person, token)).map(s => ({ since: at(s.created_at), until: at(s.expires_at), thisBrowser: s.here })), changes: log.results.map(l => ({ at: at(l.at), what: l.action, detail: l.detail })), notes: notes.results.map(n => ({ at: at(n.at), on: `${n.collection}/${n.slug}`, text: n.text })),
       suggestions: suggested.results.map(({ at: t, collection, slug, ...s }) => ({ at: at(t), on: `${collection}/${slug}`, ...s })),

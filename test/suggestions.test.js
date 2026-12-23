@@ -53,7 +53,9 @@ test('it takes words, a few at a time, with nothing hidden in them', async () =>
   assert.equal((await mia.suggest(P, 'a\u200bb\u202e', 'c\u0000d')).status, 200); assert.deepEqual((await cleo.open(P)).suggestions.map(s => [s.quote, s.text]), [['ab', 'cd']]);
   const many = await Promise.all(Array.from({ length: 9 }, (_, i) => mia.suggest(P, 'w' + i))); assert.equal(many.filter(r => r.status === 200).length, 4); assert.equal(many.find(r => r.status !== 200).status, 429);
   const id = (await site.db.prepare('SELECT id FROM suggestions LIMIT 1').first()).id; await cleo.post('/account/withdraw', { id }); assert.equal((await site.db.prepare('SELECT count(*) AS n FROM suggestions').first()).n, 5, 'only one\'s own');
-  await mia.post('/account/withdraw', { id }); assert.equal((await site.db.prepare('SELECT count(*) AS n FROM suggestions').first()).n, 4); await mia.post('/account/withdraw', { id: 'x' });
+  await mia.post('/account/withdraw', { id }); await mia.post('/account/withdraw', { id: 'x' });
+  const gone = await site.db.prepare('SELECT state, quote, text, why FROM suggestions WHERE id = ?').bind(id).first(); assert.deepEqual({ ...gone }, { state: 'withdrawn', quote: '', text: '', why: '' });
+  assert.equal((await you(mia)).match(/Take it back<\/button>/g).length, 4); assert.equal((await cleo.open(P)).suggestions.length, 4); assert.equal(JSON.parse((await mia.get('/you/data.json')).text).suggestions.length, 4);
 });
 
 test('the writer is told by email, without the words', async () => {
@@ -66,4 +68,24 @@ test('closing an account takes its suggestions too, and they\'re in what can be 
   const { site, as: { mia, cleo, ada } } = await start('mia', 'cleo', 'ada'); await mia.suggest(P); assert.deepEqual(JSON.parse((await mia.get('/you/data.json')).text).suggestions.map(s => [s.on, s.quote]), [[P, 'the moon']]);
   await cleo.call(P, 'decline', { id: (await cleo.open(P)).suggestions[0].id }); await cleo.post('/account/close', { sure: '1' });
   assert.equal((await site.db.prepare('SELECT decided_by FROM suggestions').first()).decided_by, null); await mia.post('/account/close', { sure: '1' }); assert.equal((await site.db.prepare('SELECT count(*) AS n FROM suggestions').first()).n, 0);
+});
+
+test('sending and taking back, over and over, comes to an end, and never asks GitHub to find out if a page may be read', async () => {
+  const { site, as: { mia } } = await start('mia'), before = site.hub.calls.length; let sent = 0, r;
+  for (let i = 0; i < 60; i++) { r = await mia.suggest(P, 'w' + i); if (r.status !== 200) break; sent++; await mia.post('/account/withdraw', { id: (await site.db.prepare('SELECT max(id) AS id FROM suggestions').first()).id }); }
+  assert.deepEqual([sent, r.status], [40, 429]); const after = site.hub.calls.length; assert.ok(after - before <= 40 * 6, String(after - before));
+  for (let i = 0; i < 10; i++) { await mia.suggest(P); await mia.suggest('articles/no-such-thing'); } assert.equal(site.hub.calls.length, after);
+  await site.db.prepare('UPDATE suggestions SET at = at - 86400001').run(); assert.equal((await mia.suggest(P)).status, 200); assert.equal((await site.db.prepare('SELECT count(*) AS n FROM suggestions').first()).n, 1, 'and a day later nothing is kept');
+});
+
+test('a draft merged or closed on GitHub, which we aren\'t told of, leaves no suggestion stuck', async () => {
+  const { site, as: { mia, cleo } } = await start('mia', 'cleo'), later = () => site.db.prepare('UPDATE suggestions SET decided_at = decided_at - 61000').run();
+  const use = async () => { const e = await cleo.open(P); return cleo.save(P, { text: e.text.replace('the moon', 'the old moon') + '\nMore.\n', sha: e.sha, used: e.suggestions.map(s => s.id) }); };
+  await mia.suggest(P); await use(); const pr = site.hub.pulls.at(-1); pr.state = 'closed'; site.hub.branches.delete(pr.head);
+  assert.deepEqual((await cleo.open(P)).suggestions, [], 'a save may be finishing'); await later(); assert.match((await cleo.get('/cms/')).text, /1 suggestion</); assert.equal((await cleo.open(P)).suggestions.length, 1); assert.match(await you(mia), /Waiting/);
+  await use(); site.hub.merge(site.hub.pulls.length); await later(); assert.deepEqual((await cleo.open(P)).suggestions, []); assert.match(await you(mia), /On the site/);
+});
+
+test('letters nobody can see are taken out, the newer kinds too', async () => {
+  const { as: { mia, cleo } } = await start('mia', 'cleo'); await mia.suggest(P, 'a\u{e0041}\u{e0042}\u3164b', 'c\u061c\u180ed'); assert.deepEqual((await cleo.open(P)).suggestions.map(s => [s.quote, s.text]), [['ab', 'cd']]);
 });

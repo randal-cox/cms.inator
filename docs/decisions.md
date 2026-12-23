@@ -423,7 +423,13 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     meant. It counts as used with the next save, waits again if that draft is thrown away, and shows as "On the site" once published. History marks
     longer pieces as suggested by a reader.
 169. **A reader sees what became of theirs** on the You page, with any answer, but not who decided. They can take one back while it waits.
-    Suggestions are in the database only, go when the account is closed, and are limited to 5 waiting on a page and 20 in all.
+    Suggestions are in the database only, go when the account is closed, and are limited to 5 waiting on a page, 20 in all, and 40 a day.
+170. **"Use it" leaves a change alone when it isn't simple:** when a link, emphasis, a footnote, or a new paragraph is among the words, or the new words
+    have braces, which could end a members-only passage early. It says so, and the editor makes the change by hand.
+171. **A suggestion can't get stuck.** If its draft is merged or closed on GitHub, the next editor to open the entry settles it: on the site if the
+    words are there, and waiting again if not.
+172. **Suggesting never lets a reader use up the site's GitHub allowance.** Whether they may read the page is asked of the site as built. GitHub is only
+    asked once a suggestion is kept, to work out who to email. One that's taken back is emptied at once, and counts towards the 40 for a day.
 
 ## Still open
 
