@@ -76,7 +76,7 @@ test('the simulator can\'t be reached from a deployed site', async () => {
   for (const s of ["import a from './x.js'", 'import {a}from"./x.js"', "import './x.js'", "await import('./x.js')", "export * from './x.js'", "import {\n  a\n} from\n './x.js'"]) assert.deepEqual(loads(s), ['./x.js'], s);
   const seen = new Set(), walk = f => {
     if (seen.has(f)) return; seen.add(f);
-    for (const spec of loads(fs.readFileSync(f, 'utf8'))) { assert.ok(spec.startsWith('.'), `${f} loads ${spec}`); walk(path.resolve(path.dirname(f), spec)); }
+    for (const spec of loads(fs.readFileSync(f, 'utf8').replace(/^\s*\/\/.*$/gm, ''))) { assert.ok(spec.startsWith('.'), `${f} loads ${spec}`); walk(path.resolve(path.dirname(f), spec)); }
   };
   walk(path.resolve('src/server/app.js'));
   assert.ok(seen.size >= 6);

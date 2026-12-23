@@ -55,7 +55,9 @@ export function openEquation(editor, math) {
   const { el } = editor;
   const text = editor.getText(), [selStart, selEnd] = editor.getSelection();
   const existing = findMath(text).find(m => m.kind === 'math' && selStart >= m.start && selStart <= m.end) || null;
-  const taken = new Set(findMath(text).filter(m => m.label && m !== existing).map(m => m.label));
+  // Every other equation's label (this one's own doesn't count: compared by place, since each findMath gives new objects).
+  // (References to a label, {ref eq:…}, aren't labels: only equations that carry one count.)
+  const taken = new Set(findMath(text).filter(m => m.kind === 'math' && m.label && !(existing && m.start === existing.start)).map(m => m.label));
   const opener = document.activeElement;
 
   const state = existing
@@ -119,6 +121,10 @@ export function openEquation(editor, math) {
     shown.innerHTML = state.tex.trim() ? r.html : '';
     problem.textContent = state.tex.trim() && r.error ? 'Not yet valid LaTeX: ' + r.error : '';
     out.textContent = writeEquation({ ...state, name: state.display ? state.name : '' });
+    // Save stays unavailable until the equation would be written differently (Insert, for a new one, never is).
+    const same = existing && out.textContent === opened;
+    if (same) { save.setAttribute('aria-disabled', 'true'); save.title = 'Nothing changed yet'; }
+    else { save.removeAttribute('aria-disabled'); save.removeAttribute('title'); }
   }
   texArea.addEventListener('input', draw);
   nameInput.addEventListener('input', draw);
@@ -128,6 +134,7 @@ export function openEquation(editor, math) {
   dialog.addEventListener('cancel', e => { e.preventDefault(); close(); });
   form.addEventListener('submit', e => {
     e.preventDefault();
+    if (save.getAttribute('aria-disabled') === 'true') { problem.textContent = 'Nothing changed yet.'; return; }
     const p = check(); if (p) { problem.textContent = p; return; }
     let md = writeEquation({ ...state, name: state.display ? state.name : '' });
     const now = editor.getText();
@@ -147,6 +154,7 @@ export function openEquation(editor, math) {
     editor.announce(`Equation ${existing ? 'saved' : 'inserted'}${state.display && state.name ? `, labelled eq:${state.name}` : ''}.`);
   });
 
+  const opened = existing ? writeEquation({ tex: existing.tex, display: existing.display, name: existing.display && existing.label ? existing.label.replace(/^eq:/, '') : '' }) : null;
   draw();
   dialog.showModal();
   texArea.focus();

@@ -346,6 +346,13 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 142. **A copy is as private as what it came from,** including parts for some readers only. Its author is whoever makes it. The date, the old addresses, "also
     edited by", and "feature on the front page" don't come along. Anyone who may open an entry may copy it, so a contributor can start from someone else's
     article. The copy doesn't say where it came from.
+143. **Footnotes, tables, superscript, and subscript,** written as draft.inator writes them, on the site, in the preview, and in search. KR's
+    renderer needs the same, which draft.inator's `docs/data-contract.md` describes.
+144. **A footnote is shown only to people who can read the text that uses it,** wherever the note is written. A part for some readers lists its own
+    notes, numbered from 1, inside its box. A note nothing uses isn't on the page, and the writer is told. The writer is also told when public
+    text uses a note that's inside a private part, since other readers would see only its marker.
+145. **draft.inator is copied at f456cd3, without Tidy view for now.** Tidy view (citations and figures as chips) needs CodeMirror, 280 KB that would
+    be copied in here too. A new dependency is Randal's call. The plain text box works as before.
 
 ## Still open
 
@@ -353,12 +360,14 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
   simulator builds at once. Making it private here doesn't have this gap in the editor, but the public page still waits for the build.
 - **How long to keep old notes.**
 
-- **From draft.inator:** a way to put text at the cursor, so a part for some readers can go where the writer is. For now it goes at the end.
+- **Tidy view:** may CodeMirror (MIT) be copied in, as draft.inator has done? See 145.
+
+- **From draft.inator (planned there, 23 Dec 2026):** a way to put text at the cursor, so a part for some readers can go where the writer is. For now it goes at the end.
 
 - **Miniflare for everyday testing?** Randal chose it (PRD, question 8). So far it runs only in `npm run rehearse`, from a copy that's
   already on the machine. Making it the usual simulator would add cms.inator's first dependency, for development only.
 
-- **From draft.inator:** a signal when its text changes (we look once a second for now), and one when text is pasted or a suggestion is
+- **From draft.inator (planned there too):** a signal when its text changes (we look once a second for now), and one when text is pasted or a suggestion is
   taken, for the record of where words came from.
 
 - **A first real deployment,** to Randal's own Cloudflare account. Nothing here has run on the real services.

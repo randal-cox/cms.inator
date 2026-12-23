@@ -1,0 +1,45 @@
+/* draft.inator: Tidy view's text pane (tidy.js), inside its shadow root. Colours come from the page's --di-* variables. */
+:host { display: block; height: 100%; }
+
+/* CodeMirror's essential layout, here as well as in the styles it adds itself, since some browsers (Safari under a
+   strict security policy) refuse the ones it adds. From CodeMirror 6's base theme, trimmed to what this pane uses. */
+.cm-editor { position: relative !important; box-sizing: border-box; display: flex !important; flex-direction: column; }
+.cm-editor.cm-focused { outline: none; }
+.cm-scroller { display: flex !important; align-items: flex-start !important; height: 100%; overflow-x: auto; position: relative;
+  z-index: 0; overflow-anchor: none; }
+.cm-content { margin: 0; flex-grow: 2; flex-shrink: 0; display: block; white-space: pre; word-wrap: normal; box-sizing: border-box;
+  min-height: 100%; outline: none; }
+.cm-lineWrapping { white-space: pre-wrap; white-space: break-spaces; word-break: break-word; overflow-wrap: anywhere; flex-shrink: 1; }
+.cm-line { display: block; }
+.cm-widgetBuffer { vertical-align: text-top; height: 1em; width: 0; display: inline; }
+.cm-announced { position: fixed; top: -10000px; }
+.cm-content ::selection, .cm-content::selection { background: var(--di-mark); }
+/* The drawn cursor and selection (drawSelection), styled here so they show without CodeMirror's own styles. */
+.cm-layer { position: absolute; left: 0; top: 0; contain: size style; }
+.cm-layer > * { position: absolute; }
+.cm-cursorLayer { pointer-events: none; }
+.cm-selectionLayer { z-index: -1; }
+/* CodeMirror's own theme draws a 1px black cursor, invisible on a dark page: ours wins. */
+.cm-cursor, .cm-dropCursor { border-left: 2px solid var(--di-ink) !important; margin-left: -1px; pointer-events: none; }
+.cm-cursor { display: none; }
+.cm-focused > .cm-scroller > .cm-cursorLayer .cm-cursor { display: block; }
+.cm-selectionBackground { background: var(--di-line); }
+.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--di-mark); }
+.di-tidy { height: 100%; background: var(--di-surface); color: var(--di-ink); }
+.di-tidy.cm-focused { outline: none; box-shadow: inset 0 0 0 2px var(--di-focus); }
+.di-tidy .cm-scroller { overflow: auto; font-family: var(--di-mono, ui-monospace, monospace); font-size: var(--di-tidy-font, .92rem);
+  line-height: var(--di-tidy-leading, 1.65); }
+.di-tidy .cm-content { box-sizing: border-box; width: 100%; max-width: var(--di-tidy-measure, none); margin: 0 auto;
+  padding: var(--di-tidy-top, 1.1rem) 1.25rem 1.1rem; caret-color: var(--di-ink); }
+.di-tidy .cm-line { padding: 0; }
+
+/* The chips: a citation in its own words, a figure by its caption, maths drawn. */
+.di-tidy-chip { font: .95em/1.3 var(--di-sans, system-ui, sans-serif); border: 1px solid var(--di-line); border-radius: 999px;
+  padding: .05em .55em; margin: 0 .1em; background: var(--di-bg); cursor: pointer; white-space: nowrap; }
+.di-tidy-chip:hover { border-color: var(--di-accent); }
+.di-tidy-citation { color: var(--di-accent); }
+.di-tidy-figure { display: inline-block; max-width: calc(100% - .5em); overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.di-tidy-figure::before { content: "\25A3\00A0"; }
+.di-tidy-math, .di-tidy-display { border-style: dashed; padding: 0 .35em; font-family: inherit; }
+.di-tidy-display { display: inline-block; padding: .2em .6em; }
+.di-tidy-ref { border-style: dotted; color: var(--di-accent); }

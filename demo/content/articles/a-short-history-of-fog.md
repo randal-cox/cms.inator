@@ -20,7 +20,9 @@ Every station needed a pattern of its own, or a ship would know only that it was
 
 ### From the keeper's log
 
-"Horn sounded from Tuesday noon to Friday, four in the morning. Slept in turns. Neither of us can hear the kettle." The next page is blank but for a drawing of a cat with its paws over its ears.
+"Horn sounded from Tuesday noon to Friday, four in the morning. Slept in turns. Neither of us can hear the kettle."[^kettle] The next page is blank but for a drawing of a cat with its paws over its ears.
+
+[^kettle]: He mentions the kettle eleven times that winter, and the ships twice.
 
 {otherwise}
 

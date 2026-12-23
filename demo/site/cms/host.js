@@ -1,5 +1,6 @@
 // What the demo site tells the entry editor: how it turns Markdown into a page, and the works it can cite.
 import { marked } from './marked/marked.esm.js';
+import { markdownExtras } from './markdown-extras.js';   // draft.inator's own, copied: footnotes, 1^st^, and H~2~O
 import { works } from './work-list.js';
 
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,6 +14,7 @@ marked.use({ gfm: true, renderer: {
     return /^(https?:|mailto:|#|\/|\.{0,2}\/)/i.test(href || '') ? `<a href="${esc(href)}"${title ? ` title="${esc(title)}"` : ''}>${inner}</a>` : inner;
   }
 } });
+marked.use(markdownExtras(marked));
 export const options = { render: md => marked.parse(md), blocks: ['citation', 'figure'] };
 export { works };
 // draft.inator's Cite block looks for the works here.

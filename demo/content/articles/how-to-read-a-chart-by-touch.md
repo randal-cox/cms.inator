@@ -21,6 +21,12 @@ The small figures scattered over a chart are soundings: the depth at the lowest 
 2. Take away your draught.
 3. If what is left makes you nervous, wait an hour.
 
+| Under the thumb | What it meant to him |
+| --- | --- |
+| A sharp fold | Deep water, keep going |
+| A soft fold | He'd been here too often |
+| A hole | The 2^nd^ buoy |
+
 ## The last fold
 
 The chart is in a drawer at the harbour office now. It has worn through at two of the buoys. You can put your finger through the channel, at the place where he always slowed down.

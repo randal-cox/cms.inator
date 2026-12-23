@@ -99,7 +99,10 @@
       bits.slice(1).forEach(function (b) {
         var m = /^([a-z-]+):([\s\S]*)$/.exec(b);
         if (m && SHOWN.indexOf(m[1]) >= 0) {
-          if (m[1] === 'tags') item.tags = unquote(m[2]).split(',').map(function (t) { return t.trim(); }).filter(Boolean);
+          if (m[1] === 'tags') {
+            item.tags = unquote(m[2]).split(',').map(function (t) { return t.trim(); }).filter(Boolean);
+            item.tagsWritten = { text: m[2], tags: item.tags.join(',') };   // as written ("a, b"), while unchanged
+          }
           else item[m[1]] = unquote(m[2]);   // note: is the block's to refresh; kept only for an unknown work (noteFor)
           item.order.push(m[1] + (/^\s*"/.test(m[2]) ? '"' : ''));   // '"': it was written quoted, so keep it so
         } else if (b) { item.extra.push(b); item.order.push('extra'); }   // one 'extra' per unknown option, in place
@@ -157,7 +160,7 @@
         locator: it.locator ? 'locator:' + (/\s/.test(it.locator) ? quoteAlways(it.locator) : q('locator', it.locator)) : '',
         prefix: it.prefix ? 'prefix:' + q('prefix', it.prefix) : '',
         form: it.form ? 'form:' + it.form : '',
-        tags: tags.length ? 'tags:' + tags.join(',') : ''
+        tags: !tags.length ? '' : 'tags:' + (it.tagsWritten && it.tagsWritten.tags === tags.join(',') ? it.tagsWritten.text : tags.join(','))
       };
       // Unknown options go back where each one was. If the writer changed "Other options" so they no longer match
       // one for one, they all go where the first one was.

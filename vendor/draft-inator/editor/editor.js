@@ -16,6 +16,7 @@
 import { findMath, numberLabels, refText, mathHTML, REF_NAMES } from './crossref.js';
 import { splitFrontMatter } from './frontmatter.js';
 import { drawDetails, checkDetails } from './details.js';
+import { tidySource } from './tidy.js';
 
 const LAYOUTS = [
   { id: 'split', label: 'Side by side' },
@@ -266,7 +267,8 @@ export function mountEditor(root, options = {}) {
   const layoutItems = LAYOUTS.map(l => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': 'false', 'data-layout': l.id, text: l.label }));
   const toolbarItem = el('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': 'true', text: 'Toolbar' });
   const plainItem = el('button', { type: 'button', role: 'menuitem', text: 'Plain: just the text' });
-  menu.append(...layoutItems, el('div', { role: 'separator' }), toolbarItem, plainItem);
+  const tidyItem = o.tidy?.codemirror && el('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': 'true', text: 'Tidy view: markers as chips' });
+  menu.append(...[...layoutItems, el('div', { role: 'separator' }), toolbarItem, tidyItem, plainItem].filter(Boolean));
   const head = el('div', { class: 'di-head' }, [
     el('span', { class: 'di-label', text: o.label }), title, el('span', { class: 'di-spacer' }),
     el('div', { class: 'di-view' }, [viewButton, menu])
@@ -278,6 +280,10 @@ export function mountEditor(root, options = {}) {
 
   // The tooltip (title) may say more; the spoken name is the visible text, except for one-letter buttons (`name`).
   const tb = (cmd, text, label, extra = {}) => el('button', { type: 'button', 'data-cmd': cmd, title: label, ...extra }, typeof text === 'string' ? [document.createTextNode(text)] : text);
+  // Grammarly (and extensions that honour the same request) in the text pane: off unless the writer turns it on, since
+  // it reads markers and LaTeX as mistakes and fills the console. Ordinary fields (a caption, a title) keep it.
+  const grammarlyButton = tb('grammarly', 'Grammarly: off', 'Let Grammarly check the text (it can\'t read markers or maths)', { 'aria-pressed': 'false' });
+  const tidyButton = o.tidy?.codemirror && tb('tidy', 'Tidy: on', 'Show citations, figures, and maths as chips, or as written', { 'aria-pressed': 'true' });
   const editButton = tb('edit', 'Edit', 'Put the cursor in a citation or figure (Ctrl+E)', { disabled: true });
   const toolbar = el('div', { class: 'di-toolbar', role: 'toolbar', 'aria-label': 'Formatting' }, [
     el('div', { class: 'di-group' }, [tb('heading', 'H', 'Heading', { 'aria-label': 'Heading' }), tb('bold', [el('b', { text: 'B' })], 'Bold (Ctrl+B)', { 'aria-label': 'Bold' }),
@@ -287,14 +293,23 @@ export function mountEditor(root, options = {}) {
       o.math?.katex && tb('equation', 'Equation', 'Insert an equation, or edit the one the cursor is in (Ctrl+M)'),
       (cite || figure) && editButton, o.openFiles !== false && tb('open', 'Open a file', 'Bring in a Word file (.docx, from Word or Google Docs), with its equations, or a Markdown or text file'),
       (o.importer || o.showImport) && tb('import', 'Import citations',
-        o.importer ? 'Find citations such as (Bell, 1992) and convert them' : 'Coming with citation.inator\'s importer', { disabled: !o.importer })])
+        o.importer ? 'Find citations such as (Bell, 1992) and convert them' : 'Coming with citation.inator\'s importer', { disabled: !o.importer })]),
+    el('div', { class: 'di-group di-switches' }, [tidyButton, grammarlyButton].filter(Boolean))
   ]);
-  const source = el('textarea', { class: 'di-source', spellcheck: 'true', 'aria-label': 'The article, in Markdown' });
+  // The text pane: a plain text box, or, when the site gives CodeMirror (o.tidy.codemirror), Tidy view: the same text
+  // with citations, figures, and maths shown as chips you click to edit (tidy.js). Either way the text is the article.
+  const tidyChips = text => chipsIn(text);
+  const source = o.tidy?.codemirror
+    ? tidySource(o.tidy.codemirror, { label: 'The article, in Markdown', chips: tidyChips, open: at => openChip(at),
+      tidy: store.get('tidy') !== '0' })
+    : el('textarea', { class: 'di-source', spellcheck: 'true', 'aria-label': 'The article, in Markdown' });
+  const sourceBox = source.element || source;
+  const sourceFocused = () => (source.tidy ? source.focused : document.activeElement === source);
   const preview = el('article', { class: ['di-article', o.previewClass].filter(Boolean).join(' '), 'aria-label': 'Preview' });
   const readPane = el('div', { class: 'di-pane di-read' }, [preview]);
   const note = el('p', { class: 'di-note', text: 'Citations here show each work\'s note. Give the editor the site\'s citation records (the citations option) to see them formatted, with endnotes.' });
   readPane.append(note);
-  const panes = el('div', { class: 'di-panes' }, [el('div', { class: 'di-pane di-write' }, [source]), readPane]);
+  const panes = el('div', { class: 'di-panes' }, [el('div', { class: 'di-pane di-write' }, [sourceBox]), readPane]);
   const counts = el('span'), saved = el('span'), live = el('span', { class: 'di-sr', role: 'status', 'aria-live': 'polite' });
   // A small working sign: the preview catching up with a long article, or a file being brought in.
   const updating = el('span', { class: 'di-busy-note', hidden: true }, [el('span', { class: 'di-spinner', 'aria-hidden': 'true' }), document.createTextNode('Updating the preview…')]);
@@ -356,6 +371,125 @@ export function mountEditor(root, options = {}) {
 
   // ---------- Blocks in the text, and the preview ----------
   const blocks = text => findBlocks(text, cite, figure);
+
+  // ---------- Tidy view: what each chip shows ----------
+  // A citation in cite.inator's own words when the editor has the site's records ((Bell 1992, 94)), else as the Cite
+  // block outlines it; a figure by its caption; maths drawn. Maths with a mistake stays as written, so it can be seen.
+  const chipWords = new Map();
+  const plain = t => String(t || '').replace(/\{(?:[^{}]|\{[^{}]*\})*\}/g, '').replace(/\$[^$]*\$/g, '…').replace(/\s+/g, ' ').trim();
+  function chipsIn(text) {
+    if (!text) return [];
+    const out = [], found = blocks(text);
+    for (const b of found) {
+      if (b.kind === 'citation') {
+        const raw = b.match[0];
+        // cite.inator's words when it knows the work (kept, since compiling is the slow part); otherwise the
+        // marker's own, from its note, never "Unresolved".
+        let words = chipWords.get(raw);
+        if (!words) {
+          words = F.citeExample && F.citeExample(raw.replace(/\s+/g, ' '));
+          if (!words || /unresolved/i.test(words) || /[{}]/.test(words)) words = null;
+          if (words) { if (chipWords.size > 2000) chipWords.clear(); chipWords.set(raw, words); }
+          else { try { words = cite.toPreview(cite.fromBlock(b.match)); } catch { words = 'Citation'; } }
+        }
+        out.push({ from: b.start, to: b.end, kind: 'citation', text: words, title: `Citation ${words}. Click, or press Enter beside it, to edit.` });
+      } else {
+        let d = {}; try { d = figure.fromBlock(b.match); } catch { /* shown by its path */ }
+        const what = plain(d.caption) || plain(d.alt) || d.src || 'image';
+        out.push({ from: b.start, to: b.end, kind: 'figure', text: 'Figure: ' + what, title: `Figure: ${what}. Click, or press Enter beside it, to edit.` });
+      }
+    }
+    const inBlock = (a, z) => found.some(b => a < b.end && z > b.start);
+    const maths = findMath(text, found.inCode).filter(m => !inBlock(m.start, m.end));
+    // References ({ref eq:depth}) read as the preview numbers them: "Eq. 1". One that points nowhere stays as written.
+    const figs = found.filter(b => b.kind === 'figure').map(b => { try { return { start: b.start, label: figure.fromBlock(b.match).label }; } catch { return {}; } });
+    const { numbers } = numberLabels([...maths.filter(m => m.kind === 'math' && m.label), ...figs.filter(f => f.label)]);
+    for (const m of maths) {
+      if (m.kind !== 'ref') continue;
+      const words = refText(m.label, numbers, { ...REF_NAMES, ...(o.math?.refNames || {}) });
+      if (words) out.push({ from: m.start, to: m.end, kind: 'ref', text: words, title: `${words}, a reference to ${m.label}. Click, or press Enter beside it, to go to it or change it.` });
+    }
+    if (o.math?.katex) {
+      for (const m of maths) {
+        if (m.kind !== 'math') continue;
+        const r = mathHTML(m, o.math.katex, { macros: o.math.macros });
+        if (r.error) continue;
+        out.push({ from: m.start, to: m.end, kind: m.display ? 'display' : 'math', html: r.html.replace(/<\/?(?:div|p)\b[^>]*>/g, ''),
+          title: `Equation ${m.tex}. Click, or press Enter beside it, to edit.` });
+      }
+    }
+    return out.sort((a, b) => a.from - b.from).filter((c, i, all) => i === 0 || c.from >= all[i - 1].to);
+  }
+  // A chip was chosen: put the cursor in it and open its form.
+  function openChip(at) {
+    const ref = findMath(source.value).find(m => m.kind === 'ref' && m.start === at);
+    if (ref) { openReference(ref); return; }
+    source.setSelectionRange(at + 1, at + 1);
+    COMMANDS.edit();
+  }
+
+  // ---------- References: go to what one points at, or point it elsewhere ----------
+  // Everything a reference can point at, in order, with the number the preview gives it: labelled equations and
+  // figures. Labels, never numbers, are what's written (Eq. 3 is worked out each time).
+  function referenceTargets(text) {
+    const found = blocks(text), inBlock = (a, z) => found.some(b => a < b.end && z > b.start);
+    const eqs = findMath(text, found.inCode).filter(m => m.kind === 'math' && m.label && !inBlock(m.start, m.end));
+    const figs = found.filter(b => b.kind === 'figure').map(b => { try { const d = figure.fromBlock(b.match); return { start: b.start, end: b.end, label: d.label, what: plain(d.caption) || plain(d.alt) || d.src }; } catch { return {}; } }).filter(f => f.label);
+    const { numbers } = numberLabels([...eqs, ...figs]);
+    const names = { ...REF_NAMES, ...(o.math?.refNames || {}) };
+    return [...eqs.map(m => ({ start: m.start, end: m.end, label: m.label, tex: m.tex, display: m.display })), ...figs]
+      .sort((x, y) => x.start - y.start).map(t => ({ ...t, words: refText(t.label, numbers, names) || t.label }));
+  }
+  // The chooser: pick a target, then Go to it, or Change the reference to it. With no reference (ref = null) it
+  // inserts one at the cursor instead.
+  function openReference(ref) {
+    const targets = referenceTargets(source.value);
+    if (!targets.length) { announce('There are no labelled equations or figures to refer to yet. Give one a label first.'); return; }
+    let chosen = targets.find(t => ref && t.label === ref.label) || targets[0];
+    const list = el('div', { class: 'di-ref-list', role: 'radiogroup', 'aria-label': 'Equations and figures' });
+    for (const t of targets) {
+      const id = 'di-ref-' + Math.random().toString(36).slice(2);
+      const radio = el('input', { type: 'radio', name: 'di-ref', id, value: t.label });
+      radio.checked = t === chosen;
+      radio.addEventListener('change', () => { chosen = t; sync(); });
+      const shown = el('span', { class: 'di-ref-what' });
+      if (t.tex != null && o.math?.katex) { const r = mathHTML({ tex: t.tex, display: false }, o.math.katex, { macros: o.math.macros }); shown.innerHTML = r.html; }
+      else shown.textContent = t.what || '';
+      list.append(el('label', { for: id, class: 'di-ref-option' }, [radio, el('strong', { text: t.words }), shown, el('code', { text: t.label })]));
+    }
+    const goB = el('button', { type: 'button', class: 'di-quiet', text: 'Go to it' });
+    const changeB = el('button', { type: 'button', class: 'di-primary', text: ref ? 'Change to this' : 'Insert' });
+    const cancelB = el('button', { type: 'button', class: 'di-quiet', text: 'Cancel' });
+    const title = ref ? `A reference to ${targets.find(t => t.label === ref.label)?.words || ref.label}` : 'Insert a cross-reference';
+    const ask = el('dialog', { class: 'di-dialog di-ask di-ref-dialog', 'aria-labelledby': 'di-ref-title' }, [
+      el('h2', { id: 'di-ref-title', text: title }),
+      el('p', { text: ref ? 'Go to what it refers to, or choose another equation or figure for it to refer to.' : 'Choose the equation or figure to refer to. It reads as its number, and renumbers itself.' }),
+      list, el('div', { class: 'di-actions' }, [cancelB, ...(ref ? [goB] : []), changeB])]);
+    function sync() {
+      const same = ref && chosen.label === ref.label;
+      if (!ref) return;
+      // Nothing to change while the chosen one is the one it refers to: looks unavailable, still says why.
+      if (same) { changeB.setAttribute('aria-disabled', 'true'); changeB.title = 'It already refers to this'; }
+      else { changeB.removeAttribute('aria-disabled'); changeB.removeAttribute('title'); }
+    }
+    sync();
+    const close = () => { ask.close(); ask.remove(); };
+    cancelB.addEventListener('click', () => { close(); source.focus(); });
+    ask.addEventListener('cancel', e => { e.preventDefault(); close(); source.focus(); });
+    goB.addEventListener('click', () => {
+      close(); source.focus(); source.setSelectionRange(chosen.start, chosen.start);
+      announce(`At ${chosen.words}.`);
+    });
+    changeB.addEventListener('click', () => {
+      if (changeB.getAttribute('aria-disabled') === 'true') { announce('It already refers to this. Choose another, or Go to it.'); return; }
+      close();
+      const text = `{ref ${chosen.label}}`;
+      if (ref) replace(ref.start, ref.end, text); else replace(source.selectionStart, source.selectionEnd, text);
+      announce(ref ? `Now refers to ${chosen.words}.` : `Reference to ${chosen.words} inserted.`);
+    });
+    root.append(ask); ask.showModal();
+    (list.querySelector('input:checked') || list.querySelector('input')).focus();
+  }
   const blockAt = (text, at) => blocks(text).find(b => at >= b.start && at <= b.end);
   // An upload lives only in the browser it was made in; elsewhere renderArticle says so instead of a broken image.
   const imageURL = p => F.assets[p] || (SAMPLES.has(p) || !p.startsWith(o.publicFolder + '/') || !o.storageKey ? p : null);
@@ -401,7 +535,7 @@ export function mountEditor(root, options = {}) {
     preview.classList.remove('di-updating'); preview.removeAttribute('aria-busy'); updating.hidden = true;
     renderCost = performance.now() - started;
     for (const done of rendered.splice(0)) done();
-    if (document.activeElement === source) followCaret();
+    if (sourceFocused()) followCaret();
   }
 
   // ---------- Editing text ----------
@@ -409,7 +543,7 @@ export function mountEditor(root, options = {}) {
   function replace(start, end, text, select) {
     source.focus();
     source.setSelectionRange(start, end);
-    if (!document.execCommand || !document.execCommand('insertText', false, text)) {
+    if (source.tidy || !document.execCommand || !document.execCommand('insertText', false, text)) {
       source.setRangeText(text, start, end, 'end');
       source.dispatchEvent(new Event('input'));
     }
@@ -434,7 +568,9 @@ export function mountEditor(root, options = {}) {
     if (o.citations?.cache && records?.length) {
       const have = new Set(o.citations.cache.records.map(r => r.id));
       o.citations.cache = { ...o.citations.cache, records: [...o.citations.cache.records, ...records.filter(r => !have.has(r.id))] };
+      chipWords.clear();
     }
+    if (source.tidy) source.refresh();   // their chips now read as citations
     render();
   }
   // Replace the article with an opened file, or put it in at the cursor? Resolves 'replace', 'insert', or null.
@@ -482,11 +618,11 @@ export function mountEditor(root, options = {}) {
         doneText.textContent = `Bringing in ${file.name}…`; doneBar.hidden = false; doneBar.classList.add('di-busy'); announce(doneText.textContent);
         const shownAt = performance.now();
         await new Promise(r => setTimeout(r, 30));   // let the message show before the work starts
-        let markdown, notes = [], equations = 0;
+        let markdown, notes = [], equations = 0, carried = {};
         try {
           if (/\.docx$/i.test(file.name)) {
             const { docxToMarkdown } = await import('./docx.js');
-            ({ markdown, notes, equations } = await docxToMarkdown(await file.arrayBuffer()));
+            ({ markdown, notes, equations, carried = {} } = await docxToMarkdown(await file.arrayBuffer()));
           } else if (/\.(md|markdown|txt)$/i.test(file.name) || /^text\//.test(file.type)) markdown = await file.text();
           else throw new Error('The editor opens Word (.docx), Markdown, and text files.');
         } catch (e) { doneBar.classList.remove('di-busy'); doneText.textContent = `${file.name} couldn't be opened: ${e.message}`; doneBar.hidden = false; announce(doneText.textContent); return; }
@@ -502,6 +638,9 @@ export function mountEditor(root, options = {}) {
         doneText.textContent = `Bringing in ${file.name}…`;
         const before = source.value.slice(0, at), after = source.value.slice(end);
         markdown = markdown.replace(/\n+$/, '');
+        // Its footnotes are numbered from 1: past the article's own, so two [^1]s can't meet.
+        const taken = Math.max(0, ...[...(before + after).matchAll(/\[\^(\d+)\]/g)].map(m => +m[1]));
+        if (taken) markdown = markdown.replace(/\[\^(\d+)\]/g, (m, n) => `[^${+n + taken}]`);
         if (before && !/\n\n$/.test(before)) markdown = (/\n$/.test(before) ? '\n' : '\n\n') + markdown;
         markdown += after ? (/^\n\n/.test(after) ? '' : /^\n/.test(after) ? '\n' : '\n\n') : '\n';
         replace(at, end, markdown, [0, 0]);
@@ -510,13 +649,25 @@ export function mountEditor(root, options = {}) {
         await caughtUp();
         await new Promise(r => setTimeout(r, Math.max(0, 350 - (performance.now() - shownAt))));
         doneBar.classList.remove('di-busy');
-        doneText.textContent = `${file.name} brought in${equations ? `, with ${equations} equation${equations === 1 ? '' : 's'}` : ''}.` +
+        const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+        const came = [equations && count(equations, 'equation'), carried.footnotes && count(carried.footnotes, 'footnote'),
+          carried.tables && count(carried.tables, 'table')].filter(Boolean);
+        doneText.textContent = `${file.name} brought in${came.length ? `, with ${came.join(', ')}` : ''}.` +
           (notes.length ? ` Not carried over: ${notes.join('; ')}.` : '') + ' Undo takes it out again.';
         doneBar.hidden = false; announce(doneText.textContent); checkTyped();
       });
       root.append(pick); pick.click();
     },
-    edit: () => { const b = blockAt(source.value, source.selectionStart); if (b) openBlock(b.kind, b); else if (mathAt()) COMMANDS.equation(); },
+    edit: () => {
+      const at = source.selectionStart, b = blockAt(source.value, at);
+      if (b) { openBlock(b.kind, b); return; }
+      if (mathAt()) { COMMANDS.equation(); return; }
+      const ref = findMath(source.value).find(m => m.kind === 'ref' && at >= m.start && at <= m.end);
+      if (ref) openReference(ref);
+    },
+    reference: () => openReference(null),
+    tidy: () => setTidy(!source.tidyOn),
+    grammarly: () => setGrammarly(grammarlyButton.getAttribute('aria-pressed') !== 'true'),
     import: async () => {
       typed.reviewed = true;
       const { openImport } = await import('./importer.js');
@@ -605,6 +756,25 @@ export function mountEditor(root, options = {}) {
     store.set('toolbar', on ? '1' : '0');
     if (!quiet) announce(on ? 'Toolbar shown.' : 'Toolbar hidden.');
   }
+  function setTidy(on, quiet) {
+    if (!source.tidy) return;
+    source.setTidy(on);
+    tidyItem.setAttribute('aria-checked', String(on));
+    tidyButton.setAttribute('aria-pressed', String(on));
+    tidyButton.textContent = on ? 'Tidy: on' : 'Tidy: off';
+    store.set('tidy', on ? '1' : '0');
+    if (!quiet) announce(on ? 'Tidy view: citations, figures, and maths shown as chips. Click one, or press Enter beside it, to edit.' : 'Markers shown as written.');
+  }
+  function setGrammarly(on, quiet) {
+    const box = source.tidy ? source.view.contentDOM : source;
+    for (const a of ['data-gramm', 'data-gramm_editor', 'data-enable-grammarly']) {
+      if (on) box.removeAttribute(a); else box.setAttribute(a, 'false');
+    }
+    grammarlyButton.setAttribute('aria-pressed', String(on));
+    grammarlyButton.textContent = on ? 'Grammarly: on' : 'Grammarly: off';
+    store.set('grammarly', on ? '1' : '0');
+    if (!quiet) announce(on ? 'Grammarly may check the text. It reads markers and maths as mistakes; ignore those.' : 'Grammarly is off in the text.');
+  }
   function setPlain(on) {
     root.classList.toggle('di-plain', on);
     exitPlain.hidden = !on;
@@ -633,6 +803,7 @@ export function mountEditor(root, options = {}) {
     closeMenu(true);
     if (item.dataset.layout) setLayout(item.dataset.layout);
     else if (item === toolbarItem) setToolbar(root.classList.contains('di-no-toolbar'));
+    else if (tidyItem && item === tidyItem) setTidy(!source.tidyOn);
     else if (item === plainItem) setPlain(true);
   });
   document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.di-view')) closeMenu(false); });
@@ -733,6 +904,10 @@ export function mountEditor(root, options = {}) {
   function paragraphs() {
     const text = source.value, width = source.clientWidth;
     if (layoutCache && layoutCache.text === text && layoutCache.width === width) return layoutCache.list;
+    if (source.tidy) {   // CodeMirror knows where each line sits
+      const starts = [0]; for (const m of text.matchAll(/\n[ \t]*\n+/g)) starts.push(m.index + m[0].length);
+      return starts.map(at => ({ at, y: source.topOf(at) }));
+    }
     const cs = getComputedStyle(source);
     for (const k of ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'borderTopWidth', 'borderLeftWidth', 'borderRightWidth', 'tabSize', 'boxSizing']) mirror.style[k] = cs[k];
     mirror.style.width = source.offsetWidth + 'px';
@@ -749,7 +924,7 @@ export function mountEditor(root, options = {}) {
   }
   source.addEventListener('scroll', () => {
     // Scrolling the cursor into view (after a click, typing, or a jump) is the cursor's doing: it's followed already.
-    if (Date.now() < followQuietUntil || Date.now() - caretMovedAt < 500 || document.activeElement === source && source.selectionStart !== source.selectionEnd) return;
+    if (Date.now() < followQuietUntil || Date.now() - caretMovedAt < 500 || sourceFocused() && source.selectionStart !== source.selectionEnd) return;
     clearTimeout(followTimer);
     followTimer = setTimeout(() => {
       if (source.scrollTop <= 0) { previewQuietUntil = Date.now() + 250; readPane.scrollTop = 0; return; }
@@ -840,7 +1015,7 @@ export function mountEditor(root, options = {}) {
   // ---------- Citations typed by hand ----------
   const typed = { count: 0, examples: [], reviewed: false, override: false, acceptedLeft: 0 };
   const importMemory = new Map();   // the writer's choices in the import review, kept while the page is open
-  doneUndo.addEventListener('click', () => { source.focus(); document.execCommand && document.execCommand('undo'); doneBar.hidden = true; changed(); checkTyped(); announce('Import undone.'); });
+  doneUndo.addEventListener('click', () => { source.focus(); if (source.tidy) source.undo(); else document.execCommand && document.execCommand('undo'); doneBar.hidden = true; changed(); checkTyped(); announce('Import undone.'); });
   doneClose.addEventListener('click', () => { doneBar.hidden = true; source.focus(); });
   let typedTimer;
   async function checkTyped() {
@@ -929,6 +1104,8 @@ export function mountEditor(root, options = {}) {
     restoreUploads(given);
     setLayout(store.get('layout') || o.layout || 'split', true);
     setToolbar(store.get('toolbar') !== '0', true);
+    if (source.tidy) setTidy(store.get('tidy') !== '0', true);
+    setGrammarly(store.get('grammarly') === '1', true);
     let kept = readDraft();
     // A body kept before the panel was turned on would replace the front matter with nothing: never offered.
     if (fields && kept?.text != null && splitFrontMatter(given).frontMatter && !splitFrontMatter(kept.text).frontMatter) kept = null;

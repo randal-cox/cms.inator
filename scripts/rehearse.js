@@ -29,7 +29,7 @@ const modules = [], seen = new Set();
 (function follow(file) {
   if (seen.has(file)) return; seen.add(file); modules.push({ type: 'ESModule', path: file });
   if (/site\.js$|\.esm\.js$/.test(file)) return;
-  for (const [, a, b] of read(file).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/(?:^|[;\s])(?:import|export)\s[^;'"]*?from\s*['"](\.[^'"]+)['"]|import\s*\(?\s*['"](\.[^'"]+)['"]/g)) follow(path.resolve(path.dirname(file), a ?? b));
+  for (const [, a, b] of read(file).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '').matchAll(/(?:^|[;\s])(?:import|export)\s[^;'"]*?from\s*['"](\.[^'"]+)['"]|import\s*\(?\s*['"](\.[^'"]+)['"]/g)) follow(path.resolve(path.dirname(file), a ?? b));
 })(at(settings.main));
 
 const cloud = new Miniflare({ telemetry: { enabled: false }, ...convertV4MiniflareOptions({

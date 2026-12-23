@@ -3,6 +3,8 @@
    other sites aren't followed. */
 import { CITE, readCite } from './cite.js';
 import { FIGURE, readFigure } from './figure.js';
+import { readNotes, usesIn } from './footnotes.js';
+import { readPassages, textFor } from './passages.js';
 
 const LEFT = /\b(?:TODO|TKTK|TK|FIXME|XXX)\b|\blorem ipsum\b|\[citation needed\]/iu, SHOUTED = /^(?:tk|todo|xxx)$/i;
 const decode = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, n) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[n]));
@@ -32,6 +34,10 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
     // An alt that's there but empty says the picture is only for show.
     for (const f of figures) if (f.alt === undefined) say(`The picture "${called(f.src)}" has no description, for people who can't see it.`);
     if (works?.length) for (const m of body.matchAll(CITE)) if (!/^(?:endnote|evidence|credit|list|nocite|tags)\b/.test(m[1])) for (const c of readCite(m[1])) if (!works.some(w => w.id === c.id)) say(`The source "${c.note || c.id}" isn't in the site's list of works.`);
+    const { body: said, notes, used } = readNotes(body);
+    for (const n of [...usesIn(said), ...[...used.values()].flatMap(usesIn)]) if (!notes.has(n)) say(`The footnote [^${n}] has no note. Add one on a line of its own: [^${n}]: …`);
+    for (const n of notes.keys()) if (!used.has(n)) say(`The note [^${n}] isn't used in the text, so readers won't see it.`);
+    if (!readPassages(body).problem) { const all = readNotes(textFor(body, () => false)); for (const n of usesIn(all.body)) if (notes.has(n) && !all.notes.has(n)) say(`The footnote [^${n}] has its note in a part that's only for some readers. Put the note outside it, or others see only [^${n}].`); }
     if (render) {
       const html = String(render(body.replace(FIGURE, (_, inside) => `\n\n${readFigure(inside).caption ?? ''}\n\n`).replace(CITE, ''))).replace(/<(code|pre)\b[\s\S]*?<\/\1>/g, ' ');
       for (const [tag] of html.matchAll(/<img\b[^>]*>/g)) if (!attr(tag, 'alt')?.trim()) say(`The picture "${called(attr(tag, 'src') ?? '')}" has no description, for people who can't see it.`);
@@ -47,6 +53,7 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
       }
       for (const [, tag, inner] of html.matchAll(/(<a\b[^>]*>)([\s\S]*?)<\/a>/g)) {
         const href = attr(tag, 'href') ?? '', words = bare(inner) || called(href);
+        if (/^#fn(ref\d*)?:/.test(href)) continue;   // a footnote's own
         if (!href || href === '#') { say(`The link "${words}" doesn't go anywhere yet.`); continue; }
         const why = { missing: `goes to ${href}, which isn't on the site.`, part: `goes to a part of a page that isn't there: ${href}`, restricted: `goes to ${href}, which not everyone who reads this can open.`, cms: `goes to ${href}, which only people who work on the site can open.` }[place(href)];
         if (why) say(`The link "${words}" ${why}`);
@@ -85,6 +92,6 @@ export const placesIn = ({ files, groups, origin, address, mayRead }) => href =>
 
 /** What's found, by kind, for choosing entries from a list: [label, which of findUnfinished()'s sentences]. */
 export const PROBLEMS = {
-  any: ['Anything', /./], picture: ['Pictures with no description', /^The picture /], link: ['Links that go nowhere, or shouldn\'t', /^The link /],
+  any: ['Anything', /./], note: ['Footnotes', /^The (?:foot)?note \[\^/], picture: ['Pictures with no description', /^The picture /], link: ['Links that go nowhere, or shouldn\'t', /^The link /],
   left: ['Words left to fill in, or no text', / is still in the text\.$|^There's no text yet\.$/], heading: ['Headings', /^The heading /], related: ['Sources and related entries', /^The source |isn't on the site, so readers won't see it\.$/]
 };

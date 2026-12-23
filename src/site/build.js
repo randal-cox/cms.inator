@@ -11,6 +11,7 @@ import { cover } from './cover.js';
 import { BUILT_IN, menuItem } from '../content/menu.js';
 import { CITE, createCite, citeThis } from '../content/cite.js';
 import { FIGURE, readFigure } from '../content/figure.js';
+import { readNotes, withNotes, wordsOf } from '../content/footnotes.js';
 import { pictureLinks, sizeIn } from '../content/pictures.js';
 import { byWords, longDate, shortDate } from '../content/words.js';
 
@@ -73,7 +74,7 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
     const { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), v = visibilityOf(e.entry), x = e.entry.values;
     if (problem) { problems.push(`${e.collection.name}/${e.slug}: ${problem}.`); continue; }
     // What goes in lists comes from the version with the least in it, since a list may have more readers than the page.
-    const words = sees => plain(textFor(e.entry.body, sees).trim().replace(CITE, m => citing(m).text)), least = versions.length ? words(versions[0].sees) : '';
+    const words = sees => plain(wordsOf(textFor(e.entry.body, sees)).trim().replace(CITE, m => citing(m).text)), least = versions.length ? words(versions[0].sees) : '';
     for (const { address, gate, sees } of versions) {
     const fuller = address === versions[0].address ? null : versions[0].address;
     // Each part for some readers only is set off by a pair of marks, for prose() to turn into a box. None of the text can have them.
@@ -145,9 +146,12 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
   function prose(text, gate = null) {
     const heads = [], used = new Set(['its-sources']), cites = new Map();
     // Each part for some readers is rendered by itself, so nothing around it, such as a list or a code block left open, can swallow where it ends.
-    const out = text.split(/(\uE000[^\uE001]*\uE001)/).filter(part => part.trim()).map(part => {
-      const own = /^\uE000([^\uE002]*)\uE002([\s\S]*)\uE001$/.exec(part); if (!own) return one(part);
-      return String(html`<div class="only"><p class="badge">Only for ${own[1].split(' ').map(g => groups.get(g).label).join(' and ')}</p>${trusted(one(own[2].trim()))}</div>`);
+    // Its footnotes too: each part lists the notes it uses, under names no other part has.
+    const parts = text.split(/(\uE000[^\uE001]*\uE001)/).filter(part => part.trim()), { notes } = readNotes(text.replace(/\uE000[^\uE002]*\uE002|\uE001/g, '\n'));
+    const noted = (md, i) => (parts.length < 2 || !notes.size ? one(md) : one(withNotes(md, notes)).replace(/( id="| href="#)(fn(?:ref\d*)?:)/g, `$1$2${i + 1}-`));
+    const out = parts.map((part, i) => {
+      const own = /^\uE000([^\uE002]*)\uE002([\s\S]*)\uE001$/.exec(part); if (!own) return noted(part, i);
+      return String(html`<div class="only"><p class="badge">Only for ${own[1].split(' ').map(g => groups.get(g).label).join(' and ')}</p>${trusted(noted(own[2].trim(), i))}</div>`);
     }).join('\n');
     return { body: trusted(out), heads, works: [...cites.values()] };
     function one(md) {

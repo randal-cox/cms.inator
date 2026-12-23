@@ -17,12 +17,12 @@ const ACCENTS = { grave: '\u0300', acute: '\u0301', circ: '\u0302', tilde: '\u03
 const named = w => { const m = /^([a-z])(grave|acute|circ|tilde|uml|ring|cedil|caron)$/i.exec(w); return ENTITIES[w] ?? (m ? m[1] + ACCENTS[m[2].toLowerCase()] : ' '); };
 const decode = s => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, x, d, n) => x || d ? String.fromCodePoint(Math.min(parseInt(x ?? d, x ? 16 : 10) || 32, 0x10ffff)) : named(n));
 const words = s => s.normalize('NFKC').toLowerCase().replace(/['’\p{Cf}]/gu, '').match(WORD) ?? [];
-const htmlWords = s => words(decode(s.replace(/<(\/?)(?:b|i|em|strong|a|span|sup|sub|code|mark|abbr)\b[^>]*>/gi, '').replace(/<[^>]*>/g, ' ')));
+const htmlWords = s => words(decode(s.replace(/<sup id="fnref[^>]*>[\s\S]*?<\/sup>/g, '').replace(/<(\/?)(?:b|i|em|strong|a|span|sup|sub|code|mark|abbr)\b[^>]*>/gi, '').replace(/<[^>]*>/g, ' ')));
 // What a page says out of sight: in attributes (a description, alt text) and comments.
 const hidden = s => [...s.matchAll(/=\s*(?:"([^"]*)"|'([^']*)')|<!--([\s\S]*?)-->/g)].map(m => htmlWords(decode(m[1] ?? m[2] ?? m[3])));
 // Text in a script or data file, with its escapes read.
 const unescaped = s => s.replace(/\\u([0-9a-f]{4})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))).replace(/\\[nrt]/g, ' ');
-const markdownWords = s => words(s.replace(/\{[a-z][^}]*\}/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/<[^>]*>/g, ' '));
+const markdownWords = s => words(s.replace(/\[\^[^\]\s]+\]:?/g, '').replace(/\{[a-z][^}]*\}/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/<[^>]*>/g, ' '));
 const runs = list => {
   const out = [];
   for (let i = 0; i < list.length; i++) { let n = 0, j = i; while (j < list.length && n < RUN) n += ONE.test(list[j++]) ? 0.5 : 1; if (n < RUN) break; out.push(list.slice(i, j).join(' ')); }

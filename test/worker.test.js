@@ -47,7 +47,7 @@ test('nothing a deployed site runs can reach the simulator, or needs Node', () =
   const seen = new Set(), root = fileURLToPath(new URL('../', import.meta.url));
   (function follow(file) {
     if (seen.has(file)) return; seen.add(file);
-    const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
     for (const [, a, b] of text.matchAll(/(?:^|[;\s])(?:import|export)\s[^;'"]*?from\s*['"]([^'"]+)['"]|import\s*\(?\s*['"]([^'"]+)['"]/g)) {
       const to = a ?? b; if (to === './.cms-inator/site.js' || to.startsWith('cms-inator/')) continue;
       assert.match(to, /^\.\.?\//, `${file} imports ${to}`); follow(path.resolve(path.dirname(file), to));
