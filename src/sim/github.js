@@ -52,10 +52,19 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
       return json(201, { token, expires_at: new Date(expires).toISOString() });
     }
     if (!(tokens.get(bearer) > now())) return json(401, { message: 'Bad credentials' });
+    // The commits that changed a file, newest first. Like Git: where a merge brought in the file as it was on one side, follow that side.
+    const changed = (ref, path) => { const out = []; for (let c = at(ref); c;) { const same = c.parents.map(p => commits.get(p)).find(p => p.files[path] === c.files[path]); if (!same && (c.parents.length || c.files[path] !== undefined)) out.push(c); c = same ?? commits.get(c.parents[0]); } return out; };
     if (u.pathname === '/graphql') {
       const v = body.variables; calls.push('POST /graphql');
       if (v.id) { pulls[v.id.slice(3) - 1].draft = false; return json(200, { data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } }); }
       if (v.owner !== owner || v.repo !== repo) return json(200, { data: { repository: null }, errors: [{ type: 'NOT_FOUND' }] });
+      const asked = [...body.query.matchAll(/(h\d+): history\(first: 1, path: \$(p\d+)\)/g)];
+      if (asked.length) return json(200, { data: { repository: { object: Object.fromEntries(asked.map(([, h, p]) => [h, { nodes: changed(v.base, v[p]).slice(0, 1).map(c => ({ message: c.message, committedDate: c.author.date, author: { name: c.author.name }, parents: { nodes: c.parents.slice(0, 1).map(oid => ({ oid })) } })) }])) } } });
+      if (v.folder) {
+        const of = (c, was = c?.files ?? {}) => JSON.stringify(Object.entries(was).filter(([p]) => p.startsWith(v.folder + '/'))), nodes = [];
+        for (let c = at(v.base); c; c = commits.get(c.parents[0])) if (of(c) !== of(commits.get(c.parents[0]))) nodes.push({ parents: { nodes: c.parents.slice(0, 1).map(p => { const names = Object.keys(commits.get(p).files).filter(f => f.startsWith(v.folder + '/')).map(f => f.slice(v.folder.length + 1)); return { file: names.length ? { object: { entries: names.map(n => ({ name: n.split('/')[0], type: n.includes('/') ? 'tree' : 'blob' })) } } : null }; }) } });
+        return json(200, { data: { repository: { object: { history: { nodes: nodes.slice(0, 50) } } } } });
+      }
       // Files by "branch:path", each under the name the question gives it. Long ones are cut, as GitHub does.
       const found = e => { const [, ref, path] = /^([^:]*):(.*)$/s.exec(e), t = at(ref)?.files[path]; return t === undefined ? null : typeof t !== 'string' ? { text: null, isBinary: true, isTruncated: false } : { text: t.slice(0, 512_000), isBinary: false, isTruncated: t.length > 512_000 }; };
       return json(200, { data: { repository: Object.fromEntries([...body.query.matchAll(/(f\d+): object\(expression: \$(e\d+)\)/g)].map(([, f, e]) => [f, found(v[e])])) } });
@@ -105,13 +114,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
       const has = ancestors(at(m[1]).sha); return json(200, { ahead_by: [...ancestors(at(m[2]).sha)].filter(s => !has.has(s)).length });
     }
     if (method === 'GET' && p === '/commits') {
-      const out = [], path = q.get('path');
-      for (let c = at(q.get('sha') ?? base); c;) {
-        // Like Git: where a merge brought in the file as it was on one side, follow that side.
-        const same = c.parents.map(p => commits.get(p)).find(p => p.files[path] === c.files[path]);
-        if (!same && (c.parents.length || c.files[path] !== undefined)) out.push({ sha: c.sha, parents: c.parents.map(sha => ({ sha })), commit: { message: c.message, author: c.author } });
-        c = same ?? commits.get(c.parents[0]);
-      }
+      const out = changed(q.get('sha') ?? base, q.get('path')).map(c => ({ sha: c.sha, parents: c.parents.map(sha => ({ sha })), commit: { message: c.message, author: c.author } }));
       return json(200, out.slice(0, Number(q.get('per_page') ?? 30)));
     }
     if (method === 'GET' && p === '/pulls') {

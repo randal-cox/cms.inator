@@ -266,12 +266,23 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 112. **Lists get every draft's text from GitHub in one question, not one by one.** With 13 drafts open, opening the
     editor took 100 calls. Saving and publishing still look at each entry by itself.
 
+## Deleted entries, and who added what (23 Dec 2026)
+
+113. **An entry deleted on GitHub can be found, read, and brought back.** The trash lists them, looking back through the last 50
+    changes to that collection; an older one still opens by its address. It comes back as a draft, for someone to publish.
+114. **Only people who may edit others' entries see deleted ones,** and only if they could open the last version. Someone may have
+    deleted it for a reason, so its author has to ask an editor, and the page says to ask first.
+115. **"Show who added what" says who saved words, never who composed them** (PRD, 6a). Moving, restoring, or bringing back a
+    paragraph leaves it with whoever first saved it. It's worked out from the history each time, so nothing new is stored. What
+    was pasted, or suggested by someone else, isn't recorded yet, and neither is who accepted it.
+116. **It covers an entry's text, not its fields.** The history already shows who changed each field.
+
 ## Still open
 
 - **How long to keep old notes.**
 
-- **History of deleted files.** An entry whose file someone deleted on GitHub can't be opened, so its history can't
-  either. The trash avoids that.
+- **Miniflare for everyday testing?** Randal chose it (PRD, question 8). So far it runs only in `npm run rehearse`, from a copy that's
+  already on the machine. Making it the usual simulator would add cms.inator's first dependency, for development only.
 
 - **From draft.inator:** a signal when its text changes (we look once a second for now).
 

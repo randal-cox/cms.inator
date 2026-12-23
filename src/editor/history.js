@@ -19,21 +19,24 @@ const day = t => (t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium
 try {
   const [site, history] = await Promise.all([ask('/cms/api/site'), ask(at + '/history')]);
   const collection = site.collections.find(c => c.name === name), { versions } = history, texts = new Map();
-  const textOf = async v => { if (!v) return ''; if (!texts.has(v.id)) texts.set(v.id, (await ask(`${at}/version/${v.id}`)).text ?? ''); return texts.get(v.id); };
+  const textOf = async v => { if (!v) return null; if (!texts.has(v.id)) texts.set(v.id, (await ask(`${at}/version/${v.id}`)).text); return texts.get(v.id); };
   const label = v => `${day(v.at)}, ${v.by}`;
-  let chosen = 0, against = 'before', source = false, turn = 0;
+  let chosen = 0, against = 'before', source = false, turn = 0, who = false, credit = null, only = null;
 
   const shown = el('section', { class: 'h-shown', 'aria-label': 'What changed' });
   const list = el('ol', { class: 'h-list' }), status = el('p', { role: 'status', class: 'h-status' });
   const buttons = versions.map((v, i) => el('button', { type: 'button', on: () => { chosen = i; draw(); } },
-    el('strong', {}, day(v.at)), el('span', {}, v.by), el('span', { class: 'h-where' }, [i === 0 && 'Current', v.where === 'draft' ? 'Draft' : 'On the site', v.restored && 'Restored', v.moved && 'New address'].filter(Boolean).join(' · '))));
+    el('strong', {}, day(v.at)), el('span', {}, v.by), el('span', { class: 'h-where' }, [i === 0 && (history.deleted ? 'Deleted' : 'Current'), v.where === 'draft' ? 'Draft' : 'On the site', v.restored && 'Restored', v.moved && 'New address'].filter(Boolean).join(' · '))));
   list.append(...buttons.map(b => el('li', {}, b)));
   const choice = (value, text) => { const b = el('input', { type: 'radio', name: 'against', value, checked: value === against }); b.addEventListener('change', () => { against = value; draw(); }); return el('label', {}, b, ' ' + text); };
   const sourceBox = el('input', { type: 'checkbox' }); sourceBox.addEventListener('change', () => { source = sourceBox.checked; draw(); });
+  const whoBox = !history.deleted && collection.kind !== 'data' && el('input', { type: 'checkbox' }), tools = el('fieldset', {}, el('legend', {}, 'Compare with'), choice('before', 'the version before'), choice('now', history.deleted ? 'now, when it\'s gone' : 'the current version')), sourceLabel = el('label', {}, sourceBox, ' Show the file itself');
+  if (whoBox) whoBox.addEventListener('change', () => { who = whoBox.checked; draw(); });
   const restore = history.mayEdit && el('button', { type: 'button', class: 'h-restore', on: offerBack }, 'Restore this version');
-  root.replaceChildren(el('header', {}, el('a', { href: '/cms/' }, 'All content'), el('h1', {}, 'History of ', el('a', { href: editAt }, slug))),
+  root.replaceChildren(el('header', {}, el('a', { href: '/cms/' }, 'All content'), el('h1', {}, 'History of ', history.deleted ? slug : el('a', { href: editAt }, slug)),
+      history.deleted && el('p', { class: 'h-gone' }, `${history.deleted.by} deleted this on GitHub on ${day(history.deleted.at)}. ${history.mayEdit ? 'To bring it back, choose a version and restore it. It comes back as a draft, so it isn\'t on the site until someone publishes it.' : ''}`)),
     el('div', { class: 'h-body' }, el('nav', { 'aria-label': 'Versions' }, list),
-      el('div', {}, el('div', { class: 'h-tools' }, el('fieldset', {}, el('legend', {}, 'Compare with'), choice('before', 'the version before'), choice('now', 'the current version')), el('label', {}, sourceBox, ' Show the file itself'), restore), status, shown)));
+      el('div', {}, el('div', { class: 'h-tools' }, tools, sourceLabel, whoBox && el('label', {}, whoBox, ' Show who added what'), restore), status, shown)));
 
   function offerBack() {
     const yes = el('button', { type: 'button', class: 'h-restore', on: bringBack }, 'Yes, restore it');
@@ -68,17 +71,34 @@ try {
     return [].concat(v).map(one).join(', ');
   }
 
+  /** The text as it is now, marked by who saved each part. Each paragraph says it in words too. */
+  async function drawWho(mine) {
+    if (!credit) status.textContent = 'Looking through every version…';
+    try { credit ??= await ask(at + '/credit'); } catch (e) { if (mine === turn) { status.textContent = e.message; shown.replaceChildren(); } return; }
+    if (mine !== turn) return;
+    const { versions: saves, paragraphs, all } = credit, person = r => saves[r.from].by, names = [...new Set(paragraphs.flat().filter(r => r.text.trim()).map(person))];
+    const mark = name => 'w-' + names.indexOf(name) % 6, words = name => paragraphs.flat().filter(r => person(r) === name).reduce((n, r) => n + (r.text.match(/[\p{L}\p{N}'’]+/gu)?.length ?? 0), 0), total = names.reduce((n, x) => n + words(x), 0);
+    status.textContent = `Who saved each part of the text as it is now. They may not have composed it: words can be pasted in.${all ? '' : ' Only the latest versions were looked through, so the oldest name may stand for others.'}`;
+    const key = el('div', { class: 'h-key', role: 'group', 'aria-label': 'Show one person\'s words' }, ...names.map(n => el('button', { type: 'button', class: mark(n), 'aria-pressed': String(only === n), on: () => { only = only === n ? null : n; drawWho(mine).then(() => shown.querySelectorAll('.h-key button')[names.indexOf(n)]?.focus()); } }, `${n}, ${words(n)} ${words(n) === 1 ? 'word' : 'words'} (${total ? Math.round(100 * words(n) / total) : 0}%)`)));
+    shown.replaceChildren(names.length ? key : el('p', {}, 'There\'s no text yet.'), ...paragraphs.map(p => {
+      const by = new Map(); for (const r of p) if (r.text.trim()) by.set(person(r), Math.max(by.get(person(r)) ?? 0, r.from));
+      return el('div', { class: 'h-para' }, el('p', {}, ...p.map(r => el('span', { class: [mark(person(r)), only && person(r) !== only && 'h-faint'].filter(Boolean).join(' '), title: label(saves[r.from]) }, r.text))), el('p', { class: 'h-by' }, [...by].map(([n, i]) => (saves[i].at ? `${n}, ${new Date(saves[i].at).toLocaleDateString(undefined, { dateStyle: 'medium' })}` : n)).join(' · ')));
+    }));
+  }
+
   async function draw() {
     const mine = ++turn, v = versions[chosen], other = against === 'now' ? versions[0] : versions[chosen + 1];
     buttons.forEach((b, i) => (i === chosen ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
-    if (restore) restore.hidden = chosen === 0;
+    if (restore) restore.hidden = chosen === 0 || who;
+    tools.hidden = sourceLabel.hidden = who; root.querySelector('.h-body').classList.toggle('h-alone', who);
+    if (who) return drawWho(mine);
     status.textContent = 'Comparing…';
     let texts;
     // Always older first, so "added" means added since.
     try { texts = await Promise.all((against === 'now' ? [v, other] : [other, v]).map(textOf)); } catch (e) { if (mine === turn) { status.textContent = e.message; shown.replaceChildren(); } return; }
     if (mine !== turn) return;   // another version was chosen while this one was on its way
-    const [before, after] = texts;
-    status.textContent = against === 'now' ? (chosen === 0 ? 'This is the current version.' : `From ${label(v)}, to now:`) : other ? `What ${v.by} changed on ${day(v.at)}:` : 'The first version:';
+    const wasThere = texts.map(t => t !== null), [before, after] = texts.map(t => t ?? '');
+    status.textContent = against === 'now' ? (chosen === 0 ? (history.deleted ? 'It was deleted here.' : 'This is the current version.') : `From ${label(v)}, to now:`) : !wasThere[1] ? `${v.by} deleted it on ${day(v.at)}:` : other && !wasThere[0] ? `${v.by} brought it back on ${day(v.at)}:` : other ? `What ${v.by} changed on ${day(v.at)}:` : 'The first version:';
     if (before === after) { shown.replaceChildren(el('p', {}, 'No difference.')); return; }
     if (source) { shown.replaceChildren(el('div', { class: 'h-source' }, ...drawText(compareText(before, after, { by: 'line' }), 'line'))); return; }
     const split = t => (collection.kind === 'data' ? { fm: readYaml(t), raw: t, body: '' } : (({ frontMatter, body }) => ({ fm: readFrontMatter(frontMatter), raw: frontMatter, body }))(splitFrontMatter(t)));

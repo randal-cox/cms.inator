@@ -8,6 +8,7 @@ import { buildSite, inTrash, standing } from '../site/build.js';
 import { BUILT_IN, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { figuresIn } from '../content/figure.js';
+import { creditText } from '../content/credit.js';
 import { findUnfinished, placesIn } from '../content/check.js';
 import { blobSha, PublishRefused, SaveConflict } from './github.js';
 import { Refused } from './people.js';
@@ -331,15 +332,54 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     } catch (e) { if (e instanceof Refused) return null; throw e; }
   }
 
+  /** An entry that was deleted on GitHub, judged by its last text, or null. Only for people who look after others' entries. */
+  function lost(me, of, slug, went) {
+    if (!me.may.includes('edit-others') || !went || went.movedTo || went.text === null) return null;
+    const entry = readEntry(of, went.text), v = { site, collection: of, slug, entry };
+    return mayOpen(me, v) ? { collection: of.name, slug, title: String(entry.values.title ?? entry.values.name ?? slug), by: went.by, at: went.at, mayEdit: mayEdit(me, v) } : null;
+  }
+  /** An entry as it is now, or else as it was when it was deleted. */
+  async function past(me, name, slug) {
+    try { return await open(me, name, slug); }
+    catch (e) {
+      const at = locate(name, slug); if (e.status !== 404 || !me.may.includes('edit-others') || (await repository.load(at)).text !== null) throw e;
+      const was = lost(me, at.of, slug, (await repository.gone([at.path]))[0]); if (!was) throw e;
+      return { sha: null, draft: false, mayEdit: was.mayEdit, deleted: { by: was.by, at: was.at } };
+    }
+  }
+  /**
+   * What was in this collection and has been deleted on GitHub: [{ collection, slug, title, by, at }], newest first. It
+   * looks back through the last 50 changes to the collection. An older one can still be opened by its address.
+   */
+  async function deleted(me, name) {
+    const of = site.collection(name); if (!of || !me.may.includes('edit-others')) return [];
+    const [paths, drafts] = await Promise.all([repository.removed(of.folder), repository.drafts()]);
+    const slugs = paths.map(p => site.entryAt(p)).filter(e => e?.collection === of && !drafts.some(d => d.collection === name && d.slug === e.slug)).map(e => e.slug);
+    const went = await repository.gone(slugs.map(s => site.pathOf(of, s)));
+    return slugs.map((s, i) => lost(me, of, s, went[i])).filter(Boolean).sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  }
+
+  /**
+   * The entry's text as it is now, and whose saves its words came in with: { versions: [{ by, at }], paragraphs, all }.
+   * Nothing from an older version is in it, only who saved it and when, which history() gives too.
+   */
+  async function credit(me, name, slug) {
+    const at = locate(name, slug), now = await open(me, name, slug);
+    if (at.of.kind === 'data') throw new Refused('This kind of entry has only fields, so there\'s no text to mark.', 409);
+    const saves = (await repository.history(at)).reverse(), texts = await repository.texts(saves.map(v => ({ path: v.path, ref: v.id }))), body = t => (t === null ? '' : splitFrontMatter(t).body);
+    if (texts.at(-1) !== now.text) { saves.push({ by: 'Unknown', at: null }); texts.push(now.text); }   // saved while we looked, say
+    return { versions: saves.map(({ by, at }) => ({ by, at })), paragraphs: creditText(texts.map(body)), all: saves.length < 100 };
+  }
+
   /** An entry's versions, for someone who may open it as it is now. */
   async function history(me, name, slug) {
-    const now = await open(me, name, slug);
-    return { sha: now.sha, mayEdit: now.mayEdit, draft: now.draft, versions: (await repository.history(locate(name, slug))).map(({ path, ...v }) => v) };
+    const now = await past(me, name, slug);
+    return { sha: now.sha, mayEdit: now.mayEdit, draft: now.draft, deleted: now.deleted ?? null, versions: (await repository.history(locate(name, slug))).map(({ path, ...v }) => v) };
   }
 
   /** One version's text. It has to be this entry's, and an older version's own limits still hold. */
   async function version(me, name, slug, id) {
-    const at = locate(name, slug); await open(me, name, slug);
+    const at = locate(name, slug); await past(me, name, slug);
     const { path, ...found } = (await repository.history(at)).find(v => v.id === id) ?? {};
     if (!path) throw new Refused('There\'s no such version.', 404);
     const text = await repository.version({ path }, id);
@@ -369,7 +409,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (before.length && !before.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
     if (before.length && !before.every(v => mayEdit(me, v))) throw new Refused('You can\'t edit this entry. Ask one of its authors or a curator.', 403);
     if (!before.length) {
-      if (!at.of.create) throw new Refused(`New entries can't be added to ${at.of.label}.`, 403);
+      if (!at.of.create && restore === undefined) throw new Refused(`New entries can't be added to ${at.of.label}.`, 403);
       if (reserved(at.of, slug)) throw taken(slug);
       if (!mayEdit(me, after)) throw new Refused('Add yourself to the authors, so you can go on editing this. If you can\'t find yourself there, ask an admin to link your account to your page.', 403);
     }
@@ -528,5 +568,5 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
   }
-  return { open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, version, list, reach, describe, collections };
+  return { open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, list, reach, describe, collections };
 }

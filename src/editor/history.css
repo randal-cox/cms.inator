@@ -30,3 +30,18 @@ del { background: var(--del); color: var(--del-ink); text-decoration: line-throu
 .h-changed del + ins { margin-left: .2em; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 48rem) { .h-body { grid-template-columns: 1fr; } .h-list { max-height: 14rem; overflow: auto; } .h-restore { margin-left: 0; } }
+[hidden] { display: none !important; }
+.h-gone { border-left: 3px solid var(--accent); padding: .1rem .9rem; max-width: 44rem; }
+.h-alone { grid-template-columns: 1fr; }
+.h-alone > nav { display: none; }
+/* Who added what. The name is under each paragraph too, so colour is never the only sign. */
+:root { --w0: #1f5fa8; --w1: #a3470b; --w2: #2c6e36; --w3: #8a2f7c; --w4: #6b5a00; --w5: #b0243f; }
+@media (prefers-color-scheme: dark) { :root { --w0: #8fc0ff; --w1: #ffb27a; --w2: #94d99f; --w3: #eba6df; --w4: #dcc75c; --w5: #ff9fae; } }
+.w-0 { --who: var(--w0); } .w-1 { --who: var(--w1); } .w-2 { --who: var(--w2); } .w-3 { --who: var(--w3); } .w-4 { --who: var(--w4); } .w-5 { --who: var(--w5); }
+.h-para span { text-decoration: underline 2px; text-decoration-color: var(--who); text-underline-offset: .22em; }
+.h-para p { margin: .9rem 0 0; }
+.h-para .h-by { margin: .1rem 0 0; font-size: .8rem; color: var(--muted); }
+.h-para .h-faint { opacity: .7; text-decoration: none; }
+.h-key { display: flex; flex-wrap: wrap; gap: .4rem; padding: .4rem 0; }
+.h-key button { font: inherit; font-size: .85rem; color: var(--who); background: none; border: 1px solid var(--who); border-radius: 99px; padding: .3rem .8rem; cursor: pointer; }
+.h-key button[aria-pressed=true] { background: var(--who); color: var(--panel); }

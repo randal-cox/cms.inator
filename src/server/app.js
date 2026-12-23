@@ -178,7 +178,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   async function api(request, path) {
     const json = (body, status = 200) => respond(JSON.stringify(body), status, 'application/json; charset=utf-8');
     if (path !== '/cms/api/site' && !path.startsWith('/cms/api/entry/')) return json({ error: 'There\'s nothing at this address.' }, 404);
-    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|check|act|note|version\/([0-9a-f]{40})))?$/.exec(path);
+    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|credit|check|act|note|version\/([0-9a-f]{40})))?$/.exec(path);
     if (!m && path !== '/cms/api/site') return json({ error: 'There\'s nothing at this address.' }, 404);
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return json({ error: 'Sign in first.' }, 401);
@@ -230,7 +230,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       catch (e) { if (!(e instanceof Refused)) throw e; error = e.message; }
       const entries = await content.list(me);
       for (const e of entries) if (e.collection === of.name && e.onSite !== null) e.sha = await blobSha(e.text);
-      return respond(admin.contentPage(await shown({ of, entries, result, error, ask: Object.fromEntries(url.searchParams) })), error ? 400 : 200);
+      return respond(admin.contentPage(await shown({ of, entries, result, error, gone: url.searchParams.get('status') === 'trash' ? await content.deleted(me, of.name) : [], ask: Object.fromEntries(url.searchParams) })), error ? 400 : 200);
     }
     if (path === '/cms/to-fix') return respond(admin.toFixPage({ me, collections, groups, list: await content.unfinished(me) }));
     const looking = /^\/cms\/preview\/([^/]+)\/([^/]+)$/.exec(path);

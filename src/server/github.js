@@ -92,6 +92,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     return { branch, tip, behind, state: behind || last?.head.sha === tip ? 'finished' : 'unsent', pr: null };
   }
   /** What a file was called before this commit, if the commit is where it moved. The commit may have changed others too. */
+  const movedTo = (message, path) => { const m = /^Moved-from: (.+)\nMoved-to: (.+)$/m.exec(message); return m?.[1] === path ? m[2] : null; };
   const movedFrom = (message, path) => { const m = /^Moved-from: (.+)\nMoved-to: (.+)$/m.exec(message); return m?.[2] === path ? m[1] : null; };
   const isDraft = d => d.state === 'open' || d.state === 'unsent';
   // Sveltia's three labels, in its words, are where a draft stands.
@@ -177,7 +178,56 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     await dropBranch(branch);
   }
 
+  /**
+   * Many files' texts, 50 to a call: for each { path }, the site's; for each { path, collection, slug }, that entry's
+   * draft's; and for each { path, ref }, the one in that version. In the same order, with null for one that isn't
+   * there. For lists: only load() gives what a save needs.
+   */
+  async function texts(wanted) {
+    return inFifties(wanted, async group => {
+      const refs = group.map(w => w.ref ?? (w.collection ? workflowBranch(w.collection, w.slug) : base)), names = group.map((_, i) => i);
+      const { status, data } = await graphql(`query($owner: String!, $repo: String!, ${names.map(i => `$e${i}: String!`).join(', ')}) { repository(owner: $owner, name: $repo) { ${names.map(i => `f${i}: object(expression: $e${i}) { ... on Blob { text isBinary isTruncated } }`).join(' ')} } }`,
+        { owner, repo, ...Object.fromEntries(group.map((w, i) => [`e${i}`, `${refs[i]}:${w.path}`])) });
+      if (!data?.repository) throw new Error(`GitHub didn't give the files asked for (${status}).`);
+      return Promise.all(group.map(async (w, i) => {
+        const found = data.repository[`f${i}`]; if (!found) return null;
+        if (typeof found.text === 'string' && !found.isBinary && !found.isTruncated) return found.text;
+        const bytes = await call(`/contents/${each(w.path)}?ref=${encodeURIComponent(refs[i])}`, { ok404: true, raw: true }); return bytes && dec.decode(bytes);   // too long for that interface
+      }));
+    });
+  }
+  async function inFifties(list, ask) {
+    const PER = 50, groups = []; for (let i = 0; i < list.length; i += PER) groups.push(list.slice(i, i + PER));
+    return (await Promise.all(groups.map(ask))).flat();
+  }
+
   return {
+    texts,
+
+    /** The paths of files that were in a folder (not in folders inside it) at any of its last 50 changes, and aren't now. */
+    async removed(folder) {
+      const { status, data } = await graphql('query($owner: String!, $repo: String!, $base: String!, $folder: String!) { repository(owner: $owner, name: $repo) { object(expression: $base) { ... on Commit { history(first: 50, path: $folder) { nodes { parents(first: 1) { nodes { file(path: $folder) { object { ... on Tree { entries { name type } } } } } } } } } } } }', { owner, repo, base, folder });
+      if (!data?.repository?.object) throw new Error(`GitHub didn't give the history asked for (${status}).`);
+      const here = new Set((await listing(base)).map(f => f.path)), before = data.repository.object.history.nodes.flatMap(c => c.parents.nodes).flatMap(c => c.file?.object?.entries ?? []);
+      return [...new Set(before.filter(e => e.type === 'blob').map(e => `${folder}/${e.name}`))].filter(p => !here.has(p));
+    },
+
+    /**
+     * For files that aren't on the site now, how each one went: { by, at, movedTo, text }, `text` being its last, and
+     * `movedTo` its new path if we gave it one. Null for one that never was on the site.
+     */
+    async gone(paths) {
+      const last = await inFifties(paths, async group => {
+        const names = group.map((_, i) => i);
+        const { status, data } = await graphql(`query($owner: String!, $repo: String!, $base: String!, ${names.map(i => `$p${i}: String!`).join(', ')}) { repository(owner: $owner, name: $repo) { object(expression: $base) { ... on Commit { ${names.map(i => `h${i}: history(first: 1, path: $p${i}) { nodes { message committedDate author { name } parents(first: 1) { nodes { oid } } } }`).join(' ')} } } } }`,
+          { owner, repo, base, ...Object.fromEntries(group.map((p, i) => [`p${i}`, p])) });
+        if (!data?.repository?.object) throw new Error(`GitHub didn't give the history asked for (${status}).`);
+        return names.map(i => data.repository.object[`h${i}`].nodes[0] ?? null);
+      });
+      const were = last.map((c, i) => ({ path: paths[i], ref: c?.parents.nodes[0]?.oid })), found = await texts(were.filter(w => w.ref));
+      return last.map((c, i) => (were[i].ref ? { by: c.author?.name ?? 'Unknown', at: c.committedDate, movedTo: movedTo(c.message, paths[i]), text: found.shift() } : null));
+    },
+
     /** The entry as last saved: its open draft, or else the site's. `published` is the site's own text, or null. */
     async load({ collection, slug, path }) {
       const d = await draftOf(collection, slug), [site, draft] = await Promise.all([file(path, base), isDraft(d) ? file(path, d.branch) : null]);
@@ -229,25 +279,6 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
 
     /** Every file on the site as it is this moment: [{ path, size, sha }]. */
     listing: () => listing(base),
-
-    /**
-     * Many files' texts, 50 to a call: for each { path }, the site's, and for each { path, collection, slug }, that entry's
-     * draft's. In the same order, with null for one that isn't there. For lists: only load() gives what a save needs.
-     */
-    async texts(wanted) {
-      const PER = 50, groups = []; for (let i = 0; i < wanted.length; i += PER) groups.push(wanted.slice(i, i + PER));
-      return (await Promise.all(groups.map(async group => {
-        const refs = group.map(w => (w.collection ? workflowBranch(w.collection, w.slug) : base)), names = group.map((_, i) => i);
-        const { status, data } = await graphql(`query($owner: String!, $repo: String!, ${names.map(i => `$e${i}: String!`).join(', ')}) { repository(owner: $owner, name: $repo) { ${names.map(i => `f${i}: object(expression: $e${i}) { ... on Blob { text isBinary isTruncated } }`).join(' ')} } }`,
-          { owner, repo, ...Object.fromEntries(group.map((w, i) => [`e${i}`, `${refs[i]}:${w.path}`])) });
-        if (!data?.repository) throw new Error(`GitHub didn't give the files asked for (${status}).`);
-        return Promise.all(group.map(async (w, i) => {
-          const found = data.repository[`f${i}`]; if (!found) return null;
-          if (typeof found.text === 'string' && !found.isBinary && !found.isTruncated) return found.text;
-          const bytes = await call(`/contents/${each(w.path)}?ref=${encodeURIComponent(refs[i])}`, { ok404: true, raw: true }); return bytes && dec.decode(bytes);   // too long for that interface
-        }));
-      }))).flat();
-    },
 
     /** One file's bytes as they were in one version, or null. Ask only for an id that history() gave. */
     bytesIn: (path, id) => call(`/contents/${each(path)}?ref=${encodeURIComponent(id)}`, { ok404: true, raw: true }),

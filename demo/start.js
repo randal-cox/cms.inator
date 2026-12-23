@@ -58,6 +58,15 @@ export async function startDemo({ origin, drafts = false }) {
   }
   // They've all been here before, so they can be emailed about what's waiting.
   if (drafts) for (const [email] of PEOPLE) { const id = await site.people.personWithEmail(email); await site.people.startSession(id); await site.people.endAllSessions(id); }
+  // Work done straight on GitHub: an article several people have added to, and one someone deleted.
+  if (drafts) {
+    const as = name => ({ name, email: 'someone@example.org' }), at = s => `content/articles/${s}.md`, tide = at('reading-the-tide'), cat = at('the-harbour-cat');
+    const paragraphs = site.hub.file(tide).trimEnd().split('\n\n'), last = paragraphs.pop();
+    site.hub.push({ [tide]: [...paragraphs, last + ' Ask anyone who has lost a boot to it.', 'Take a pencil, not a phone. A pencil still works after you drop it.'].join('\n\n') + '\n' }, as('Cleo Marsh'));
+    site.hub.push({ [tide]: site.hub.file(tide).replace('A pencil still works after you drop it.', 'A pencil floats, and still works after you drop it.') + '\nAnd tell someone when you mean to be back.\n' }, as('Wren Halloran'));
+    site.hub.push({ [cat]: '---\ntitle: The harbour cat\nexcerpt: She belongs to nobody, and eats at four houses.\nauthors: [tomas]\ntags: [harbours]\npublished: 2026-05-02\n---\n\nShe belongs to nobody, and eats at four houses.\n' }, as('Tomas Vane'));
+    site.hub.push({ [cat]: undefined }, as('Cleo Marsh'));
+  }
   if (drafts) for (const d of DRAFTS) {
     const me = await site.people.whoami(await site.people.startSession(ids[d.by])), now = d.change && await site.content.open(me, 'articles', d.slug);
     const { sha } = await site.content.save(me, 'articles', d.slug, { text: d.text ?? d.change(now.text), sha: now?.sha ?? null });
