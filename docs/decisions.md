@@ -224,11 +224,18 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 97. **An email that can't be sent never undoes or blocks the work.** It isn't tried again. What's merged or closed on GitHub
     itself sends nothing.
 
+## Cropping and turning pictures (23 Dec 2026)
+
+98. **Cropping makes a new picture, for this entry only.** The original stays, and other entries that use it don't change.
+    It's done in the writer's browser, under "Pictures here" in the editor.
+99. **Until the page is closed, cropping again starts from the original,** and "Use the original" brings it back. After
+    that the original is still in the library if it was ever published.
+100. **A cropped picture keeps its figure's words:** alt text, caption, credit, and licence. A crop that removes what the
+    alt text describes needs new words, and nothing checks that yet.
+
 ## Still open
 
 - **How long to keep old notes.**
-
-- **Cropping or rotating pictures** in the CMS.
 
 - **History of deleted files.** An entry whose file someone deleted on GitHub can't be opened, so its history can't
   either. The trash avoids that.

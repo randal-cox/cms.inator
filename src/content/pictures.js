@@ -85,9 +85,10 @@ export function cleanPicture(b) {
   return p;
 }
 
-/** The name a picture is stored under: what it was called, its size, and a fingerprint of its contents. */
+/** The name a picture is stored under: what it was called, its size, and a fingerprint of its contents. The editor adds
+    "__2" to tell two apart until then, and that's dropped. */
 export async function pictureName(called, { ext, width, height, bytes }) {
-  const base = called.replace(/^.*\//, '').replace(/\.[^.]*$/, '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'picture';
+  const base = called.replace(/^.*\//, '').replace(/\.[^.]*$/, '').replace(/__\d+$/, '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'picture';
   const print = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].slice(0, 8).map(x => x.toString(16).padStart(2, '0')).join('');
   return `${base}-${width}x${height}-${print}.${ext}`;
 }
@@ -96,5 +97,7 @@ export const sizeIn = path => { const m = /-(\d+)x(\d+)-[0-9a-f]{16}\.[a-z]+$/.e
 
 /** A pattern for the site's own picture addresses in any text. `address` is where they're served, such as "/uploads". */
 export const pictureLinks = address => new RegExp(`(?<![\\p{L}\\p{N}_/.:-])${address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/((?:[\\p{L}\\p{N}_-][\\p{L}\\p{N}_.%-]*/)*[\\p{L}\\p{N}_-][\\p{L}\\p{N}_.%-]*[\\p{L}\\p{N}_])`, 'gu');
+/** A text with one of the site's own pictures changed for another, wherever it's used. */
+export const swapPicture = (text, address, from, to) => text.replace(pictureLinks(address), p => (p === from ? to : p));
 /** The site's own pictures that a text uses, each once. */
 export const picturesIn = (text, address) => [...new Set([...text.matchAll(pictureLinks(address))].map(m => m[0]))];

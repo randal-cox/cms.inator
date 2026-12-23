@@ -494,7 +494,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const entries = {};
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
     for (const e of (await list(me)).filter(e => !e.trashed)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
-    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
+    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
   }
   return { open, renaming, removePictures, byline, note, preview, save, act, several, media, picture, history, version, list, reach, describe, collections };

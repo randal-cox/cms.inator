@@ -107,3 +107,14 @@ test('pictures get their lasting names in the text, and typing meanwhile stays',
 test('someone who may only read it gets no way to change it', t => {
   const e = open(t, { mayEdit: false }); assert.equal(e.button('Save'), undefined); assert.equal(e.page.root.querySelector('.cms-fields').disabled, true); assert.match(e.status(), /not change it/); assert.equal(e.page.root.querySelector('#cms-slug'), null); e.second(); assert.deepEqual(e.kept(), []);
 });
+
+test('cropping a picture puts the new one in the text, and the original can come back', async t => {
+  let next = '/uploads/a-2.jpg'; const from = {}, pictures = { swap: (x, a, b) => x.replaceAll(a, b), used: x => [...new Set(x.match(/\/uploads\/[\w-]+\.jpg/g) ?? [])].map(path => ({ path, label: path.slice(9), url: 'blob:x', original: path in from })), original: p => from[p], edit: async p => { if (next instanceof Error) throw next; if (next) from[next] = p; return next; } };
+  const e = open(t, { pictures, text: '---\ntitle: Fog\n---\n![x](/uploads/a.jpg)\n' }), panel = () => e.page.root.querySelector('.cms-pictures'); e.second();
+  assert.equal(panel().hidden, false); assert.match(panel().textContent, /Pictures here \(1\)/); assert.equal(e.button('Use the original'), undefined);
+  e.body.text += 'Typed just now.'; await e.press('Crop or turn'); assert.equal(e.body.text, '![x](/uploads/a-2.jpg)\nTyped just now.'); assert.match(e.status(), /Not saved yet/); assert.equal(e.page.document.activeElement.getAttribute('data-path'), '/uploads/a-2.jpg');
+  await e.press('Use the original'); assert.match(e.body.text, /uploads\/a\.jpg/);
+  next = null; await e.press('Crop or turn'); assert.match(e.body.text, /uploads\/a\.jpg/, 'cancelled'); next = new Error('Couldn\'t open it.'); await e.press('Crop or turn'); assert.match(e.status(), /Couldn't open/);
+  e.body.text = 'None.'; e.second(); assert.equal(panel().hidden, true);
+  const reader = open(t, { pictures, mayEdit: false, text: '---\ntitle: Fog\n---\n![x](/uploads/a.jpg)\n' }); reader.second(); assert.equal(reader.button('Crop or turn'), undefined);
+});

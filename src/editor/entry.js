@@ -54,6 +54,8 @@ const el = (tag, attrs = {}, ...kids) => {
  * @param {(text: string, sha: string | null, slug: string) => Promise<{ sha, pr }>} o.save  May throw an error with `conflict: true`.
  *   With `renamed`, { from: to }, pictures got their lasting addresses, and the text follows.
  * @param {(file: File) => string} [o.upload]  Takes a new picture, and gives the address to write until it's saved.
+ * @param {object} [o.pictures]  Cropping and turning: `used(text)` gives [{ path, label, url, original }], `edit(path)` a promise of
+ *   the new picture's address or null, `original(path)` the address of what it was cut from, and `swap(text, from, to)` the text with one for the other.
  * @param {(slug: string) => void} [o.saved]  After each save.
  * @param {Storage | null} [o.storage]  Where unsaved work is kept, in this browser.
  * @returns {{ text: string, dirty: boolean, save(): Promise<boolean>, close(): void }}
@@ -92,6 +94,28 @@ export function mountEntry(root, o) {
   const address = isNew && el('input', { type: 'text', id: 'cms-slug', 'aria-describedby': 'cms-slug-error', spellcheck: 'false', autocomplete: 'off' });
   const addressError = isNew && el('p', { class: 'di-field-error', id: 'cms-slug-error', hidden: true });
   if (isNew) fields.append(el('p', { class: 'cms-slug' }, el('label', { for: 'cms-slug' }, 'Address'), address), addressError);
+  // The pictures this entry uses, to crop or turn. Listed again only when they change, so nothing moves under the pointer.
+  const pictures = el('details', { class: 'cms-pictures', hidden: true }), pictureSummary = el('summary'), pictureList = el('ul');
+  pictures.append(pictureSummary, pictureList); let listed = null;
+  function showPictures() {
+    if (!mayEdit || !o.pictures) return;
+    const used = o.pictures.used(whole()), now = JSON.stringify(used); if (now === listed) return;
+    listed = now; pictures.hidden = !used.length; pictureSummary.textContent = `Pictures here (${used.length})`;
+    pictureList.replaceChildren(...used.map(p => {
+      const crop = el('button', { type: 'button', 'data-path': p.path, 'aria-label': `Crop or turn ${p.label}` }, 'Crop or turn'), back = p.original && el('button', { type: 'button', 'aria-label': `Use the original of ${p.label}` }, 'Use the original');
+      crop.addEventListener('click', async () => {
+        if (saving) { say('Wait for the save to finish, then try again.'); return; }
+        try { const to = await o.pictures.edit(p.path); if (to) swap(p.path, to); else crop.focus(); } catch (e) { say(e.message, 'cms-bad'); }
+      });
+      if (back) back.addEventListener('click', () => { if (!saving) swap(p.path, o.pictures.original(p.path)); });
+      return el('li', {}, el('img', { src: p.url, alt: '' }), el('span', {}, p.label), crop, back);
+    }));
+  }
+  function swap(from, to) {
+    draw(o.pictures.swap(whole(), from, to)); check(); showPictures();
+    [...pictureList.querySelectorAll('button')].find(b => b.getAttribute('data-path') === to)?.focus();
+  }
+  fields.append(pictures);
   if (access) fields.append(access);
   root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, notice, notes, fields), text);
 
@@ -156,6 +180,7 @@ export function mountEntry(root, o) {
   let seen = null;
   function check() {
     if (saving || !mayEdit) return;
+    showPictures();
     const now = whole(); if (now === seen) return;
     seen = now;
     if (now === base) { if (!offered) store.set(null); say(sha ? 'Saved' : ''); return; }
@@ -201,7 +226,7 @@ export function mountEntry(root, o) {
     close() { clearInterval(timer); removeEventListener('beforeunload', onLeave); document.removeEventListener('keydown', onKey); } };
 
   if (saveButton) saveButton.before(moves); else bar.append(moves);
-  draw(base); showPr(); showMoves(); showNotes(o.notes ?? [], o.mayNote);
+  draw(base); showPictures(); showPr(); showMoves(); showNotes(o.notes ?? [], o.mayNote);
   if (mayEdit) {
     saveButton.addEventListener('click', save); document.addEventListener('keydown', onKey); addEventListener('beforeunload', onLeave);
     if (address) address.addEventListener('input', () => { slugTouched = true; addressError.hidden = true; });
