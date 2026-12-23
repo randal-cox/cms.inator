@@ -25,5 +25,9 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 .cms-text.di-editor { flex: 1 1 34rem; min-height: 34rem; border-width: 1px; border-color: var(--di-line); }
 .cms-text.cms-read { display: block; overflow: auto; padding: 1.25rem 1.5rem; box-sizing: border-box; }
 .cms-text:empty { display: none; }
+.cms-notes { padding: .5rem .9rem; border-bottom: 1px solid var(--di-line); font-size: .9rem; } .cms-notes summary { cursor: pointer; font-weight: 600; }
+.cms-notes ul { list-style: none; margin: .4rem 0; padding: 0; } .cms-notes li { padding: .4rem 0 .4rem .8rem; border-left: 3px solid var(--di-accent); margin: .4rem 0; } .cms-notes time { color: var(--di-muted); font-size: .8rem; } .cms-notes li p { margin: .15rem 0 0; white-space: pre-wrap; }
+.cms-note-form { display: grid; gap: .3rem; justify-items: start; } .cms-note-form[hidden] { display: none; } .cms-note-form label { font-size: .8rem; color: var(--di-muted); } .cms-note-form textarea, .cms-why textarea { width: 100%; max-width: 40rem; box-sizing: border-box; font: inherit; }
+.cms-why { flex: 1 1 100%; } .cms-why label { display: block; font-weight: 600; }
 @media (prefers-color-scheme: dark) { body { background: #171614; color: #ece8e1; } #cms > p a { color: #e39a7f; } }
 @media (max-width: 40rem) { .di-editor .di-prop { grid-template-columns: 1fr; } .cms-slug { flex-direction: column; gap: .2rem; } .di-editor .cms-slug label { flex: none; } }

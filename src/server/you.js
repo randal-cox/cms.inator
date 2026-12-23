@@ -51,5 +51,5 @@ ${m.provider === 'email' && methods.filter(x => x.provider === 'email').length =
 <div class="row">${providers.map(p => html`<form method="post" action="/account/with/${p.id}">${hidden('link', '1')}${hidden('to', '/you/access/')}<button>Add ${p.label}</button></form>`)}</div>
 <h2>Where you're signed in</h2><ul class="plain">${sessions.map(s => html`<li>${s.here ? html`<strong>This browser</strong>` : 'Another browser'}, since ${when(s.created_at)}. <span class="note">Ends ${when(s.expires_at)}.</span></li>`)}</ul>
 <div class="row"><form method="post" action="/account/sign-out"><button>Sign out</button></form><form method="post" action="/account/sign-out">${hidden('everywhere', '1')}<button>Sign out everywhere</button></form></div>
-<h2>What we keep about you</h2><p>Your name, the ways you sign in, your roles and when they changed, and where you're signed in. <a href="/you/data.json" download="about-me.json">Download it all</a></p>`
+<h2>What we keep about you</h2><p>Your name, the ways you sign in, your roles and when they changed, where you're signed in, and the notes you've written on drafts. <a href="/you/data.json" download="about-me.json">Download it all</a></p>`
 };

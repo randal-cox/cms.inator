@@ -12,7 +12,7 @@ export const PEOPLE = [
   ['colin@example.org', 'Colin Reed', 'contributors', 'colin'], ['mia@example.org', 'Mia Sands', 'members'], ['nora@example.org', 'Nora Finch', null]
 ];
 const DRAFTS = [
-  { by: 'colin', slug: 'the-man-who-counts-geese', action: 'submit', text: `---
+  { by: 'colin', slug: 'the-man-who-counts-geese', action: 'submit', note: 'Is the ending too sudden? I can add a paragraph.', text: `---
 title: The man who counts geese
 excerpt: Every October, one person walks out at dawn and counts to eleven thousand.
 authors: [colin]
@@ -55,7 +55,7 @@ export async function startDemo({ origin, drafts = false }) {
   if (drafts) for (const d of DRAFTS) {
     const me = await site.people.whoami(await site.people.startSession(ids[d.by])), now = d.change && await site.content.open(me, 'articles', d.slug);
     const { sha } = await site.content.save(me, 'articles', d.slug, { text: d.text ?? d.change(now.text), sha: now?.sha ?? null });
-    if (d.action) await site.content.act(me, 'articles', d.slug, { action: d.action, sha });
+    if (d.action) await site.content.act(me, 'articles', d.slug, { action: d.action, sha, note: d.note });
     await site.people.endAllSessions(ids[d.by]);
   }
   return site;

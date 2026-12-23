@@ -47,7 +47,9 @@ try {
     return r;
   }
   mountEntry(root, { ...entry, collection, slug, site, draft: { mountEditor, renderArticle }, editorOptions: { openFiles: true, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload,
-    act: (action, sha) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, sha }) }),
+    note: site.notes && (text => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })),
+    preview: entry.preview ?? collection.preview,
+    act: (action, sha, note) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, sha, note }) }),
     moved: (action, r) => { if (r.gone) location.href = `/cms/content/${name}`; else location.reload(); },
     saved: to => { if (!slug) history.replaceState(null, '', `/cms/edit/${name}/${encodeURIComponent(to)}`); } });
   // The editor sets this for itself as it opens, so ours goes on after it, and passes the news along.

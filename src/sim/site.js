@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../server/app.js';
 import { createContent } from '../server/content.js';
+import { createNotes } from '../server/notes.js';
 import { createAppToken, createRepository } from '../server/github.js';
 import { createGroups, parseGroup } from '../content/groups.js';
 import { readEntry } from '../content/entries.js';
@@ -57,7 +58,7 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
   const repository = site && createRepository({ ...site.repository, fetch: hub.fetch, token: createAppToken({ ...hub.app, fetch: hub.fetch, now }) });
   // A real site's build writes this list; here it's read from the simulated repository as it stands.
   const index = async () => Object.keys(hub.commits.get(hub.branches.get(site.repository.base)).files).map(path => ({ path, at: site.entryAt(path) })).filter(x => x.at).map(({ path, at }) => ({ collection: at.collection.name, slug: at.slug, text: hub.file(path) }));
-  const content = site && createContent({ site, groups, repository, index, now, authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
+  const content = site && createContent({ site, groups, repository, index, now, render, origin, notes: createNotes({ db, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
   // The public site, built from the simulated repository whenever that changes, and once a minute for what's scheduled.
   let built = { key: null, files: new Map(), copies: new Map(), problems: [] };
   function build() {

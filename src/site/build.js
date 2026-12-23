@@ -33,15 +33,18 @@ export function standing(entry, now) {
  * @param {{ site: object, groups: object, entries: { collection, slug, entry }[], render: (markdown: string) => string, now: number, origin: string, pictures?: string[] }} o
  *   `render` must escape raw HTML in the Markdown.
  *   `pictures`: the files in the site's picture folder, to notice one that's missing.
+ *   `preview`: { collection, slug, back, pictureAt } to see one entry as if it were on the site today. Its page then says
+ *   it's a preview, and links to `back`; pictureAt(address) says where to get a picture the site doesn't have yet.
  * @returns {{ files: Map<string, string>, copies: Map<string, string>, problems: string[] }}  `files`: by address, such as
  *   "/articles/x/index.html". `copies`: pictures to copy, by address, from their files. Only ones a page uses are
  *   there, and one a restricted page uses is behind the same gate as the page.
  */
-export function buildSite({ site, groups, entries, render, now, origin, pictures = null }) {
+export function buildSite({ site, groups, entries, render, now, origin, pictures = null, preview = null }) {
   const files = new Map(), copies = new Map(), problems = [], { media } = site;
   /** Where a page can show a picture of the site's own. */
   function shown(src, gate) {
     if (!media || src.replace(pictureLinks(media.address), '') !== '') return src;
+    const early = preview?.pictureAt(src); if (early) return early;
     const from = media.folder + src.slice(media.address.length), to = gate ? gate.gate + src.slice(1) : src;
     if (pictures && !pictures.includes(from)) problems.push(`${from} is used, but isn't there.`);
     copies.set(to, from);
@@ -52,7 +55,8 @@ export function buildSite({ site, groups, entries, render, now, origin, pictures
 
   const on = [];
   for (const e of entries) {
-    if (!e.collection.address || standing(e.entry, now) !== 'published') continue;
+    const wanted = preview?.collection === e.collection.name && preview.slug === e.slug;
+    if (!e.collection.address || (standing(e.entry, now) !== 'published' && !wanted)) continue;
     const { address, problem } = addressOf(groups, e.collection, e.slug, e.entry), v = visibilityOf(e.entry), x = e.entry.values;
     if (problem) { problems.push(`${e.collection.name}/${e.slug}: ${problem}.`); continue; }
     const body = e.entry.body.trim(), text = plain(body);
@@ -78,12 +82,13 @@ export function buildSite({ site, groups, entries, render, now, origin, pictures
 
   const layout = ({ title, description, address, active, body, wide = false, index = true, image = null, entry = null }) => html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title ? `${title} · ${name}` : `${name}: ${settings.tagline ?? ''}`}</title>
-${description && html`<meta name="description" content="${description}">`}${!index && html`<meta name="robots" content="noindex">`}
+${description && html`<meta name="description" content="${description}">`}${(!index || preview) && html`<meta name="robots" content="noindex">`}
 <meta property="og:site_name" content="${name}"><meta property="og:title" content="${title ?? name}">${description && html`<meta property="og:description" content="${description}">`}<meta property="og:type" content="${entry?.kind === 'articles' ? 'article' : 'website'}">${image && html`<meta property="og:image" content="${origin + image}">`}
-<link rel="canonical" href="${origin + address}"><link rel="alternate" type="application/atom+xml" title="${name}" href="/feed.xml"><link rel="stylesheet" href="/theme/theme.css"><script src="/theme/look.js"></script><script type="module" src="/theme/site.js"></script></head>
-<body${entry && html` data-edit="${entry.kind}/${entry.slug}"`}${entry?.kind === 'articles' && entry.listed && html` data-save="${entry.title}"`}><a class="skip" href="#main">Skip to the text</a>
-<header class="top"><a class="name" href="/">${name}</a><nav aria-label="Main">${menu.map(([to, label]) => html`<a href="${to}"${active === to && html` aria-current="page"`}>${label}</a>`)}</nav>
-<div class="tools"><a href="/search/">Search</a><a id="account" href="/account/sign-in">Sign in</a></div></header>
+<link rel="canonical" href="${origin + address}"><link rel="alternate" type="application/atom+xml" title="${name}" href="/feed.xml"><link rel="stylesheet" href="/theme/theme.css"><script src="/theme/look.js"></script>${!preview && html`<script type="module" src="/theme/site.js"></script>`}</head>
+<body${!preview && entry && html` data-edit="${entry.kind}/${entry.slug}"`}${!preview && entry?.kind === 'articles' && entry.listed && html` data-save="${entry.title}"`}><a class="skip" href="#main">Skip to the text</a>
+${preview && html`<p class="preview" role="note"><strong>Preview.</strong> Only people working on this can see it. <a href="${preview.back}">Back to the editor</a></p>
+`}<header class="top"><a class="name" href="/">${name}</a><nav aria-label="Main">${menu.map(([to, label]) => html`<a href="${to}"${active === to && html` aria-current="page"`}>${label}</a>`)}</nav>
+${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="account" href="/account/sign-in">Sign in</a></div>`}</header>
 <main id="main"${wide && html` class="wide"`}>${body}</main>
 <footer><p><strong>${name}</strong> ${settings.tagline}</p><p>${settings.footer}</p><p>${pages.map(p => html`<a href="${p.address}">${p.title}</a> `)}<a href="/feed.xml">Feed</a> <a href="/you/appearance/">Appearance</a></p></footer></body></html>`;
 

@@ -4,7 +4,7 @@ import { mayEdit, mayOpen, readEntry, visibilityOf } from '../content/entries.js
 import { addressOf } from '../content/access.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
-import { inTrash, standing } from '../site/build.js';
+import { buildSite, inTrash, standing } from '../site/build.js';
 import { BUILT_IN, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { figuresIn } from '../content/figure.js';
@@ -17,9 +17,11 @@ const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
 /**
  * @param {{ site: object, groups: object, repository: object, index: () => Promise<{ collection, slug, text }[]>, authorEmail: (personId: string) => string }} o
  *   `index`: every published entry, from the site's last build.
+ *   `notes` (createNotes) lets people leave notes on drafts. `render`, how the site turns Markdown into HTML, lets them see
+ *   a draft in the site's design; `origin` is the site's address.
  *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
  */
-export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now }) {
+export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, render = null, origin = '' }) {
   function locate(name, slug) {
     const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
     if (!path) throw new Refused('There\'s no such entry.', 404);
@@ -36,7 +38,8 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (!all.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
     const editable = all.every(v => mayEdit(me, v)), site_ = now.published === null ? null : standing(all[0].entry, clock()), trashed = now.published !== null && inTrash(all[0].entry);
     const { address } = now.published === null ? { address: null } : addressOf(groups, at.of, slug, all[0].entry);
-    return { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)) };
+    return { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)),
+      notes: notes && now.draft ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, preview: !!render && previewable(at.of) };
   }
 
   /** What this person may do with an entry they may edit, besides saving. act() asks this same question again. */
@@ -68,14 +71,15 @@ export function createContent({ site, groups, repository, index, authorEmail, no
    * Submit, approve, return, publish, discard, unpublish, republish, trash, untrash, or rename (to `to`). `sha` is the version the person was looking at.
    * Publishing needs `publish` and the right to edit this entry, so a role with only the first publishes only its own.
    */
-  async function act(me, name, slug, { action, sha, to }) {
+  async function act(me, name, slug, { action, sha, to, note }) {
     const at = locate(name, slug), seen = await open(me, name, slug);
     if (!seen.mayEdit && !seen.trashed) throw new Refused('You can\'t change this entry. Ask one of its authors or an editor.', 403);
     if (!seen.actions.includes(action)) throw new Refused('That can\'t be done now. Reload to see where this entry stands.', 409);
     if (sha !== seen.sha) throw new SaveConflict();
+    const said = notes?.check(note); if (said) named(me);
     const stage = { submit: 'review', approve: 'ready', return: 'draft' }[action];
     try {
-      if (stage) await repository.setStage(at, stage);
+      if (stage) { await repository.setStage(at, stage); if (said) await notes.add(at, { person: me.person.id, text: said, action }); }
       else if (action === 'discard') await repository.discard(at);
       else if (action === 'rename') { await rename(me, at, seen, to); slug = to; }
       else {
@@ -86,6 +90,36 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
     return open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
+  }
+
+  const named = me => { if (!me.person.name) throw new Refused('Add your name on your profile first, so people know who wrote this.', 403); };
+  /** Leave a note on a draft, for the others who may change it. */
+  async function note(me, name, slug, { text }) {
+    const at = locate(name, slug), seen = await open(me, name, slug);
+    if (!seen.mayNote) throw new Refused(seen.draft ? 'Only people who may change this can leave a note.' : 'Notes go with a draft, and there\'s none waiting here.', seen.draft ? 403 : 409);
+    named(me);
+    const said = notes.check(text); if (!said) throw new Refused('Write something first.');
+    await notes.add(at, { person: me.person.id, text: said });
+    return { notes: await notes.on(at) };
+  }
+
+  const previewable = of => !!of.address || of.name === 'settings';
+  /**
+   * An entry's page as it would be if it were published now, for someone who may open it. The rest of the page is the
+   * site as it is, without the restricted entries this person can't open.
+   */
+  async function preview(me, name, slug) {
+    const at = locate(name, slug), seen = await open(me, name, slug);
+    if (!render || !previewable(at.of)) throw new Refused('This has no page of its own to preview.', 404);
+    const entries = (await index()).map(e => ({ collection: site.collection(e.collection), slug: e.slug, text: e.text })).filter(e => e.collection && !(e.collection === at.of && e.slug === slug))
+      .map(e => ({ ...e, entry: readEntry(e.collection, e.text) })).filter(e => visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }));
+    const entry = readEntry(at.of, seen.text), mine = picturesOf(seen.text), { address, problem } = at.of.address ? addressOf(groups, at.of, slug, entry) : { address: '/' };
+    if (problem) throw new Refused(`This can't be shown: ${problem}.`);
+    const { files } = buildSite({ site, groups, entries: [...entries, { collection: at.of, slug, entry }], render, now: clock(), origin,
+      preview: { collection: at.of.name, slug, back: `/cms/edit/${name}/${encodeURIComponent(slug)}`, pictureAt: p => (mine.includes(p) ? `/cms/media/${name}/${encodeURIComponent(slug)}/${p.slice(site.media.address.length + 1)}` : null) } });
+    const html = files.get(`${address}index.html`), cover = files.get(`${address}cover.svg`);
+    if (!html) throw new Refused('This has no page of its own to preview.', 404);
+    return cover ? html.replaceAll(`src="${address}cover.svg"`, `src="data:image/svg+xml,${encodeURIComponent(cover)}"`) : html;
   }
 
   /** Publish an entry as it was seen, with these fields changed. The caller has asked whether they may. */
@@ -234,6 +268,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (restore === undefined) await mayUse(me, picturesOf(text).filter(p => !added.files.some(f => f.address === p) && !before.some(v => v.pictures.includes(p))));
     const saved = await repository.save({ ...at, text, pictures: added.files, sha, message: `${restore ? 'Restore' : now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`, trailer: restore ? `Restored-from: ${restore}` : '',
       author: { name: me.person.name, email: authorEmail(me.person.id) }, body: `Saved on the site by ${me.person.name.replace(/[@#<>[\]()*_`]/g, '')}.` });
+    if (saved.created) await notes?.close(at);   // they were about the last draft, wherever it ended
     return { sha: saved.sha, pr: saved.pr, created: saved.created, ...(added.files.length && { text, renamed: added.renamed }), actions: (await open(me, name, slug).catch(() => null))?.actions ?? [] };
   }
   /**
@@ -310,11 +345,11 @@ export function createContent({ site, groups, repository, index, authorEmail, no
 
   /** The entries this person may open, with their fields and text: the published ones, and drafts of new ones. */
   async function list(me) {
-    const [published, drafts] = await Promise.all([index(), repository.drafts()]), out = [];
+    const [published, drafts, said] = await Promise.all([index(), repository.drafts(), notes?.latest()]), out = [];
     const add = (name, slug, text, pr, isNew = false) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
       const at = { site, collection, slug, entry: readEntry(collection, text) };
-      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), text });
+      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), note: (pr && said?.get(`${name}/${slug}`)) || null, text });
     };
     const draftOf = (c, s) => drafts.find(d => d.collection === c && d.slug === s)?.pr;
     for (const e of published) add(e.collection, e.slug, e.text, draftOf(e.collection, e.slug));
@@ -335,8 +370,8 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const entries = {};
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
     for (const e of (await list(me)).filter(e => !e.trashed)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
-    return { me: { person: me.person, may: me.may }, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
-      collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address })) };
+    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
+      collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
   }
-  return { open, byline, save, act, several, media, picture, history, version, list, describe, collections };
+  return { open, byline, note, preview, save, act, several, media, picture, history, version, list, describe, collections };
 }

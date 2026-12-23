@@ -134,7 +134,21 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 61. **One change to several entries never publishes a draft.** One with a draft waiting is left alone, and the page says
     so. Up to 20 at a time: each takes about a dozen requests to GitHub, and Cloudflare limits those per page.
 
+## Previews and notes (23 Dec 2026)
+
+62. **A preview is the real page,** made by the same code as the site, as if the draft were published now. Anyone who may
+    open the entry in the CMS can see it, at `/cms/preview/…`. Other restricted entries are left out unless that person
+    could open them too.
+63. **A preview shows what's saved,** so the Preview link saves first.
+64. **Notes are about a draft as a whole,** between the people who may change it. They aren't comments on a passage:
+    Hypothesis does that. The dashboard shows each draft's latest.
+65. **Notes are kept in the database, not on GitHub,** where a public repository's pull requests are public. Someone
+    working only on GitHub won't see them. Old ones are hidden when a draft ends, and are kept for now.
+66. **No emails yet,** so a writer learns of a note from the dashboard.
+
 ## Still open
+
+- **How long to keep old notes.**
 
 - **Moving an entry that others name,** changing them all in one step.
 
