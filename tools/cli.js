@@ -106,7 +106,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       const more = extra ? listFiles(path.resolve(root, extra)).map(f => [f, path.join(path.resolve(root, extra), f)]) : [];
       return import(pathToFileURL(path.resolve(root, renderer)).href).then(({ options, works, cite }) => {
         const kept = site.media && path.join(root, site.media.folder), pictures = kept ? (fs.existsSync(kept) ? listFiles(kept) : []).map(f => `${site.media.folder}/${f}`) : null;
-        const { files, copies, problems } = buildSite({ pictures, site, groups, entries, render: options.render, works, cite, now: Date.now(), origin: new URL(origin).origin });
+        const made = Date.now(), { files, copies, problems } = buildSite({ pictures, site, groups, entries, render: options.render, works, cite, now: made, origin: new URL(origin).origin });
         looked(more.map(([f]) => f));
         problems.push(...findLeaks({ groups, entries, media: site.media, others: [...copies.keys(), ...more.map(([f]) => '/' + f)], files: [...[...files].map(([p, text]) => ({ path: p, text })), ...more.filter(([f]) => isText(f)).map(([f, from]) => ({ path: '/' + f, text: fs.readFileSync(from, 'utf8') }))] }));
         for (const [f] of more) if (files.has('/' + f) || copies.has('/' + f) || /^(theme|cms\/app)\//.test(f)) problems.push(`${extra}/${f} has the same address as something the build makes.`);
@@ -118,7 +118,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
           for (const [to, from] of SHIPPED.slice(1)) fs.cpSync(fileURLToPath(new URL('../' + from, import.meta.url)), path.join(out, to), { recursive: true });
           const text = f => fs.readFileSync(path.join(root, f), 'utf8'), cms = parseYaml(text('cms.yml'));
           fs.mkdirSync(path.dirname(apart), { recursive: true });
-          fs.writeFileSync(apart, `// Made by cms-inator build. Private: it holds the restricted entries. Never publish or commit it.\nexport default ${JSON.stringify({ cms, config: parseYaml(text(cms?.config ?? 'admin/config.yml')), groups: groups.definitions, entries: entries.map(e => ({ collection: e.collection.name, slug: e.slug, text: text(e.path) })) })};\n`);
+          fs.writeFileSync(apart, `// Made by cms-inator build. Private: it holds the restricted entries. Never publish or commit it.\nexport default ${JSON.stringify({ at: new Date(made).toISOString(), cms, config: parseYaml(text(cms?.config ?? 'admin/config.yml')), groups: groups.definitions, entries: entries.map(e => ({ collection: e.collection.name, slug: e.slug, text: text(e.path) })) })};\n`);
         }
         for (const [p, text] of files) { const full = path.join(out, p); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text); }
         for (const [to, from] of copies) { const full = path.join(out, to); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.copyFileSync(path.join(root, from), full); }

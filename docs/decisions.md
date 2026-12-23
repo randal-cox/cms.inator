@@ -451,6 +451,10 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     given: then what's published is written to the site's files. It never writes over a file changed there meanwhile, and puts its own version
     in `.cms-inator/not-written/`. Drafts, people, and roles given to them are lost when it stops.
 182. **`leaks` passes over the CMS's own files in a built site,** while they're exactly ours. A comment in one had set off a false alarm.
+183. **The site asks for its own build when something scheduled is due** (PRD, section 6). The worker's clock compares the time of the last build
+    with each entry's date, and posts to a secret address, `BUILD_HOOK`, such as a Cloudflare deploy hook. It's optional. It asks at once, after 15
+    minutes, after an hour, and then daily until a build happens. That's worked out from the time, so nothing is stored.
+184. **The dashboard lists what's due and not on the site yet,** so a build that failed doesn't go unnoticed.
 
 ## Still open
 

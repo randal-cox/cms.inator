@@ -33,12 +33,13 @@ const modules = [], seen = new Set();
   for (const [, a, b] of read(file).replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '').matchAll(/(?:^|[;\s])(?:import|export)\s[^;'"]*?from\s*['"](\.[^'"]+)['"]|import\s*\(?\s*['"](\.[^'"]+)['"]/g)) follow(path.resolve(path.dirname(file), a ?? b));
 })(at(settings.main));
 
+const HOOK = 'https://builds.example/hook', builds = [];
 const cloud = new Miniflare({ telemetry: { enabled: false }, ...convertV4MiniflareOptions({
   rootPath: root, modulesRoot: root, modules, name: settings.name, compatibilityDate: settings.compatibility_date, cf: false, log: new Quiet(LogLevel.INFO),
   d1Databases: { DB: settings.name }, email: { send_email: settings.send_email }, ratelimits: Object.fromEntries(settings.ratelimits.map(({ name, ...r }) => [name, r])),
   assets: { directory: at(settings.assets.directory), binding: settings.assets.binding, run_worker_first: settings.assets.run_worker_first, routerConfig: { has_user_worker: true }, assetConfig: { not_found_handling: settings.assets.not_found_handling } },
-  bindings: { ...settings.vars, VISITOR_KEY: 'rehearsal-only-'.repeat(3), GITHUB_APP_ID: hub.app.appId, GITHUB_APP_INSTALLATION_ID: hub.app.installationId, GITHUB_APP_KEY: hub.app.privateKey },
-  async outboundService(r) { calls++; const a = await hub.fetch(r.url, { method: r.method, headers: new Headers([...r.headers]), ...(!['GET', 'HEAD'].includes(r.method) && { body: await r.text() }) }); return new Answer(await a.arrayBuffer(), { status: a.status, headers: [...a.headers] }); }
+  bindings: { ...settings.vars, VISITOR_KEY: 'rehearsal-only-'.repeat(3), BUILD_HOOK: HOOK, GITHUB_APP_ID: hub.app.appId, GITHUB_APP_INSTALLATION_ID: hub.app.installationId, GITHUB_APP_KEY: hub.app.privateKey },
+  async outboundService(r) { if (r.url === HOOK) { builds.push(r.method); return new Answer('{}'); } calls++; const a = await hub.fetch(r.url, { method: r.method, headers: new Headers([...r.headers]), ...(!['GET', 'HEAD'].includes(r.method) && { body: await r.text() }) }); return new Answer(await a.arrayBuffer(), { status: a.status, headers: [...a.headers] }); }
 }) });
 
 const most = { calls: 0, on: '' };
@@ -93,6 +94,9 @@ try {
   const marks = async () => (await db.prepare('SELECT count(*) AS n FROM flows WHERE visitor IS NOT NULL').first('n'));
   const kept = await marks(); await db.prepare('UPDATE flows SET created_at = created_at - 600001').run();
   await (await cloud.getWorker()).scheduled({ cron: settings.triggers.crons[0] }); check('who asked for a code is cleared by the clock', kept > 0 && await marks() === 0, `${kept}, then ${await marks()}`);
+  // Something scheduled comes due: the worker, at that moment by its clock, asks for a build.
+  const next = site.entries.map(e => Date.parse(/^published: (\S+)$/m.exec(e.text)?.[1])).filter(d => d > Date.now()).sort((a, b) => a - b)[0], cron = settings.triggers.crons[0], clock = async t => (await cloud.getWorker()).scheduled({ cron, scheduledTime: new Date(t) });
+  if (next) { await clock(next - 300_000); const early = builds.length; await clock(next); check('a build is asked for when a scheduled article is due, and not before', !early && builds.join() === 'POST', `${early}, then ${builds}`); } else console.log('· Nothing in the demo is scheduled, so asking for a build wasn\'t tried.');
   const { problems: ajar, asked } = await checkGates({ ...readSite(demo), origins: [ORIGIN], get: (url, o) => cloud.dispatchFetch(url, { redirect: o.redirect, headers: o.headers }) }); check(`a stranger finds nothing private open, in ${asked} tries`, !ajar.length, ajar.join(' '));
   await ada('signs out', '/account/sign-out', 303, { form: {} }); await ada('and is out', '/cms/', 303);
   console.log(`Most calls to GitHub for one page, with 13 drafts open: ${most.calls}, for ${most.on}. Cloudflare allows 50 on the free plan.`);

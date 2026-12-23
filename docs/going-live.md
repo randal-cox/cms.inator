@@ -122,7 +122,20 @@ MINIFLARE_MODULE=/path/to/node_modules/miniflare/dist/src/index.js npm run rehea
 
 - **Build and publish again after every merge to `main`,** by a GitHub Action or Cloudflare's own builds. Until then,
   readers see the site as it was, and a changed role has no effect.
-- **Build at least daily as well,** or a scheduled entry never appears: its day arriving doesn't start a build.
+- **Let the site ask for a build when something scheduled is due.** Its day arriving changes no file, so nothing else starts one. Connect
+  the Worker to the site's repository in Cloudflare, make a deploy hook for `main` (the Worker's Settings, Builds,
+  [Deploy Hooks](https://developers.cloudflare.com/workers/ci-cd/builds/deploy-hooks/)), and give its address to the worker:
+
+  ```sh
+  npx wrangler secret put BUILD_HOOK
+  ```
+
+  The address is a key: anyone who has it can start builds. The worker looks every five minutes. If the build doesn't happen, it asks again
+  after 15 minutes, after an hour, and then daily, and the dashboard lists what's due and not there yet. Any address starting with
+  `https://` that starts a build when posted to will do. Without one, build at least daily.
+- **Cloudflare's builder has only the site's own repository,** and a site made by `cms-inator new` expects cms.inator beside it. So its build
+  command has to fetch that first, as in `git clone --depth 1 https://github.com/randal-cox/cms.inator ../cms.inator`, and then build
+  as in step 7. **Not tried yet.**
 
 ## What not to change
 

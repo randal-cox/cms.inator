@@ -4,7 +4,7 @@
 /** JSON with comments and trailing commas, as wrangler reads it. */
 export const readJsonc = text => JSON.parse(text.replace(/("(?:[^"\\]|\\.)*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, s) => s ?? ' ').replace(/("(?:[^"\\]|\\.)*")|,(?=\s*[}\]])/g, (_, s) => s ?? ''));
 
-const SECRETS = ['VISITOR_KEY', 'GITHUB_APP_KEY', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_SECRET'], INVENTED = /(^|\.)(example|test|invalid|localhost)$|(^|\.)example\.(com|org|net)$/i;
+const SECRETS = ['VISITOR_KEY', 'BUILD_HOOK', 'GITHUB_APP_KEY', 'GOOGLE_CLIENT_SECRET', 'GITHUB_CLIENT_SECRET'], INVENTED = /(^|\.)(example|test|invalid|localhost)$|(^|\.)example\.(com|org|net)$/i;
 
 /**
  * @param {string} text  The settings file.

@@ -17,6 +17,7 @@ import { markArrivals, placeArrivals } from '../content/arrivals.js';
 import { findUnfinished, longTexts, placesIn } from '../content/check.js';
 import { blobSha, PublishRefused, SaveConflict, toBase64 } from './github.js';
 import { copyFile } from './export.js';
+import { isLate } from './due.js';
 import { Refused } from './people.js';
 
 const MAX_COPY_PICTURES = 25, MAX_COPY_BYTES = 15e6;   // in one exported file
@@ -26,6 +27,7 @@ const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
 /**
  * @param {{ site: object, groups: object, repository: object, index: () => Promise<{ collection, slug, text }[]>, authorEmail: (personId: string) => string }} o
  *   `index`: every published entry, from the site's last build.
+ *   `builtAt`: when that was, if the site is built ahead, so what has come due since can be pointed out.
  *   `activity` (createActivity) notes who did what.
  *   `notices` (createNotices) emails the people a draft is waiting for. `later(promise)`: how to let that finish without
  *   keeping the person waiting, where the host can.
@@ -34,7 +36,7 @@ const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
  *   a draft in the site's design; `origin` is the site's address.
  *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
  */
-export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, suggestions = null, activity = null, notices = null, later = p => p, render = null, works, cite, origin = '' }) {
+export function createContent({ site, groups, repository, index, builtAt = null, authorEmail, now: clock = Date.now, notes = null, suggestions = null, activity = null, notices = null, later = p => p, render = null, works, cite, origin = '' }) {
   function locate(name, slug) {
     const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
     if (!path) throw new Refused('There\'s no such entry.', 404);
@@ -656,7 +658,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const add = (name, slug, text, pr, isNew = false) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
       const at = { site, collection, slug, entry: readEntry(collection, text) };
-      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, date: at.entry.values[collection.dates] ?? null, tags: collection.tagged ? [].concat(at.entry.values[collection.tagged] ?? []).map(String) : [], visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), address: standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null, note: (pr && said?.get(`${name}/${slug}`)) || null, text });
+      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, date: at.entry.values[collection.dates] ?? null, tags: collection.tagged ? [].concat(at.entry.values[collection.tagged] ?? []).map(String) : [], visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), late: !isNew && !!collection.address && isLate(at.entry, builtAt, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), address: standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null, note: (pr && said?.get(`${name}/${slug}`)) || null, text });
     };
     // A draft of something on the site is searched too, by those who may open it.
     const texts = new Map(drafts.filter(d => d.text !== null && mayOpen(me, { site, collection: d.of, slug: d.slug, entry: readEntry(d.of, d.text) })).map(d => [`${d.collection}/${d.slug}`, d.text]));
