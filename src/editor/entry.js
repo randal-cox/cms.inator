@@ -9,6 +9,7 @@ import { BUILT_IN, SERIES } from '../content/menu.js';
 import { watchArrivals } from '../content/arrivals.js';
 import { figuresIn, lacking, withWords } from '../content/figure.js';
 import { changeFor } from '../content/quote.js';
+import { combine } from '../content/combine.js';
 import { readPassages } from '../content/passages.js';
 
 /** An address made from a title: "Reading the tide!" → "reading-the-tide". */
@@ -75,6 +76,7 @@ const el = (tag, attrs = {}, ...kids) => {
  * @param {object} [o.editorOptions]  More options for mountEditor: render, previewClass, images, blocks, citations…
  * @param {(text: string, sha: string | null, slug: string) => Promise<{ sha, pr }>} o.save  May throw an error with `conflict: true`.
  *   With `renamed`, { from: to }, pictures got their lasting addresses, and the text follows.
+ * @param {() => Promise<object>} [o.newer]  The entry as saved now, after a conflict: { text, sha, pr, mayEdit, actions, suggestions }.
  * @param {(file: File) => string} [o.upload]  Takes a new picture, and gives the address to write until it's saved.
  * @param {object} [o.pictures]  Cropping and turning: `used(text)` gives [{ path, label, url, original }], `edit(path)` a promise of
  *   the new picture's address or null, `original(path)` the address of what it was cut from, and `swap(text, from, to)` the text with one for the other.
@@ -332,10 +334,27 @@ export function mountEntry(root, o) {
     } catch (e) {
       say('Not saved', 'cms-bad');
       conflict = !!e.conflict;
-      if (conflict) ask(e.message, ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now(), arrived: arrivedIn(), used: [...used.keys()] }); api.close(); location.reload(); }]);
+      const newer = conflict && await o.newer?.().catch(() => null), apart = newer?.mayEdit && !newer.trashed && newer.sha !== sha ? combine(base, whole(), newer.text, { data }) : null;
+      if (conflict) ask(`${e.message} ${apart?.text != null ? 'Your changes and theirs are in different places, so they can go together.' : `${apart ? `${clashing(apart.clash)} ` : ''}Copy your text, load the newer version, and put your changes in again.`}`, ...(apart?.text != null ? [['Put both together', () => together(newer)]] : []), ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now(), arrived: arrivedIn(), used: [...used.keys()] }); api.close(); location.reload(); }]);
       else ask(e.message);
       return false;
     } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || !notice.hidden) say('Not saved', 'cms-bad'); }
+  }
+
+  const named = names => { const l = names.map(n => `“${o.collection.fields.find(f => f.name === n)?.label ?? n}”`); return l.length > 1 ? `${l.slice(0, -1).join(', ')}${l.length > 2 ? ',' : ''} and ${l.at(-1)}` : l[0]; };
+  /** Why the two can't be put together. */
+  const clashing = c => [c.fields.includes('visibility') && 'Who can read it was changed, so the two can\'t be put together for you.', c.fields.some(n => n !== 'visibility') && `You both changed ${named(c.fields.filter(n => n !== 'visibility'))}.`,
+    c.text && 'You both changed the same place in the text, or it isn\'t certain that you didn\'t.', c.unsure && !c.fields.length && 'Some of its fields can\'t be compared here.'].filter(Boolean).join(' ');
+  /** Theirs and mine as one text, on top of what's saved now. Nothing is saved until the writer has looked, and does it. */
+  function together(newer) {
+    if (saving) return;
+    const mine = whole(), was = { sha, base, pr, actions }, r = combine(base, mine, newer.text, { data }); if (r.text === null) { ask(`They can't go together now. ${clashing(r.clash)}`); return; }
+    const take = (text, to) => { ({ sha, base, pr, actions } = to); draw(text); if (article) arrivals.changed(article.text); seen = null; conflict = false; showPr(); showMoves(); check(); };
+    take(r.text, { sha: newer.sha, base: newer.text, pr: newer.pr, actions: newer.actions ?? actions });
+    const what = [r.theirs.fields.length && named(r.theirs.fields), r.theirs.places && `the text, in ${r.theirs.places === 1 ? 'one place' : `${r.theirs.places} places`}`].filter(Boolean).join(', and ');
+    ask(`Both are here now, and not saved yet. They changed ${what || 'nothing you hadn\'t'}. Look it over, then save.`, ['See what they changed', () => open(historyAt(), '_blank', 'noopener')],
+      ['Undo', () => { if (saving) return; if (whole() !== r.text) { say('You\'ve changed it since, so this can\'t be undone.', 'cms-bad'); return; } notice.hidden = true; take(mine, was); heading.focus(); }]);
+    notice.querySelector('button').focus();
   }
 
   /** Writing of theirs that never got saved, from another computer perhaps: point to it, once, and leave the choice to them. */

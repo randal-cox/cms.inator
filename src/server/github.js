@@ -20,7 +20,7 @@ export async function blobSha(text) {
 }
 
 export class SaveConflict extends Error {
-  constructor(message = 'Someone else saved this since you opened it, so your changes haven\'t replaced theirs. Copy your text, reload, and try again.') { super(message); this.name = 'SaveConflict'; }
+  constructor(message = 'Someone else saved this since you opened it, so your changes haven\'t replaced theirs.') { super(message); this.name = 'SaveConflict'; }
 }
 /** Publishing that can't go ahead, in words for the person. */
 export class PublishRefused extends Error { constructor(message) { super(message); this.name = 'PublishRefused'; } }

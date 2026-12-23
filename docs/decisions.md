@@ -470,6 +470,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 190. **They hold the text, not the fields** such as the title or tags, because draft.inator edits only the text. Saving still keeps everything in
     the article's History. A new article's versions wait in the tab until its first save.
 191. **Later writing that was never saved is pointed out** when the article is opened, on any computer, once. It's never put in by itself.
+192. **When someone else saves first, the editor offers to put both changes together**, if they're in different paragraphs and different fields.
+    If they aren't, it says what clashes, and works as before. Nothing is saved until the writer has looked it over, and it can be undone.
+193. **It would rather refuse than guess.** A change to who can read an article is never combined, and text is combined only inside each part
+    between the same `{only …}` lines, so words can't reach new readers that way. The same goes for two notes with one name, a paragraph both
+    moved, and fields the editor can't read. draft.inator's merge can take over once it's released: it shows clashes side by side.
 
 ## Still open
 

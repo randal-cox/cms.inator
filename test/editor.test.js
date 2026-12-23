@@ -71,6 +71,19 @@ test('someone else saved first: theirs isn\'t replaced, and mine can be copied o
   const next = open(t, { storage: e.storage, text: TEXT + 'Theirs', sha: 'b2' }); assert.match(next.notice(), /saved since/); assert.match(next.body.text, /Theirs/);
 });
 
+test('someone else saved first: both can go together, once looked over, or it says what clashes', async t => {
+  const newer = { text: TEXT.replace('mood: "grey"', 'mood: "blue"') + '\nTheirs.\n', sha: 'b2', pr: null, mayEdit: true }; let clash = true;
+  const e = open(t, { newer: async () => newer, save: async (...a) => { e.sent.push(a); if (clash) throw new Conflict('Someone else saved this.'); return { sha: 'c3', pr: null }; } });
+  e.type('.di-lead', 'Mist'); await e.press('Save'); assert.match(e.notice(), /different places/); await e.press('Put both together');
+  const all = newer.text.replace('Fog', 'Mist'); assert.equal(e.api.text, all); assert.equal(e.sent.length, 1, 'not saved by itself'); assert.match(e.notice(), /“mood”, and the text, in one place/); assert.match(e.status(), /Not saved yet/); assert.equal(e.kept()[0][1], all);
+  await e.press('Undo'); assert.equal(e.api.text, TEXT.replace('Fog', 'Mist')); await e.press('Save'); assert.equal(e.sent[1][1], 'a1', 'and it\'s back on what it started from');
+  await e.press('Put both together'); clash = false; await e.press('Save'); assert.deepEqual(e.sent[2].slice(0, 2), [all, 'b2']); assert.equal(e.status(), 'Saved'); assert.equal(e.notice(), null);
+  const same = open(t, { newer: async () => ({ ...newer, text: TEXT.replace('Fog', 'Haze') }), save: async () => { throw new Conflict('Someone else saved this.'); } }); same.type('.di-lead', 'Mist'); await same.press('Save');
+  assert.match(same.notice(), /You both changed “Title”/); assert.ok(!same.button('Put both together')); assert.ok(same.button('Copy my text'));
+  for (const o of [{ mayEdit: false }, { trashed: true }]) { const no = open(t, { newer: async () => ({ ...newer, ...o }), save: async () => { throw new Conflict('Someone else saved this.'); } }); no.body.text = 'Mine'; await no.press('Save'); assert.ok(!no.button('Put both together')); }
+  const off = open(t, { newer: async () => { throw new Error('offline'); }, save: async () => { throw new Conflict('Someone else saved this.'); } }); off.body.text = 'Mine'; await off.press('Save'); assert.ok(off.button('Copy my text'));
+});
+
 test('unsaved work on offer is never written over before it\'s answered', async t => {
   const first = open(t); first.body.text = 'Precious'; first.second(); first.api.close(); const { storage } = first, kept = first.kept();
   const e = open(t, { storage }); e.body.text = 'Something new'; e.second(); assert.deepEqual(e.kept(), kept); await e.press('Save'); assert.equal(e.sent.length, 0); assert.match(e.status(), /First restore or discard/);
