@@ -7,7 +7,7 @@ import { canGet, KINDS } from './notices.js';
 import { MAY, standingOf } from './admin.js';
 import { titleOf } from './listing.js';
 
-const TABS = [['', 'Profile'], ['reading', 'Reading'], ['roles', 'Roles'], ['contributing', 'Contributing'], ['appearance', 'Appearance'], ['emails', 'Emails'], ['access', 'Access']];
+const TABS = [['', 'Profile'], ['reading', 'Reading & citations'], ['roles', 'Roles'], ['contributing', 'Contributing'], ['appearance', 'Appearance'], ['emails', 'Emails'], ['access', 'Access']];
 /** The tabs that say something about an account, so they need one. */
 export const needsAccount = tab => !['reading', 'appearance'].includes(tab);
 export const isTab = tab => TABS.some(([t]) => t === tab);
@@ -40,8 +40,10 @@ ${byline && html`<h2>Your page</h2><p>${byline.address ? html`<a href="${byline.
 <h2>Under way</h2>${open.length ? rows(open) : html`<p>No drafts.</p>`}<h2>Yours</h2>${done.length ? rows(done) : html`<p>Nothing yet.</p>`}`;
   },
 
-  reading: () => html`<p>Articles you've saved for later. The list is kept in this browser only: it isn't sent to us, and it won't be on your other devices.</p>
-<ul class="plain" id="saved"></ul><p id="saved-note" role="status"></p><p><button type="button" id="saved-clear" hidden>Clear the list</button></p><noscript><p>Saving articles needs JavaScript.</p></noscript>`,
+  reading: () => html`<h2>Saved for later</h2><p>Articles you've saved for later. The list is kept in this browser only: it isn't sent to us, and it won't be on your other devices.</p>
+<ul class="plain" id="saved"></ul><p id="saved-note" role="status"></p><p><button type="button" id="saved-clear" hidden>Clear the list</button></p><noscript><p>Saving articles needs JavaScript.</p></noscript>
+<h2>Citations</h2><p>Sources and articles you've kept while reading, in alphabetical order. These stay in this browser too.</p>
+<ul class="plain" id="kept"></ul><p id="kept-note" role="status"></p><p class="row" id="kept-tools" hidden><button type="button" id="kept-copy">Copy all</button> <button type="button" id="kept-text">Download as text</button> <button type="button" id="kept-bibtex">Download articles as BibTeX</button> <button type="button" id="kept-clear">Clear the citations</button></p>`,
 
   appearance: () => html`<p>How the site looks to you. Kept in this browser only.</p><form id="look">
 <fieldset><legend>Colours</legend>${[['', 'As this device is set'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => html`<label class="choice"><input type="radio" name="look" value="${v}"> ${l}</label>`)}</fieldset>

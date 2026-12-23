@@ -9,7 +9,7 @@ import { buildSite, inTrash, standing } from '../site/build.js';
 import { BUILT_IN, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { figuresIn } from '../content/figure.js';
-import { creditText } from '../content/credit.js';
+import { acceptText, creditText } from '../content/credit.js';
 import { findUnfinished, placesIn } from '../content/check.js';
 import { blobSha, PublishRefused, SaveConflict } from './github.js';
 import { Refused } from './people.js';
@@ -89,7 +89,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (!seen.actions.includes(action)) throw new Refused('That can\'t be done now. Reload to see where this entry stands.', 409);
     if (sha !== seen.sha) throw new SaveConflict();
     const said = notes?.check(note); if (said) named(me);
-    const stage = { submit: 'review', approve: 'ready', return: 'draft' }[action];
+    const stage = { submit: 'review', approve: 'ready', return: 'draft' }[action]; let decided = seen.sha;
     try {
       if (stage) { await repository.setStage(at, stage); if (said) await notes.add(at, { person: me.person.id, text: said, action }); }
       else if (action === 'discard') await repository.discard(at);
@@ -98,10 +98,10 @@ export function createContent({ site, groups, repository, index, authorEmail, no
         // Published without a date: it's today's. Taken off, or put back: a small change of its own, in the history like any other.
         const today = new Date(clock()).toISOString().slice(0, 10), values = fieldsOf(at.of, seen.text);
         const changes = { unpublish: { draft: true }, trash: { draft: true, trashed: today }, untrash: { trashed: undefined } }[action] ?? { ...(values.draft === true && { draft: undefined }), ...(at.of.fields.some(f => f.name === 'published') && !values.published && { published: today }) };
-        await publishWith(me, at, seen, changes);
+        decided = await publishWith(me, at, seen, changes);
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
-    await noted(me, action, name, slug, action === 'rename' ? from : '');
+    await noted(me, action, name, slug, action === 'rename' ? from : '', ['approve', 'return', 'publish'].includes(action) ? decided : null);
     const after = await open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
     await tell(me, action, at, all, { after, noted: !!said });
     return after;
@@ -125,7 +125,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     await later(work().catch(e => console.error('cms.inator: this was done, but nobody was emailed:', event, e?.name)));
   }
 
-  const noted = (me, action, collection, slug, detail = '') => activity?.add({ actor: me.person.id, action, collection, slug, detail });
+  const noted = (me, action, collection, slug, detail = '', revision = null) => activity?.add({ actor: me.person.id, action, collection, slug, detail, revision });
   const named = me => { if (!me.person.name) throw new Refused('Add your name on your profile first, so people know who wrote this.', 403); };
   /** Leave a note on a draft, for the others who may change it. */
   async function note(me, name, slug, { text }) {
@@ -188,7 +188,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return all.filter(e => standing(e.entry, clock()) !== 'off' && mayEdit(me, { site, ...e })).map(e => ({ collection: e.collection.name, slug: e.slug, values: e.entry.values, found: look(e) })).filter(e => e.found.length);
   }
 
-  /** Publish an entry as it was seen, with these fields changed. The caller has asked whether they may. */
+  /** Publish an entry as it was seen, with these fields changed. The caller has asked whether they may. Gives the revision that went out. */
   async function publishWith(me, at, seen, changes) {
     let last = seen.sha, ours = false;
     // Roles that have changed since the last build count too, so ask about them as they are now.
@@ -196,6 +196,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (Object.keys(changes).length) { const saved = await save(me, at.collection, at.slug, { text: withFields(at.of, seen.text, changes), sha: last }, { ours: true }); last = saved.sha; ours = saved.created; }
     try { await repository.publish({ ...at, sha: last, media: site.media?.folder }); }
     catch (e) { if (ours) await repository.discard(at).catch(() => {}); throw e; }   // or the entry is left with a draft nobody wrote
+    return last;
   }
 
   /** Refuse a change to a role that has a mistake in it, or that would leave the person making it unable to undo it. */
@@ -374,7 +375,9 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (at.of.kind === 'data') throw new Refused('This kind of entry has only fields, so there\'s no text to mark.', 409);
     const saves = (await repository.history(at)).reverse(), texts = await repository.texts(saves.map(v => ({ path: v.path, ref: v.id }))), body = t => (t === null ? '' : splitFrontMatter(t).body);
     if (texts.at(-1) !== now.text) { saves.push({ by: 'Unknown', at: null }); texts.push(now.text); }   // saved while we looked, say
-    return { versions: saves.map(({ by, at }) => ({ by, at })), paragraphs: creditText(texts.map(body)), all: saves.length < 100 };
+    const bodies = texts.map(body), decisions = await activity?.decisions({ collection: name, slug }) ?? [];
+    return { versions: saves.map(({ by, at }) => ({ by, at })), all: saves.length < 100,
+      ...acceptText(creditText(bodies), { decisions, bodies, revisions: await Promise.all(texts.map(t => t !== null && blobSha(t))), times: saves.map(v => Date.parse(v.at)) }) };
   }
 
   /** An entry's versions, for someone who may open it as it is now. */

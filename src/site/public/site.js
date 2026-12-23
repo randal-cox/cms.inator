@@ -1,5 +1,5 @@
 // The public site's script: who's signed in, saving an article for later, a way to edit the page for those who can, and search.
-import { saved, setSaved } from './saved.js';
+import { copy, kept, saved, setKept, setSaved } from './saved.js';
 
 const make = (tag, props, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
@@ -10,6 +10,20 @@ if (head) {
   const draw = () => { button.setAttribute('aria-pressed', on()); button.textContent = on() ? 'Saved for later' : 'Save for later'; };
   button.addEventListener('click', () => { const rest = saved().filter(a => a.url !== url); if (!setSaved(on() ? rest : [{ url, title }, ...rest])) button.textContent = 'This browser doesn\'t allow saving'; else draw(); });
   draw(); head.append(button);
+}
+
+// Keeping a reference: this article's own, or a work in a list of sources. Not on restricted pages, for the same reason.
+if ('keep' in document.body.dataset) for (const ref of document.querySelectorAll('.ref')) {
+  const words = ref.cloneNode(true); for (const a of words.querySelectorAll('a[href^="http"]')) a.textContent = a.href;
+  const text = words.textContent.replace(/\s+/g, ' ').trim(), own = ref.closest('.cite-this'), bibtex = own?.querySelector('pre').textContent, from = location.pathname + (own ? '' : `#${ref.closest('[id]').id}`);
+  const on = () => kept().some(c => c.text === text), button = make('button', { type: 'button', className: 'keep' });
+  const draw = () => { button.setAttribute('aria-pressed', on()); button.textContent = on() ? 'Kept' : 'Keep'; button.setAttribute('aria-label', `${on() ? 'Kept' : 'Keep'}: ${text.slice(0, 80)}`); };
+  button.addEventListener('click', () => { const rest = kept().filter(c => c.text !== text); if (!setKept(on() ? rest : [{ text, from, ...(bibtex && { bibtex }) }, ...rest])) button.textContent = 'This browser doesn\'t allow keeping'; else draw(); });
+  draw();
+  if (!own) { ref.after(' ', button); continue; }
+  const said = make('span', { className: 'by' }), copying = (label, what) => { const b = make('button', { type: 'button', className: 'keep', textContent: label }); b.addEventListener('click', async () => { said.textContent = await copy(what) ? 'Copied.' : 'This browser doesn\'t allow copying. Select the text instead.'; }); return b; };
+  said.setAttribute('role', 'status');
+  ref.after(make('p', { className: 'keeping' }, copying('Copy', text), ' ', copying('Copy as BibTeX', bibtex), ' ', button, ' ', make('a', { href: '/you/reading/', textContent: 'What you\'ve kept' }), ' ', said));
 }
 
 const me = await fetch('/account/whoami').then(r => (r.ok ? r.json() : null)).catch(() => null);

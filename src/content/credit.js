@@ -37,3 +37,20 @@ function carry(old, words, from) {
   }
   return out;
 }
+
+/**
+ * Who accepted each piece of a text, by what was decided about exact revisions of it. A piece was accepted by a decision
+ * if it's in the text that was decided on, and had come in by then. An approval that was then sent back doesn't count.
+ * @param {{ from: number, text: string }[][]} paragraphs  As creditText gives them.
+ * @param {{ decisions: { action, by, at, revision }[], bodies: string[], revisions: string[], times: number[] }} o
+ *   The last three are the versions, oldest first: each one's text, its file's blob, and when it was saved.
+ * @returns {{ decisions: { action, by, at }[], paragraphs }}  Each piece has `accepted`: the first approval and the first
+ *   publishing it was part of, as places in `decisions`. None means there's no record, not that nobody did.
+ */
+export function acceptText(paragraphs, { decisions, bodies, revisions, times }) {
+  const stood = decisions.filter((d, i) => d.action !== 'return' && !(d.action === 'approve' && decisions.slice(i + 1).find(x => x.revision === d.revision)?.action === 'return'));
+  // The same text can come round again. It's the latest one saved by the time of the decision.
+  const of = stood.map(d => { const same = revisions.flatMap((r, i) => (r === d.revision ? [i] : [])); return same.filter(i => times[i] <= d.at + 60_000).at(-1) ?? same[0] ?? -1; });
+  const first = (piece, action) => stood.findIndex((d, n) => d.action === action && of[n] >= piece.from && bodies[of[n]].includes(piece.text.trim()));
+  return { decisions: stood.map(({ action, by, at }) => ({ action, by, at })), paragraphs: paragraphs.map(p => p.map(x => ({ ...x, accepted: ['approve', 'publish'].map(a => first(x, a)).filter(n => n >= 0) }))) };
+}

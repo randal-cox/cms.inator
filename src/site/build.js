@@ -9,7 +9,7 @@ import { textFor } from '../content/passages.js';
 import { visibilityOf } from '../content/entries.js';
 import { cover } from './cover.js';
 import { BUILT_IN, menuItem } from '../content/menu.js';
-import { CITE, createCite } from '../content/cite.js';
+import { CITE, createCite, citeThis } from '../content/cite.js';
 import { FIGURE, readFigure } from '../content/figure.js';
 import { pictureLinks, sizeIn } from '../content/pictures.js';
 
@@ -94,14 +94,14 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
   // Every text, rendered once; and what the ones everyone can find cite, with where.
   const texts = new Map(on.filter(e => ['articles', 'pages', 'tags'].includes(e.kind)).map(e => [e.address, prose(e.body, e.gate)])), cited = new Map();
   for (const e of [...articles, ...tags, ...pages]) for (const w of texts.get(e.address).works) { if (!cited.has(w.id)) cited.set(w.id, { ...w, by: [] }); cited.get(w.id).by.push(e); }
-  const inOrder = list => [...list].sort((a, b) => a.sort.localeCompare(b.sort)), sources = ({ works }) => works.length > 0 && html`<section class="sources" aria-labelledby="its-sources"><h2 id="its-sources">Sources</h2><ul>${inOrder(works).map(w => html`<li id="${w.anchor}">${trusted(w.html)}</li>`)}</ul>${cited.size > 0 && html`<p><a href="/sources/">Everything we cite</a></p>`}</section>`;
+  const inOrder = list => [...list].sort((a, b) => a.sort.localeCompare(b.sort)), sources = ({ works }) => works.length > 0 && html`<section class="sources" aria-labelledby="its-sources"><h2 id="its-sources">Sources</h2><ul>${inOrder(works).map(w => html`<li id="${w.anchor}"><span class="ref">${trusted(w.html)}</span></li>`)}</ul>${cited.size > 0 && html`<p><a href="/sources/">Everything we cite</a></p>`}</section>`;
 
   const layout = ({ title, description, address, active, body, wide = false, index = true, image = null, entry = null }) => html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title ? `${title} · ${name}` : `${name}: ${settings.tagline ?? ''}`}</title>
 ${description && html`<meta name="description" content="${description}">`}${(!index || preview) && html`<meta name="robots" content="noindex">`}
 <meta property="og:site_name" content="${name}"><meta property="og:title" content="${title ?? name}">${description && html`<meta property="og:description" content="${description}">`}<meta property="og:type" content="${entry?.kind === 'articles' ? 'article' : 'website'}">${image && html`<meta property="og:image" content="${new URL(image, origin)}">`}
 <link rel="canonical" href="${origin + address}"><link rel="alternate" type="application/atom+xml" title="${name}" href="/feed.xml"><link rel="stylesheet" href="/theme/theme.css"><script src="/theme/look.js"></script>${!preview && html`<script type="module" src="/theme/site.js"></script>`}</head>
-<body${!preview && entry && html` data-edit="${entry.kind}/${entry.slug}"`}${!preview && entry?.kind === 'articles' && entry.listed && html` data-save="${entry.title}"`}><a class="skip" href="#main">Skip to the text</a>
+<body${!preview && index && html` data-keep`}${!preview && entry && html` data-edit="${entry.kind}/${entry.slug}"`}${!preview && entry?.kind === 'articles' && entry.listed && html` data-save="${entry.title}"`}><a class="skip" href="#main">Skip to the text</a>
 ${preview && html`<p class="preview" role="note"><strong>Preview.</strong> Only people working on this can see it. ${preview.versions?.length > 1 && html`<span>As read by ${preview.versions.map((v, i) => html`${i > 0 && ', '}<a href="${v.href}"${v.now && html` aria-current="true"`}>${v.label}</a>`)}.</span> `}<a href="${preview.back}">Back to the editor</a></p>
 `}<header class="top"><a class="name" href="/">${name}</a><nav aria-label="Main">${menu.map(([to, label]) => html`<a href="${to}"${active === to && html` aria-current="page"`}>${label}</a>`)}</nav>
 ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="account" href="/account/sign-in">Sign in</a></div>`}</header>
@@ -147,6 +147,9 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
     }
   }
 
+  /** How to cite this article, for one everyone can find. */
+  const howToCite = a => { const c = citeThis({ title: a.title, authors: credits(a).map(id => personOf(id)?.title ?? id), site: name, at: a.at, address: origin + a.address, slug: a.slug }); return html`<details class="cite-this"><summary>Cite this article</summary><p class="ref">${c.text}</p><pre tabindex="0" aria-label="BibTeX">${c.bibtex}</pre></details>`; };
+
   function article(a) {
     const mine = texts.get(a.address), { body, heads } = mine, near = a.fuller && !a.fuller.startsWith(a.gate.gate) && articles.some(b => b.address === a.fuller) ? articles.filter(b => b.address !== a.fuller) : a.gate ? on.filter(b => b.kind === 'articles' && b.gate?.id === a.gate.id && b !== a) : articles.filter(b => b !== a);
     const related = near.map(b => [b.tags.filter(t => a.tags.includes(t)).length, b]).filter(([n]) => n).sort((x, y) => y[0] - x[0] || newest(x[1], y[1])).slice(0, 3).map(([, b]) => b), i = articles.indexOf(a);
@@ -154,7 +157,7 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
     put(`${a.address}index.html`, layout({ title: a.title, description: a.excerpt, address: a.address, active: '/articles/', index: a.listed, image: a.listed ? picture(a) : null, entry: a, wide: true, body: html`<article>
 <header class="head">${a.gate && html`<p class="badge">${a.fuller ? 'With more for' : 'Only for'} ${a.gate.label}</p>`}${chips(a)}<h1>${a.title}</h1>${a.subtitle && html`<p class="sub">${a.subtitle}</p>`}${byline(a)}</header>
 <img class="cover" src="${picture(a)}" alt="">
-<div class="cols">${heads.length > 2 ? html`<nav class="toc" aria-label="In this article"><p>In this article</p><ol>${heads.map(h => html`<li><a href="#${h.id}">${trusted(h.inner.replace(/<[^>]*>/g, ''))}</a></li>`)}</ol></nav>` : html`<div></div>`}<div class="prose">${body}${sources(mine)}</div></div></article>
+<div class="cols">${heads.length > 2 ? html`<nav class="toc" aria-label="In this article"><p>In this article</p><ol>${heads.map(h => html`<li><a href="#${h.id}">${trusted(h.inner.replace(/<[^>]*>/g, ''))}</a></li>`)}</ol></nav>` : html`<div></div>`}<div class="prose">${body}${sources(mine)}${a.listed && howToCite(a)}</div></div></article>
 <div class="after">${a.authors.map(personOf).filter(Boolean).map(p => html`<aside class="author"><p><a href="${p.address}"><strong>${p.title}</strong></a>, ${p.role}</p><p>${p.excerpt}</p></aside>`)}
 ${i >= 0 && html`<nav class="turn" aria-label="More articles">${articles[i + 1] ? html`<a rel="prev" href="${articles[i + 1].address}"><span>Before this</span>${articles[i + 1].title}</a>` : html`<span></span>`}${articles[i - 1] ? html`<a rel="next" href="${articles[i - 1].address}"><span>After this</span>${articles[i - 1].title}</a>` : html`<span></span>`}</nav>`}</div>
 ${related.length > 0 && html`<section class="related"><h2>You might like</h2>${cards(related)}</section>`}` }));
@@ -197,7 +200,7 @@ ${beside.length > 0 && html`<p class="by">Often with ${beside.map(([, x], i) => 
   }
 
   if (cited.size) put('/sources/index.html', layout({ title: 'Sources', description: `The works ${name} cites, and where.`, address: '/sources/', active: '/sources/', body: html`<h1>Sources</h1><p class="sub">${many(cited.size, 'work')} we cite, and where.</p>
-<ul class="rows">${inOrder(cited.values()).map(w => html`<li id="${w.anchor}"><div>${trusted(w.html)}<p>In ${w.by.map((e, i) => html`${i > 0 && ', '}<a href="${e.address}#${w.anchor}">${e.title}</a>`)}</p></div></li>`)}</ul>` }));
+<ul class="rows">${inOrder(cited.values()).map(w => html`<li id="${w.anchor}"><div><span class="ref">${trusted(w.html)}</span><p>In ${w.by.map((e, i) => html`${i > 0 && ', '}<a href="${e.address}#${w.anchor}">${e.title}</a>`)}</p></div></li>`)}</ul>` }));
 
   put('/search/index.html', layout({ title: 'Search', address: '/search/', index: false, body: html`<h1>Search</h1><form id="search" role="search" action="/search/"><label for="q">Words to look for</label><input id="q" name="q" type="search" autocomplete="off"></form><p id="found" role="status"></p><ul class="rows" id="results"></ul><noscript><p>Search needs JavaScript. The <a href="/articles/">list of articles</a> doesn't.</p></noscript>` }));
   put('/search.json', JSON.stringify([...articles, ...tags, ...people, ...pages].map(e => ({ url: e.address, kind: e.kind, title: e.title, excerpt: e.excerpt, with: [...credits(e).map(a => personOf(a)?.title ?? a), ...e.tags.map(t => tagOf(t)?.title).filter(Boolean)].join(' '), text: e.text }))));

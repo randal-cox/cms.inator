@@ -20,6 +20,14 @@ export function readCite(inside) {
   });
 }
 
+/** How to cite one of the site's own articles: { text, bibtex }. Names stay as they're written, since which part is the family name isn't ours to guess. */
+export function citeThis({ title, authors, site, at, address, slug }) {
+  const said = at === null ? '' : new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }), by = authors.length > 2 ? `${authors.slice(0, -1).join(', ')}, and ${authors.at(-1)}` : authors.join(' and ');
+  const tex = s => String(s).replace(/[\\{}&%$#_~^]/g, c => ({ '\\': '\\textbackslash{}', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}' }[c] ?? '\\' + c)).replace(/\s+/g, ' ');
+  const fields = [['author', authors.map(a => `{${tex(a)}}`).join(' and ')], ['title', `{${tex(title)}}`], ['journal', tex(site)], ['year', at === null ? '' : new Date(at).getUTCFullYear()], ['date', at === null ? '' : new Date(at).toISOString().slice(0, 10)], ['url', address]].filter(([, v]) => v !== '');
+  return { text: `${by ? `${by}. ` : ''}“${title}${/[.?!…]$/.test(title) ? '' : '.'}” ${site}${said && `, ${said}`}. ${address}`, bibtex: `@article{${slug},\n${fields.map(([k, v]) => `  ${k} = {${v}}`).join(',\n')}\n}` };
+}
+
 const anchor = id => 'source-' + id.replace(/[^\p{L}\p{N}]+/gu, '-');
 const page = l => (/^\d+$/.test(l) ? `p. ${l}` : /^\d+\s*[-–]\s*\d+$/.test(l) ? `pp. ${l.replace(/\s*[-–]\s*/, '–')}` : l);
 

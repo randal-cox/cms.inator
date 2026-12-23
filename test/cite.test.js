@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { CITE, createCite, readCite } from '../src/content/cite.js';
+import { CITE, citeThis, createCite, readCite } from '../src/content/cite.js';
 import { readEntry } from '../src/content/entries.js';
 import { buildSite } from '../src/site/build.js';
 import { options, works } from '../demo/site/cms/host.js';
@@ -55,7 +55,20 @@ test('a citation in a caption, in code, and in a picture\'s description', () => 
 
 test('a site can bring its own way of citing, and one that cites nothing has no page for it', () => {
   const own = m => ({ html: '<sup>1</sup>', text: '1', works: [{ id: 'w', anchor: 'source-w', sort: 'w', html: 'Mine' }] });
-  assert.match(build('x {cite w}', '', { cite: own }).files.get('/articles/odd/index.html'), /x <sup>1<\/sup>[\s\S]*<li id="source-w">Mine/);
+  assert.match(build('x {cite w}', '', { cite: own }).files.get('/articles/odd/index.html'), /x <sup>1<\/sup>[\s\S]*<li id="source-w"><span class="ref">Mine/);
   const none = buildSite({ ...s, entries: s.entries.filter(e => e.collection.name === 'settings'), render: options.render, works, now: 0, origin: 'https://example.org' }).files;
   assert.ok(!none.has('/sources/index.html') && !none.get('/index.html').includes('/sources/'));
+});
+
+test('how to cite an article, in words and in BibTeX, with nothing that breaks either', () => {
+  const a = { title: 'Mud & 100% {salt}', authors: ['Ann Bee', 'Cy Dee', 'Eli Fox'], site: 'Low Water', at: Date.UTC(2026, 11, 9), address: 'https://example.org/articles/mud/', slug: 'mud' }, r = citeThis(a);
+  assert.equal(r.text, 'Ann Bee, Cy Dee, and Eli Fox. “Mud & 100% {salt}.” Low Water, 9 December 2026. https://example.org/articles/mud/');
+  assert.ok(r.bibtex.startsWith('@article{mud,') && r.bibtex.includes('title = {{Mud \\& 100\\% \\{salt\\}}}') && r.bibtex.includes('author = {{Ann Bee} and {Cy Dee} and {Eli Fox}}') && r.bibtex.includes('date = {2026-12-09}'), r.bibtex);
+  assert.equal(citeThis({ ...a, title: 'Why?', authors: [], at: null }).text, '“Why?” Low Water. https://example.org/articles/mud/'); assert.ok(!/author|year|date/.test(citeThis({ ...a, authors: [], at: null }).bibtex));
+});
+
+test('citing and keeping are offered on public pages, and never on restricted or unlisted ones', () => {
+  const s = readSite('demo'), { files } = buildSite({ ...s, render: options.render, works, now: Date.UTC(2026, 11, 23), origin: 'https://example.org' });
+  const fog = files.get('/articles/a-short-history-of-fog/index.html'); assert.match(fog, /<body data-keep/); assert.match(fog, /Wren Halloran\. “A short history of fog\.” Low Water, 9 December 2026\. https:\/\/example\.org\/articles\/a-short-history-of-fog\//);
+  for (const [p, t] of files) if (p.endsWith('.html') && (s.groups.gatesFor(p).length || p.includes('press-notes'))) assert.ok(!/data-keep|class="cite-this"/.test(t), p);
 });

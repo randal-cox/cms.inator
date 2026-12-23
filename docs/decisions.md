@@ -299,6 +299,15 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 126. **Opening an entry in the CMS takes every group its parts name,** because whoever opens it reads the whole file. Its authors and people
     who manage people can always open it. So an editor outside a group can't edit or publish an entry with a part for that group.
 127. **A group needs an area of its own to have a part,** and a part can't be for people who couldn't read the rest of the entry.
+128. **An approval or a publishing is tied to the exact text it was about** (PRD, 6a), by the file's Git blob, in the database
+    (`0007_decisions.sql`). "Show who added what" names the first of each on record for every paragraph, and says "partly" when a
+    paragraph has changed since. An approval that was then sent back doesn't count. Merges made on GitHub itself leave no record here.
+129. **What was pasted, and what a model suggested, isn't recorded.** The editor would have to report it, so it needs draft.inator. Until
+    then the history says that whoever saved words may not have composed them.
+130. **Readers can keep citations:** an article's own, or any work in a list of sources, on the You page's "Reading & citations" tab. Like
+    saved articles they stay in the browser, and aren't offered on restricted pages.
+131. **"Cite this article" is a plain reference and BibTeX,** not a named style. cite.inator can do styles later. Names are kept whole,
+    since which part is the family name isn't ours to guess.
 
 ## Still open
 
@@ -309,7 +318,8 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 - **Miniflare for everyday testing?** Randal chose it (PRD, question 8). So far it runs only in `npm run rehearse`, from a copy that's
   already on the machine. Making it the usual simulator would add cms.inator's first dependency, for development only.
 
-- **From draft.inator:** a signal when its text changes (we look once a second for now).
+- **From draft.inator:** a signal when its text changes (we look once a second for now), and one when text is pasted or a suggestion is
+  taken, for the record of where words came from.
 
 - **A first real deployment,** to Randal's own Cloudflare account. Nothing here has run on the real services.
 - **The licence.** `yaml.js` came from draft.inator, which is MIT. This repository has none yet.

@@ -1,7 +1,7 @@
 // Entries deleted on GitHub, and whose saves an entry's words came in with.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { creditText } from '../src/content/credit.js';
+import { acceptText, creditText } from '../src/content/credit.js';
 import { startDemo } from '../demo/start.js';
 import { newBrowser, ORIGIN } from './browser.js';
 
@@ -70,4 +70,23 @@ test('deletions are found among many files, not in folders inside, and a folder 
   const before = hub.calls.length, { text } = await ada.get('/cms/content/articles?status=trash');
   assert.equal(text.match(/history\/articles\/gone-\d+"/g).length, 55); assert.ok(!/deep|notes\.txt/.test(text)); assert.ok(hub.calls.length - before <= 14, String(hub.calls.length - before));
   assert.equal((await ada.get('/cms/content/tags?status=trash')).status, 200); assert.ok(site);
+});
+
+test('who accepted what: only by a decision about that exact text, with that piece in it', () => {
+  const run = (bodies, decisions) => { const r = acceptText(creditText(bodies), { bodies, decisions: decisions.map(([action, revision, at]) => ({ action, revision, at, by: action })), revisions: bodies.map((b, i) => (b === null ? false : `r${bodies.indexOf(b)}`)), times: bodies.map((_, i) => i * 1e6) }); return r.paragraphs.map(p => p.map(x => x.accepted.map(n => r.decisions[n].action).join('+')).join('|')); };
+  assert.deepEqual(run(['Old one.', 'Old one.\n\nNew two.'], [['publish', 'r0', 1e5]]), ['publish', ''], 'a later paragraph wasn\'t in it');
+  assert.deepEqual(run(['Old one.', 'Old one.\n\nNew two.'], [['approve', 'r1', 2e6], ['publish', 'r1', 3e6]]), ['approve+publish', 'approve+publish']);
+  assert.deepEqual(run(['Old one.'], [['approve', 'r0', 1], ['return', 'r0', 2]]), [''], 'sent back after all'); assert.deepEqual(run(['Old one.'], [['approve', 'r0', 1], ['return', 'r0', 2], ['approve', 'r0', 3]]), ['approve']);
+  assert.deepEqual(run(['Aaa.\n\nBbb.', 'Aaa.', 'Aaa.\n\nBbb.\n'], [['publish', 'r1', 1.5e6]]), ['publish', ''], 'not there when it was decided');
+  assert.deepEqual(run(['Old one.'], [['publish', 'gone', 1]]), [''], 'a text we can\'t find');
+});
+
+test('approving and publishing are tied to the text as it was, and shown to those who may open it', async () => {
+  const { site, as: { colin, cleo } } = await start('colin', 'cleo'), P = '/cms/api/entry/articles/two-hands';
+  const act = async (b, action) => { const r = await b.post(P + '/act', null, { json: { action, sha: (await b.json(P)).sha } }); assert.equal(r.status, 200, r.text); };
+  await colin.json(P, { text: '---\ntitle: Two hands\nauthors: [colin]\ntags: [maps]\n---\n\nFirst words.\n', sha: null }); await act(colin, 'submit'); await act(cleo, 'approve'); await act(cleo, 'publish');
+  const e = await colin.json(P); await colin.json(P, { text: e.text + '\nLater words.\n', sha: e.sha });
+  const c = await colin.json(P + '/credit'), said = c.paragraphs.map(p => p[0].accepted.map(n => `${c.decisions[n].action} ${c.decisions[n].by}`));
+  assert.deepEqual(said, [['approve Cleo Marsh', 'publish Cleo Marsh'], []]); assert.ok(!JSON.stringify(c).includes('revision'));
+  assert.equal((await site.db.prepare("SELECT count(*) AS n FROM content_log WHERE slug = 'two-hands' AND action IN ('start', 'submit') AND revision IS NOT NULL").first()).n, 0);
 });
