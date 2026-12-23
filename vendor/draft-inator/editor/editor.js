@@ -17,6 +17,7 @@ import { findMath, numberLabels, refText, mathHTML, REF_NAMES } from './crossref
 import { splitFrontMatter } from './frontmatter.js';
 import { drawDetails, checkDetails } from './details.js';
 import { tidySource } from './tidy.js';
+import { findBreaks, breakChip, breakInsert, breakHTML, columnsOpen, COLUMNS_CLOSE, openBreak, KINDS as BREAK_KINDS } from './breaks.js';
 
 const LAYOUTS = [
   { id: 'split', label: 'Side by side' },
@@ -95,7 +96,9 @@ export function renderArticle(text, options = {}) {
   // Maths and cross-references ({ref eq:n}), outside code and outside other blocks; then numbers for every label.
   const inBlock = (a, z) => blocks.some(b => a < b.end && z > b.start);
   const maths = findMath(text, blocks.inCode).filter(m => !inBlock(m.start, m.end));
-  const found = [...blocks, ...maths].sort((x, y) => x.start - y.start);
+  // Breaks ({break page}, a line of its own) outside code and outside other blocks.
+  const breaks = findBreaks(text, blocks.inCode).filter(p => !inBlock(p.start, p.end));
+  const found = [...blocks, ...maths, ...breaks].sort((x, y) => x.start - y.start);
   found.inCode = blocks.inCode;
   for (const b of blocks) if (b.kind === 'figure') b.data = figure.fromBlock(b.match);
   const { numbers, diagnostics: refProblems } = numberLabels([
@@ -103,7 +106,7 @@ export function renderArticle(text, options = {}) {
     ...blocks.filter(b => b.kind === 'figure' && b.data.label).map(b => ({ start: b.start, label: b.data.label }))]);
   const crossref = [...refProblems];
   const hold = html => `DRAFTPH${parts.push(html) - 1}X`;
-  let out = '', last = 0;
+  let out = '', last = 0, columns = false;
   // A caption's own citations, maths, and references, drawn the same way as the article's.
   const inline = s => {
     const marks = [];
@@ -143,10 +146,18 @@ export function renderArticle(text, options = {}) {
       const img = !d.src ? '' : url ? `<img src="${esc(url)}" alt="${esc(d.alt)}">`
         : `<div class="di-missing" role="img" aria-label="${esc(d.alt)}">${esc(d.src)} isn't in this browser. Uploads stay in the browser they were made in.</div>`;
       out += hold(`<figure class="${cls}"${n ? ` id="${esc(d.label)}"` : ''}>${img}${cap}</figure>`);
-    } else out += hold(draw(b));
+    } else if (b.kind === 'break') {
+      // Each piece its own paragraph. A section break ends the columns of the section before it; one with columns:N
+      // puts what follows, up to the next section break or the end, in a wrapper with N columns.
+      const section = b.type === 'section', ends = section && columns, starts = section && b.columns > 1;
+      out += '\n\n' + (ends ? hold(COLUMNS_CLOSE) + '\n\n' : '') + hold(breakHTML(b)) + '\n\n' + (starts ? hold(columnsOpen(b.columns)) + '\n\n' : '');
+      if (section) columns = starts;
+    }
+    else out += hold(draw(b));
     last = b.end;
   }
   out += text.slice(last);
+  if (columns) out += '\n\n' + hold(COLUMNS_CLOSE);
   let placed = false;
   const kw = window.DRAFT_CITATION?.keyword || window.DRAFT_CITATION_KEYWORD || 'cite';
   out = out.replace(new RegExp(`\\{${kw} endnote(?:[\\s|][^}\\n]*)?\\}`, 'g'), (m, at) => (found.inCode(at) ? m : (placed = true, compiler ? hold(esc(m)) : 'DRAFTENDNOTES')));
@@ -262,16 +273,82 @@ export function mountEditor(root, options = {}) {
   if (o.fullWindow) root.classList.add('di-full');
   root.textContent = '';
   const title = el('span', { class: 'di-title', text: '' });
-  const viewButton = el('button', { type: 'button', class: 'di-menu-button', 'aria-haspopup': 'menu', 'aria-expanded': 'false' });
-  const menu = el('div', { class: 'di-menu', role: 'menu', 'aria-label': 'View', hidden: true });
-  const layoutItems = LAYOUTS.map(l => el('button', { type: 'button', role: 'menuitemradio', 'aria-checked': 'false', 'data-layout': l.id, text: l.label }));
-  const toolbarItem = el('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': 'true', text: 'Toolbar' });
-  const plainItem = el('button', { type: 'button', role: 'menuitem', text: 'Plain: just the text' });
-  const tidyItem = o.tidy?.codemirror && el('button', { type: 'button', role: 'menuitemcheckbox', 'aria-checked': 'true', text: 'Tidy view: markers as chips' });
-  menu.append(...[...layoutItems, el('div', { role: 'separator' }), toolbarItem, tidyItem, plainItem].filter(Boolean));
+  // The menu bar: File, View, Insert, and Format hold everything; the two rows of buttons under it are shortcuts to the
+  // ones used most. It sits just above those buttons, not in the head, so it stays with them.
+  const MAC = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '');
+  const keyName = k => k && (MAC ? '⌘' : 'Ctrl+') + k;
+  // Small line icons (no fonts, no images; drawn with currentColor so they follow the theme).
+  const SVG = 'http://www.w3.org/2000/svg';
+  const ICONS = {
+    link: 'M10 14a4 4 0 0 0 5.66 0l3-3a4 4 0 0 0-5.66-5.66l-1 1M14 10a4 4 0 0 0-5.66 0l-3 3a4 4 0 0 0 5.66 5.66l1-1',
+    ul: 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01',
+    ol: 'M10 6h10M10 12h10M10 18h10M4 5l1.5-1V9M3.5 14.5c.5-1 2.5-1 2.5.3 0 1-2.5 2-2.5 3.2H6',
+    quote: 'M5 10c0-3 2-5 4-5M5 10v4h4v-4H5zM14 10c0-3 2-5 4-5M14 10v4h4v-4h-4z',
+    code: 'M9 8l-4 4 4 4M15 8l4 4-4 4',
+    citation: 'M6 6h5v5c0 3-2 5-5 6M14 6h5v5c0 3-2 5-5 6',
+    figure: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15.5 9.5h.01',
+    equation: 'M17 5H7l6 7-6 7h10',
+    reference: 'M7 4v16M17 4v16M4 9h16M4 15h16',
+    table: 'M4 5h16v14H4zM4 10h16M4 15h16M10 5v14',
+    footnote: 'M5 18h9M5 13h14M16 4v5M14.5 5l1.5-1',
+    edit: 'M4 20h4l10-10-4-4L4 16v4zM13 7l4 4',
+    import: 'M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14',
+    rule: 'M4 12h16',
+    codeblock: 'M4 5h16v14H4zM9 10l-2 2 2 2M15 10l2 2-2 2',
+    open: 'M4 6h6l2 2h8v11H4z',
+    break: 'M5 4v5h14V4M5 20v-5h14v5M3 12h2M8 12h2M14 12h2M19 12h2',
+    'break-page': 'M5 4v5h14V4M5 20v-5h14v5M3 12h2M8 12h2M14 12h2M19 12h2',
+    'break-column': 'M5 4h5v16H5zM14 4h5v16h-5zM12 3v2M12 8v2M12 14v2M12 19v2',
+    'break-section': 'M4 4h16v5H4zM4 15h7v5H4zM13 15h7v5h-7zM3 12h2M8 12h2M14 12h2M19 12h2'
+  };
+  const icon = name => { const svg = document.createElementNS(SVG, 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('class', 'di-icon');
+    const path = document.createElementNS(SVG, 'path'); path.setAttribute('d', ICONS[name]); svg.append(path); return svg; };
+  // A menu item, with the same icon (or letter) as its button, where it has one: the menus and the buttons look alike.
+  const GLYPHS = { h1: 'H1', heading: 'H2', h3: 'H3', bold: 'B', italic: 'I', strike: 'S', sup: 'x²', sub: 'x₂' };
+  const mark = cmd => GLYPHS[cmd] ? el('span', { class: 'di-mi-icon di-glyph ' + ({ bold: 'di-b', italic: 'di-i', strike: 'di-s' }[cmd] || ''), text: GLYPHS[cmd], 'aria-hidden': 'true' })
+    : ICONS[cmd] ? (i => (i.setAttribute('class', 'di-icon di-mi-icon'), i))(icon(cmd)) : null;
+  const mi = (cmd, label, { key, kind = 'menuitem', extra = {} } = {}) => el('button', { type: 'button', role: kind, 'data-cmd': cmd, ...(kind !== 'menuitem' && { 'aria-checked': 'false' }), ...extra },
+    [kind === 'menuitem' && mark(cmd), el('span', { text: label }), key && el('kbd', { class: 'di-key', text: keyName(key), 'aria-hidden': 'true' })].filter(Boolean));
+  const sep = () => el('div', { role: 'separator' });
+  const layoutItems = LAYOUTS.map(l => mi('layout', l.label, { kind: 'menuitemradio', extra: { 'data-layout': l.id } }));
+  const tidyItem = o.tidy?.codemirror && mi('tidy', 'Tidy: markers as chips', { kind: 'menuitemcheckbox' });
+  const toolbarItem = mi('toolbar', 'Toolbar buttons', { kind: 'menuitemcheckbox' });
+  // Only shown once the Grammarly extension is seen in this browser (it marks the page): no setting for what isn't there.
+  const grammarlyItem = mi('grammarly', 'Grammarly', { kind: 'menuitemcheckbox', extra: { hidden: true } });
+  // A submenu: a menu item that opens a menu beside it (View → Arrangement, Insert → Break).
+  const subs = [];
+  const submenu = (label, items, iconName) => {
+    const item = el('button', { type: 'button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false', class: 'di-has-sub' },
+      [iconName && mark(iconName), el('span', { text: label }), el('span', { class: 'di-key', 'aria-hidden': 'true', text: '▸' })].filter(Boolean));
+    const menu = el('div', { class: 'di-menu di-submenu', role: 'menu', 'aria-label': label, hidden: true }, items);
+    subs.push({ item, menu, items });
+    return el('div', { class: 'di-subwrap' }, [item, menu]);
+  };
+  // Arrangement: the ways to lay out the panes, one chosen. Break: a page, column, or section break, each its own line.
+  const arrangeSub = submenu('Arrangement', layoutItems);
+  const breakSub = submenu('Break', BREAK_KINDS.map(k => mi('break-' + k.id, k.label)), 'break');
+  // Edit the block at the cursor: for the text as written; with Tidy on, a chip is clicked instead, so it hides.
+  const editItem = mi('edit', 'Edit the block at the cursor', { key: 'E' });
+  const MENUS = [
+    ['File', [o.openFiles !== false && mi('open', 'Open a file…'),
+      (o.importer || o.showImport) && mi('import', 'Import citations…', { extra: { disabled: !o.importer } })]],
+    ['View', [arrangeSub, sep(), tidyItem, toolbarItem, grammarlyItem, sep(), mi('plain', 'Plain: just the text')]],
+    ['Insert', [cite && mi('citation', 'Citation…'), figure && mi('figure', 'Figure…'), o.math?.katex && mi('equation', 'Equation…', { key: 'M' }),
+      o.math?.katex && mi('reference', 'Cross-reference…'), sep(), mi('table', 'Table'), mi('footnote', 'Footnote'), mi('rule', 'Horizontal rule'), breakSub,
+      sep(), editItem]],
+    ['Format', [mi('h1', 'Heading 1'), mi('heading', 'Heading 2'), mi('h3', 'Heading 3'), sep(),
+      mi('bold', 'Bold', { key: 'B' }), mi('italic', 'Italic', { key: 'I' }), mi('strike', 'Strikethrough'), mi('sup', 'Superscript'), mi('sub', 'Subscript'), sep(),
+      mi('link', 'Link', { key: 'K' }), mi('code', 'Code'), mi('codeblock', 'Code block'), mi('quote', 'Quote'), mi('ul', 'Bulleted list'), mi('ol', 'Numbered list')]]
+  ].map(([name, list]) => [name, list.filter(Boolean)]).filter(([, list]) => list.some(x => x.getAttribute('role') !== 'separator'));
+  const menubar = el('div', { class: 'di-menubar', role: 'menubar', 'aria-label': 'Editor' });
+  const menus = MENUS.map(([name, list], k) => {
+    const button = el('button', { type: 'button', class: 'di-menu-button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false', tabindex: k ? '-1' : '0', text: name });
+    const panel = el('div', { class: 'di-menu', role: 'menu', 'aria-label': name, hidden: true }, list);
+    menubar.append(el('div', { class: 'di-view' }, [button, panel]));
+    return { name, button, panel };
+  });
   const head = el('div', { class: 'di-head' }, [
-    el('span', { class: 'di-label', text: o.label }), title, el('span', { class: 'di-spacer' }),
-    el('div', { class: 'di-view' }, [viewButton, menu])
+    el('span', { class: 'di-label', text: o.label }), title, el('span', { class: 'di-spacer' })
   ]);
   const resetButton = o.reset && el('button', { type: 'button', class: 'di-quiet', text: 'Reset', title: 'Start again from the sample' });
   const doneButton = o.done && el('button', { type: 'button', class: 'di-quiet', text: 'Done' });
@@ -280,22 +357,24 @@ export function mountEditor(root, options = {}) {
 
   // The tooltip (title) may say more; the spoken name is the visible text, except for one-letter buttons (`name`).
   const tb = (cmd, text, label, extra = {}) => el('button', { type: 'button', 'data-cmd': cmd, title: label, ...extra }, typeof text === 'string' ? [document.createTextNode(text)] : text);
-  // Grammarly (and extensions that honour the same request) in the text pane: off unless the writer turns it on, since
-  // it reads markers and LaTeX as mistakes and fills the console. Ordinary fields (a caption, a title) keep it.
-  const grammarlyButton = tb('grammarly', 'Grammarly: off', 'Let Grammarly check the text (it can\'t read markers or maths)', { 'aria-pressed': 'false' });
-  const tidyButton = o.tidy?.codemirror && tb('tidy', 'Tidy: on', 'Show citations, figures, and maths as chips, or as written', { 'aria-pressed': 'true' });
-  const editButton = tb('edit', 'Edit', 'Put the cursor in a citation or figure (Ctrl+E)', { disabled: true });
-  const toolbar = el('div', { class: 'di-toolbar', role: 'toolbar', 'aria-label': 'Formatting' }, [
-    el('div', { class: 'di-group' }, [tb('heading', 'H', 'Heading', { 'aria-label': 'Heading' }), tb('bold', [el('b', { text: 'B' })], 'Bold (Ctrl+B)', { 'aria-label': 'Bold' }),
-      tb('italic', [el('i', { text: 'I' })], 'Italic (Ctrl+I)', { 'aria-label': 'Italic' }), tb('link', 'Link', 'Link (Ctrl+K)'), tb('code', 'Code', 'Code')]),
-    el('div', { class: 'di-group' }, [tb('ul', '• List', 'Bulleted list'), tb('ol', '1. List', 'Numbered list'), tb('quote', 'Quote', 'Quotation')]),
-    el('div', { class: 'di-group di-blocks' }, [cite && tb('citation', 'Citation', 'Insert a citation'), figure && tb('figure', 'Figure', 'Insert a figure'),
-      o.math?.katex && tb('equation', 'Equation', 'Insert an equation, or edit the one the cursor is in (Ctrl+M)'),
-      (cite || figure) && editButton, o.openFiles !== false && tb('open', 'Open a file', 'Bring in a Word file (.docx, from Word or Google Docs), with its equations, or a Markdown or text file'),
-      (o.importer || o.showImport) && tb('import', 'Import citations',
-        o.importer ? 'Find citations such as (Bell, 1992) and convert them' : 'Coming with citation.inator\'s importer', { disabled: !o.importer })]),
-    el('div', { class: 'di-group di-switches' }, [tidyButton, grammarlyButton].filter(Boolean))
+  const ib = (cmd, label, { glyph, key, show = false, extra = {} } = {}) => tb(cmd, [glyph ? el('span', { class: 'di-glyph', text: glyph }) : icon(cmd), show && el('span', { class: 'di-tb-label', text: label })].filter(Boolean),
+    label + (key ? ` (${keyName(key)})` : ''), { 'aria-label': label, ...extra });
+  const editButton = tb('edit', [icon('edit'), el('span', { class: 'di-tb-label', text: 'Edit' })], 'Put the cursor in a citation, figure, equation, reference, or break (' + keyName('E') + ')', { disabled: true });
+  const formatRow = el('div', { class: 'di-toolbar di-row-format', role: 'toolbar', 'aria-label': 'Formatting' }, [
+    el('div', { class: 'di-group' }, [ib('heading', 'Heading', { glyph: 'H' }), ib('bold', 'Bold', { glyph: 'B', key: 'B', extra: { class: 'di-b' } }),
+      ib('italic', 'Italic', { glyph: 'I', key: 'I', extra: { class: 'di-i' } }), ib('strike', 'Strikethrough', { glyph: 'S', extra: { class: 'di-s' } }),
+      ib('sup', 'Superscript', { glyph: 'x²' }), ib('sub', 'Subscript', { glyph: 'x₂' })]),
+    el('div', { class: 'di-group' }, [ib('link', 'Link', { key: 'K' }), ib('code', 'Code')]),
+    el('div', { class: 'di-group' }, [ib('ul', 'Bulleted list'), ib('ol', 'Numbered list'), ib('quote', 'Quote')])
   ]);
+  const insertRow = el('div', { class: 'di-toolbar di-row-insert di-blocks', role: 'toolbar', 'aria-label': 'Insert' }, [
+    el('div', { class: 'di-group' }, [cite && ib('citation', 'Citation', { show: true }), figure && ib('figure', 'Figure', { show: true }),
+      o.math?.katex && ib('equation', 'Equation', { show: true, key: 'M' }), o.math?.katex && ib('reference', 'Cross-ref', { show: true }),
+      ib('table', 'Table', { show: true }), ib('footnote', 'Footnote', { show: true }), ib('rule', 'Horizontal rule')].filter(Boolean)),
+    el('div', { class: 'di-group' }, [editButton])
+  ]);
+  // Opening a file and importing citations are in File only: things done now and then, not shortcuts.
+  const toolbar = el('div', { class: 'di-toolbars' }, [menubar, formatRow, insertRow]);
   // The text pane: a plain text box, or, when the site gives CodeMirror (o.tidy.codemirror), Tidy view: the same text
   // with citations, figures, and maths shown as chips you click to edit (tidy.js). Either way the text is the article.
   const tidyChips = text => chipsIn(text);
@@ -313,7 +392,9 @@ export function mountEditor(root, options = {}) {
   const counts = el('span'), saved = el('span'), live = el('span', { class: 'di-sr', role: 'status', 'aria-live': 'polite' });
   // A small working sign: the preview catching up with a long article, or a file being brought in.
   const updating = el('span', { class: 'di-busy-note', hidden: true }, [el('span', { class: 'di-spinner', 'aria-hidden': 'true' }), document.createTextNode('Updating the preview…')]);
-  const status = el('div', { class: 'di-status' }, [counts, updating, saved, live]);
+  // A setting that changes what you see is never silent: Grammarly on shows here (it's off by default).
+  const grammarlyNote = el('span', { class: 'di-note-on', text: 'Grammarly on', hidden: true });
+  const status = el('div', { class: 'di-status' }, [counts, updating, grammarlyNote, saved, live]);
   const exitPlain = el('button', { type: 'button', class: 'di-exit-plain', text: 'Leave plain (Esc)', hidden: true });
   const recoverText = el('span'), recoverButton = el('button', { type: 'button', class: 'di-primary', text: 'Restore them' });
   const discardButton = el('button', { type: 'button', class: 'di-quiet', text: 'Discard' });
@@ -392,22 +473,23 @@ export function mountEditor(root, options = {}) {
           if (words) { if (chipWords.size > 2000) chipWords.clear(); chipWords.set(raw, words); }
           else { try { words = cite.toPreview(cite.fromBlock(b.match)); } catch { words = 'Citation'; } }
         }
-        out.push({ from: b.start, to: b.end, kind: 'citation', text: words, title: `Citation ${words}. Click, or press Enter beside it, to edit.` });
+        out.push({ from: b.start, to: b.end, kind: 'citation', text: words, title: `Citation ${words}. Click, or press Enter just before it, to edit.` });
       } else {
         let d = {}; try { d = figure.fromBlock(b.match); } catch { /* shown by its path */ }
         const what = plain(d.caption) || plain(d.alt) || d.src || 'image';
-        out.push({ from: b.start, to: b.end, kind: 'figure', text: 'Figure: ' + what, title: `Figure: ${what}. Click, or press Enter beside it, to edit.` });
+        out.push({ from: b.start, to: b.end, kind: 'figure', text: 'Figure: ' + what, title: `Figure: ${what}. Click, or press Enter just before it, to edit.` });
       }
     }
     const inBlock = (a, z) => found.some(b => a < b.end && z > b.start);
     const maths = findMath(text, found.inCode).filter(m => !inBlock(m.start, m.end));
+    for (const p of findBreaks(text, found.inCode)) if (!inBlock(p.start, p.end)) out.push(breakChip(p));
     // References ({ref eq:depth}) read as the preview numbers them: "Eq. 1". One that points nowhere stays as written.
     const figs = found.filter(b => b.kind === 'figure').map(b => { try { return { start: b.start, label: figure.fromBlock(b.match).label }; } catch { return {}; } });
     const { numbers } = numberLabels([...maths.filter(m => m.kind === 'math' && m.label), ...figs.filter(f => f.label)]);
     for (const m of maths) {
       if (m.kind !== 'ref') continue;
       const words = refText(m.label, numbers, { ...REF_NAMES, ...(o.math?.refNames || {}) });
-      if (words) out.push({ from: m.start, to: m.end, kind: 'ref', text: words, title: `${words}, a reference to ${m.label}. Click, or press Enter beside it, to go to it or change it.` });
+      if (words) out.push({ from: m.start, to: m.end, kind: 'ref', text: words, title: `${words}, a reference to ${m.label}. Click, or press Enter just before it, to go to it or change it.` });
     }
     if (o.math?.katex) {
       for (const m of maths) {
@@ -415,13 +497,15 @@ export function mountEditor(root, options = {}) {
         const r = mathHTML(m, o.math.katex, { macros: o.math.macros });
         if (r.error) continue;
         out.push({ from: m.start, to: m.end, kind: m.display ? 'display' : 'math', html: r.html.replace(/<\/?(?:div|p)\b[^>]*>/g, ''),
-          title: `Equation ${m.tex}. Click, or press Enter beside it, to edit.` });
+          title: `Equation ${m.tex}. Click, or press Enter just before it, to edit.` });
       }
     }
     return out.sort((a, b) => a.from - b.from).filter((c, i, all) => i === 0 || c.from >= all[i - 1].to);
   }
   // A chip was chosen: put the cursor in it and open its form.
   function openChip(at) {
+    const brk = breakAt(at);
+    if (brk && brk.start === at) { source.setSelectionRange(at, at); editBreak(brk); return; }
     const ref = findMath(source.value).find(m => m.kind === 'ref' && m.start === at);
     if (ref) { openReference(ref); return; }
     source.setSelectionRange(at + 1, at + 1);
@@ -524,7 +608,8 @@ export function mountEditor(root, options = {}) {
     title.textContent = (panel && typeof panel.values().title === 'string' && panel.values().title) || r.title;
     // Unresolved placeholders stay visible until someone finishes them (opens each and chooses its work).
     const kw = window.DRAFT_CITATION?.keyword || 'cite';
-    const unresolved = (source.value.match(new RegExp(`\\{${kw}\\s[^}]*\\bunresolved:`, 'g')) || []).length;
+    // cite.inator 0.6 placeholders are {cite pending-… | cue:"…" | comment:"…"}; 0.5.1's carried unresolved:.
+    const unresolved = (source.value.match(new RegExp(`\\{\\s*${kw}\\s+(?:local:)?pending-[^}]*\\}|\\{\\s*${kw}\\s[^}]*\\bunresolved:`, 'g')) || []).length;
     // Maths that doesn't parse, references to missing labels, and labels used twice: counted, and listed on hover.
     const fix = r.crossref || [];
     const n = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
@@ -598,6 +683,31 @@ export function mountEditor(root, options = {}) {
     link: () => { const { selectionStart: a, selectionEnd: b, value } = source; const t = value.slice(a, b) || 'link text';
       replace(a, b, `[${t}](https://)`, [t.length + 3, t.length + 11]); },
     heading: () => prefixLines('## '),
+    h1: () => prefixLines('# '),
+    h3: () => prefixLines('### '),
+    strike: () => wrap('~~', '~~', 'struck text'),
+    sup: () => wrap('^', '^', 'sup'),
+    sub: () => wrap('~', '~', 'sub'),
+    codeblock: () => { const { selectionStart: a, selectionEnd: b, value } = source; const t = value.slice(a, b) || 'code';
+      const pre = a && value[a - 1] !== '\n' ? '\n\n' : '', md = pre + '```\n' + t + '\n```\n';
+      replace(a, b, md, [pre.length + 4, pre.length + 4 + t.length]); },
+    rule: () => { const a = source.selectionStart, v = source.value; const md = (a && v[a - 1] !== '\n' ? '\n\n' : '') + '---\n\n'; replace(a, source.selectionEnd, md, [md.length, md.length]); },
+    // Breaks for print and PDF, each its own paragraph at the cursor (Insert → Break; not shortcut buttons).
+    ...Object.fromEntries(BREAK_KINDS.map(k => ['break-' + k.id, () => {
+      const a = source.selectionStart, b = source.selectionEnd, p = breakInsert(source.value, a, b, `{break ${k.id}}`);
+      replace(a, b, p.text, [p.caret, p.caret]); announce(`${k.label} inserted. ${k.hint}${source.tidyOn ? ' Click its chip to change it.' : ''}`);
+    }])),
+    table: () => { const a = source.selectionStart, v = source.value; const pre = a && v[a - 1] !== '\n' ? '\n\n' : (a && v[a - 2] !== '\n' ? '\n' : '');
+      const md = pre + '| Column | Column |\n| --- | --- |\n| Cell | Cell |\n\n'; replace(a, source.selectionEnd, md, [pre.length + 2, pre.length + 8]); },
+    // A footnote: [^n] at the cursor and its line at the end of the article, as one undoable step; the cursor goes to the note.
+    footnote: () => {
+      // After the selection, never in place of it (a footnote marks words; it doesn't replace them).
+      const v = source.value, a = source.selectionEnd, b = a;
+      const n = Math.max(0, ...[...v.matchAll(/\[\^(\d+)\]/g)].map(m => +m[1])) + 1;
+      const rest = v.slice(b).replace(/\s*$/, ''), md = `[^${n}]` + rest + `\n\n[^${n}]: `;
+      replace(a, v.length, md, [md.length, md.length]);
+      announce(`Footnote ${n}: type the note.`);
+    },
     ul: () => prefixLines('- '),
     ol: () => prefixLines(i => `${i + 1}. `),
     quote: () => prefixLines('> '),
@@ -662,12 +772,16 @@ export function mountEditor(root, options = {}) {
       const at = source.selectionStart, b = blockAt(source.value, at);
       if (b) { openBlock(b.kind, b); return; }
       if (mathAt()) { COMMANDS.equation(); return; }
+      const brk = breakAt(at);
+      if (brk) { editBreak(brk); return; }
       const ref = findMath(source.value).find(m => m.kind === 'ref' && at >= m.start && at <= m.end);
       if (ref) openReference(ref);
     },
     reference: () => openReference(null),
     tidy: () => setTidy(!source.tidyOn),
-    grammarly: () => setGrammarly(grammarlyButton.getAttribute('aria-pressed') !== 'true'),
+    toolbar: () => setToolbar(root.classList.contains('di-no-toolbar')),
+    plain: () => setPlain(true),
+    grammarly: () => setGrammarly(grammarlyItem.getAttribute('aria-checked') !== 'true'),
     import: async () => {
       typed.reviewed = true;
       const { openImport } = await import('./importer.js');
@@ -679,13 +793,21 @@ export function mountEditor(root, options = {}) {
         addWorks: addImportedWorks }, o.importer);
     }
   };
-  toolbar.addEventListener('click', e => { const b = e.target.closest('button[data-cmd]'); if (b && !b.disabled && COMMANDS[b.dataset.cmd]) COMMANDS[b.dataset.cmd](); });
+  toolbar.addEventListener('click', e => { if (e.target.closest('.di-menubar')) return; const b = e.target.closest('button[data-cmd]'); if (b && !b.disabled && COMMANDS[b.dataset.cmd]) COMMANDS[b.dataset.cmd](); });
+  // The break on the cursor's line (outside code and other blocks): the Edit button and Ctrl+E open the Break dialog.
+  function breakAt(at) {
+    const v = source.value, found = blocks(v), inBlock = (a, z) => found.some(b => a < b.end && z > b.start);
+    return findBreaks(v, found.inCode).find(p => at >= p.start && at <= p.end && !inBlock(p.start, p.end)) || null;
+  }
+  const editBreak = brk => openBreak({ el, root, getText: () => source.value, replace, announce, focus: () => source.focus() }, brk);
   // Maths the cursor is in (with the maths option): the Edit button and Ctrl+E open it in the Equation dialog.
   const mathAt = () => o.math?.katex && findMath(source.value).find(m => m.kind === 'math' && source.selectionStart >= m.start && source.selectionStart <= m.end);
   function updateEditButton() {
-    const b = blockAt(source.value, source.selectionStart), m = !b && mathAt();
-    editButton.disabled = !b && !m;
-    editButton.textContent = b ? `Edit ${b.kind}` : m ? 'Edit equation' : 'Edit';
+    const at = source.selectionStart, b = blockAt(source.value, at), m = !b && mathAt();
+    const r = !b && !m && findMath(source.value).find(x => x.kind === 'ref' && at >= x.start && at <= x.end);
+    const k = !b && !m && !r && breakAt(at);
+    editButton.disabled = !b && !m && !r && !k;
+    editButton.querySelector('.di-tb-label').textContent = b ? `Edit ${b.kind}` : m ? 'Edit equation' : r ? 'Edit reference' : k ? 'Edit break' : 'Edit';
   }
 
   // ---------- The block dialog ----------
@@ -742,11 +864,10 @@ export function mountEditor(root, options = {}) {
   });
   dCancel.addEventListener('click', () => { dialog.close(); source.focus(); });
 
-  // ---------- The View menu ----------
+  // ---------- The menus' settings ----------
   function setLayout(id, quiet) {
     root.dataset.layout = id;
     for (const item of layoutItems) item.setAttribute('aria-checked', String(item.dataset.layout === id));
-    viewButton.textContent = 'View: ' + LAYOUTS.find(l => l.id === id).label;
     store.set('layout', id);
     if (!quiet) announce(`Layout: ${LAYOUTS.find(l => l.id === id).label}.`);
   }
@@ -754,24 +875,24 @@ export function mountEditor(root, options = {}) {
     root.classList.toggle('di-no-toolbar', !on);
     toolbarItem.setAttribute('aria-checked', String(on));
     store.set('toolbar', on ? '1' : '0');
-    if (!quiet) announce(on ? 'Toolbar shown.' : 'Toolbar hidden.');
+    if (!quiet) announce(on ? 'Toolbar buttons shown.' : 'Toolbar buttons hidden; the menus stay.');
   }
   function setTidy(on, quiet) {
     if (!source.tidy) return;
     source.setTidy(on);
     tidyItem.setAttribute('aria-checked', String(on));
-    tidyButton.setAttribute('aria-pressed', String(on));
-    tidyButton.textContent = on ? 'Tidy: on' : 'Tidy: off';
+    editItem.hidden = on; editItem.previousElementSibling.hidden = on;
+    if (editButton) editButton.hidden = on;
     store.set('tidy', on ? '1' : '0');
-    if (!quiet) announce(on ? 'Tidy view: citations, figures, and maths shown as chips. Click one, or press Enter beside it, to edit.' : 'Markers shown as written.');
+    if (!quiet) announce(on ? 'Tidy: citations, figures, and maths shown as chips. Click one, or press Enter just before it, to edit.' : 'Markers shown as written.');
   }
   function setGrammarly(on, quiet) {
     const box = source.tidy ? source.view.contentDOM : source;
     for (const a of ['data-gramm', 'data-gramm_editor', 'data-enable-grammarly']) {
       if (on) box.removeAttribute(a); else box.setAttribute(a, 'false');
     }
-    grammarlyButton.setAttribute('aria-pressed', String(on));
-    grammarlyButton.textContent = on ? 'Grammarly: on' : 'Grammarly: off';
+    grammarlyItem.setAttribute('aria-checked', String(on));
+    grammarlyNote.hidden = !on || !grammarlyNote.dataset.here;
     store.set('grammarly', on ? '1' : '0');
     if (!quiet) announce(on ? 'Grammarly may check the text. It reads markers and maths as mistakes; ignore those.' : 'Grammarly is off in the text.');
   }
@@ -781,32 +902,89 @@ export function mountEditor(root, options = {}) {
     source.focus();
     announce(on ? 'Plain: just the text. Press Escape to leave.' : 'Left plain.');
   }
-  const items = () => [...menu.querySelectorAll('[role^=menuitem]')];
-  function openMenu(focusLast) {
-    menu.hidden = false; viewButton.setAttribute('aria-expanded', 'true');
-    const list = items(), checked = list.find(i => i.getAttribute('aria-checked') === 'true' && i.dataset.layout);
-    (focusLast ? list[list.length - 1] : checked || list[0]).focus();
+  // A menu bar as WAI-ARIA describes it: Left and Right move between menus (and keep one open), Down or Enter opens,
+  // Up and Down move inside, Escape closes and returns to its name, Tab leaves.
+  let openIndex = -1;
+  const itemsOf = m => [...m.panel.querySelectorAll(':scope > [role^=menuitem], :scope > .di-subwrap > [role^=menuitem]')].filter(x => !x.disabled && !x.hidden);
+  function openMenu(k, focusLast) {
+    closeMenu(false);
+    const m = menus[k]; openIndex = k;
+    m.panel.hidden = false; m.button.setAttribute('aria-expanded', 'true');
+    const list = itemsOf(m), checked = list.find(x => x.getAttribute('aria-checked') === 'true' && x.dataset.layout);
+    (focusLast ? list[list.length - 1] : checked || list[0])?.focus();
   }
-  function closeMenu(refocus) { menu.hidden = true; viewButton.setAttribute('aria-expanded', 'false'); if (refocus) viewButton.focus(); }
-  viewButton.addEventListener('click', () => (menu.hidden ? openMenu() : closeMenu()));
-  viewButton.addEventListener('keydown', e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); openMenu(e.key === 'ArrowUp'); } });
-  menu.addEventListener('keydown', e => {
-    const list = items(), i = list.indexOf(document.activeElement);
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
-    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus(); }
-    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); list[e.key === 'Home' ? 0 : list.length - 1].focus(); }
-    else if (e.key === 'Tab') closeMenu(false);
+  function closeMenu(refocus) {
+    closeSub(null);
+    if (openIndex < 0) return;
+    const m = menus[openIndex]; openIndex = -1;
+    m.panel.hidden = true; m.button.setAttribute('aria-expanded', 'false');
+    if (refocus) m.button.focus();
+  }
+  const moveTo = (k, open) => { const n = menus.length, t = (k + n) % n;
+    menus.forEach((m, x) => m.button.setAttribute('tabindex', x === t ? '0' : '-1'));
+    if (open) openMenu(t); else { closeMenu(false); menus[t].button.focus(); } };
+  menus.forEach((m, k) => {
+    m.button.addEventListener('click', () => (openIndex === k ? closeMenu(false) : openMenu(k)));
+    m.button.addEventListener('mouseenter', () => { if (openIndex >= 0 && openIndex !== k) openMenu(k); });
+    m.button.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openMenu(k); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); openMenu(k, true); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); moveTo(k + (e.key === 'ArrowRight' ? 1 : -1), false); }
+    });
+    m.panel.addEventListener('keydown', e => {
+      const sub = subs.find(x => x.item === e.target);
+      if (sub && (e.key === 'ArrowRight' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openSub(sub, true); return; }
+      const list = itemsOf(m), i = list.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); list[(i + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length].focus(); }
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); moveTo(k + (e.key === 'ArrowRight' ? 1 : -1), true); }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); list[e.key === 'Home' ? 0 : list.length - 1].focus(); }
+      else if (e.key === 'Tab') closeMenu(false);
+    });
+    m.panel.addEventListener('click', e => {
+      const item = e.target.closest('[role^=menuitem]');
+      if (!item || item.disabled) return;
+      const sub = subs.find(x => x.item === item);
+      if (sub) { sub.menu.hidden ? openSub(sub, true) : closeSub(sub, true); return; }
+      closeMenu(true);
+      if (item.dataset.layout) setLayout(item.dataset.layout);
+      else if (COMMANDS[item.dataset.cmd]) COMMANDS[item.dataset.cmd]();
+    });
   });
-  menu.addEventListener('click', e => {
-    const item = e.target.closest('[role^=menuitem]');
-    if (!item) return;
-    closeMenu(true);
-    if (item.dataset.layout) setLayout(item.dataset.layout);
-    else if (item === toolbarItem) setToolbar(root.classList.contains('di-no-toolbar'));
-    else if (tidyItem && item === tidyItem) setTidy(!source.tidyOn);
-    else if (item === plainItem) setPlain(true);
-  });
-  document.addEventListener('click', e => { if (!menu.hidden && !e.target.closest('.di-view')) closeMenu(false); });
+  // A submenu (Arrangement, Break): Right, Enter, or a click opens it; Up and Down move; Left or Escape goes back.
+  function openSub(sub, focus) {
+    for (const x of subs) if (x !== sub) closeSub(x, false);
+    sub.menu.hidden = false; sub.item.setAttribute('aria-expanded', 'true');
+    if (focus) (sub.items.find(x => x.getAttribute('aria-checked') === 'true') || sub.items[0]).focus();
+  }
+  function closeSub(sub, refocus) {
+    if (!sub) { for (const x of subs) closeSub(x, false); return; }
+    if (sub.menu.hidden) return;
+    sub.menu.hidden = true; sub.item.setAttribute('aria-expanded', 'false');
+    if (refocus) sub.item.focus();
+  }
+  for (const sub of subs) {
+    sub.menu.addEventListener('keydown', e => {
+      const list = sub.items, i = list.indexOf(document.activeElement), n = list.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); list[(i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n].focus(); }
+      else if (e.key === 'ArrowLeft' || e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSub(sub, true); }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); e.stopPropagation(); list[e.key === 'Home' ? 0 : n - 1].focus(); }
+    });
+    sub.item.parentElement.addEventListener('mouseenter', () => openSub(sub, false));
+    sub.item.parentElement.addEventListener('mouseleave', () => closeSub(sub, false));
+  }
+  // Grammarly marks the page when its extension is installed (an attribute on <body>, or its own elements). Until it
+  // does, there is no Grammarly setting to show.
+  const grammarlyHere = () => document.body && (document.body.hasAttribute('data-gr-ext-installed') || document.body.hasAttribute('data-new-gr-c-s-check-loaded') ||
+    document.querySelector('grammarly-desktop-integration, grammarly-extension, grammarly-popups'));
+  const showGrammarly = () => { grammarlyItem.hidden = false; grammarlyNote.dataset.here = '1'; grammarlyNote.hidden = grammarlyItem.getAttribute('aria-checked') !== 'true'; };
+  if (grammarlyHere()) showGrammarly();
+  else if (typeof MutationObserver === 'function' && document.body) {
+    const watch = new MutationObserver(() => { if (grammarlyHere()) { showGrammarly(); watch.disconnect(); } });
+    watch.observe(document.body, { attributes: true, childList: true });
+    watch.observe(document.documentElement, { childList: true });
+  }
+  document.addEventListener('click', e => { if (openIndex >= 0 && !e.target.closest('.di-menubar')) closeMenu(false); });
   exitPlain.addEventListener('click', () => setPlain(false));
 
   // ---------- Keys ----------

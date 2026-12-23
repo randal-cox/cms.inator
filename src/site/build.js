@@ -11,6 +11,7 @@ import { cover } from './cover.js';
 import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { CITE, createCite, citeThis } from '../content/cite.js';
 import { FIGURE, readFigure } from '../content/figure.js';
+import { withBreaks } from '../content/breaks.js';
 import { readNotes, withNotes, wordsOf } from '../content/footnotes.js';
 import { longTexts } from '../content/check.js';
 import { tangled } from '../content/tangled.js';
@@ -168,7 +169,7 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
     return { body: trusted(out), heads, works: [...cites.values()] };
     function one(md) {
       const figures = [], mark = 'figure' + [...Array(9).keys()].find(n => !md.includes(`figure${n}x`)) + 'x';
-      return withCites(md.replace(FIGURE, (_, inside) => `\n\n${mark}${figures.push(figure(readFigure(inside), gate, cites)) - 1}\n\n`), cites).replace(new RegExp(`<p>${mark}(\\d+)</p>`, 'g'), (_, n) => figures[n])
+      return withCites(withBreaks(md, piece => `\n\n${mark}${figures.push(piece) - 1}\n\n`).replace(FIGURE, (_, inside) => `\n\n${mark}${figures.push(figure(readFigure(inside), gate, cites)) - 1}\n\n`), cites).replace(new RegExp(`<p>${mark}(\\d+)</p>`, 'g'), (_, n) => figures[n])
         .replace(/(<img\b[^>]*?\bsrc=")([^"]+)"/g, (all, before, src) => `${before}${shown(src, gate)}"`).replace(/<h2>([\s\S]*?)<\/h2>/g, (_, inner) => { let id = slugOf(inner) || 'part'; while (used.has(id)) id += '-2'; used.add(id); heads.push({ id, inner }); return `<h2 id="${id}">${inner}</h2>`; });
     }
   }

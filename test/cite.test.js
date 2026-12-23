@@ -14,9 +14,9 @@ const said = m => cite(m).text;
 test('a marker is read the way the editor writes it', () => {
   let block; const window = { DRAFT_WORKS: [], CMS: 1 };
   vm.runInNewContext(fs.readFileSync('vendor/draft-inator/blocks/citation.js', 'utf8'), { window, CMS: { registerEditorComponent: b => { block = b; } } });
-  for (const m of ['{cite a-1}', '{cite a-1 | note:"Bell 1992" | locator:12 | tags:x,y; b-2 | prefix:"see; also" | form:narrative}', '{cite local:list | note:"A \\"quoted\\" 1990"}', '{ cite\n  a-1 note:"Two words" locator:"pp. 4–6"\n}', '{cite a | note:"x\\{y\\}" | unresolved:yes | locator:3}']) {
+  for (const m of ['{cite a-1}', '{cite a-1 | cue:"Bell 1992" | locator:12}', '{cite a-1 | note:"Old" | cue:"New"}', '{cite a-1 | cue:"New" | note:"Old"}', '{cite a-1 | note:"Bell 1992" | locator:12 | tags:x,y; b-2 | prefix:"see; also" | form:narrative}', '{cite local:list | note:"A \\"quoted\\" 1990"}', '{ cite\n  a-1 note:"Two words" locator:"pp. 4–6"\n}', '{cite a | note:"x\\{y\\}" | unresolved:yes | locator:3}']) {
     const inside = [...m.matchAll(CITE)][0][1], theirs = JSON.parse(JSON.stringify(block.fromBlock(block.pattern.exec(m)).items));
-    assert.deepEqual(readCite(inside), theirs.map(({ work, note, locator, prefix, form }) => ({ id: work, note, locator, prefix, form })), m);
+    assert.deepEqual(readCite(inside), theirs.map(({ work, cue, locator, prefix, form }) => ({ id: work, cue, locator, prefix, form })), m);
   }
 });
 

@@ -13,7 +13,7 @@
  * @param {string} options.label  The text pane's accessible name.
  * @param {(text: string) => Array<{from: number, to: number, kind: string, text?: string, html?: string, title: string}>} options.chips
  *   The stretches to show as chips, found in the whole text (non-overlapping, sorted).
- * @param {(from: number) => void} options.open  A chip was chosen (clicked, or Enter beside it): open its form.
+ * @param {(from: number) => void} options.open  A chip was chosen (clicked, or Enter just before it): open its form.
  * @param {boolean} [options.tidy=true]  Start tidy (chips), or showing the markers.
  */
 export function tidySource(cm, { label, chips, open, tidy = true }) {
@@ -29,7 +29,10 @@ export function tidySource(cm, { label, chips, open, tidy = true }) {
     toDOM() {
       const span = document.createElement('span');
       span.className = 'di-tidy-chip di-tidy-' + this.c.kind;
-      if (this.c.html) span.innerHTML = this.c.html; else span.textContent = this.c.text;
+      // A chip's words are drawn by the stylesheet (::after, from data-words), not put in the page as text: writing
+      // tools such as Grammarly read and change the page's text, and a chip is a picture of a marker, not prose. Its
+      // spoken name is the aria-label below. Maths stays drawn by KaTeX.
+      if (this.c.html) span.innerHTML = this.c.html; else { span.dataset.words = this.c.text; span.classList.add('di-tidy-words'); }
       span.title = this.c.title;
       span.setAttribute('aria-label', this.c.title);
       span.dataset.from = String(this.c.from);
@@ -54,10 +57,10 @@ export function tidySource(cm, { label, chips, open, tidy = true }) {
     update: (deco, tr) => (tr.docChanged || tr.effects.some(e => e.is(setTidy)) ? decorate(tr.state) : deco),
     provide: f => [EditorView.decorations.from(f), EditorView.atomicRanges.of(view => view.state.field(f))]
   });
-  // The chip right after (or else right before) the cursor, for Enter and Ctrl+E.
-  const chipAt = (state, pos) => {
+  // The chip that starts exactly at the cursor (the cursor is in front of it), for Enter.
+  const chipBefore = (state, pos) => {
     let hit = null;
-    state.field(chipField).between(Math.max(0, pos - 1), pos + 1, (from, to) => { if (!hit || from === pos) hit = { from, to }; });
+    state.field(chipField).between(pos, pos, (from, to) => { if (from === pos) hit = { from, to }; });
     return hit;
   };
 
@@ -82,8 +85,11 @@ export function tidySource(cm, { label, chips, open, tidy = true }) {
         // a shadow root. tidy.css styles them (and the layout), since Safari also refuses the styles CodeMirror adds.
         history(), drawSelection(), EditorView.lineWrapping, tidyOn, chipField,
         EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'true', autocorrect: 'on', autocapitalize: 'sentences', 'aria-multiline': 'true' }),
+        // Enter opens a chip only when the cursor is right in front of it. After a chip (or after "(Cox 1995)." at the
+        // end of a paragraph) Enter is a new line, as anywhere else.
         Prec.high(keymap.of([{ key: 'Enter', run: v => {
-          const c = v.state.selection.main.empty && v.state.field(tidyOn) && chipAt(v.state, v.state.selection.main.head);
+          const sel = v.state.selection.main;
+          const c = sel.empty && v.state.field(tidyOn) && chipBefore(v.state, sel.head);
           if (!c) return false;
           open(c.from); return true;
         } }])),

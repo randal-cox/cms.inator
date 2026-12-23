@@ -15,7 +15,7 @@
   var LABEL = /^[a-z][a-z0-9]*:[a-z0-9][a-z0-9_-]*$/;
 
   // A value may hold whole markers and maths, kept exactly as written (Randal, 26 Nov 2026): a caption such as
-  //   caption:"Sample size against $p$ {cite guest-2006 | note:"Guest et al. 2006"}"
+  //   caption:"Sample size against $p$ {cite guest-2006 | cue:"Guest et al. 2006"}"
   // Inside balanced {…} and inside $…$ maths nothing is an escape, and quotes and pipes don't end anything. Elsewhere
   // a backslash escapes the next character (citation.inator's notation; as in the Cite block).
   function braceEnd(s, i) {   // s[i] is "{": the index after its matching "}", or -1 (unbalanced, or across a line)

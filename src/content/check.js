@@ -35,7 +35,7 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
     const figures = [...body.matchAll(FIGURE)].map(m => readFigure(m[1]));
     // An alt that's there but empty says the picture is only for show.
     for (const f of figures) if (f.alt === undefined) say(`The picture "${called(f.src)}" has no description, for people who can't see it.`);
-    if (works?.length) for (const m of body.matchAll(CITE)) if (!/^(?:endnote|evidence|credit|list|nocite|tags)\b/.test(m[1])) for (const c of readCite(m[1])) if (!works.some(w => w.id === c.id)) say(`The source "${c.note || c.id}" isn't in the site's list of works.`);
+    if (works?.length) for (const m of body.matchAll(CITE)) if (!/^(?:endnote|evidence|credit|list|nocite|tags)\b/.test(m[1])) for (const c of readCite(m[1])) if (!works.some(w => w.id === c.id)) say(`The source "${c.cue || c.id}" isn't in the site's list of works.`);
     // Each part for some readers has its own notes, and so does the text around them.
     const { parts, problem } = readPassages(body), others = parts.filter(p => p.groups), inside = new Set(others.flatMap(p => [...readNotes(p.text).notes.keys()]));
     for (const text of problem ? [body] : [textFor(body, () => false), ...others.map(p => p.text)]) {

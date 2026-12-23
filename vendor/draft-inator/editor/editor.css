@@ -62,21 +62,45 @@
 .di-label { font: 700 .72rem/1 var(--di-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--di-accent-ink); background: var(--di-accent); border-radius: 999px; padding: .3rem .6rem; }
 .di-title { color: var(--di-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
 .di-spacer { flex: 1; }
+.di-menubar { display: flex; gap: .1rem; align-items: center; padding: .25rem .5rem 0; }
 .di-view { position: relative; }
-.di-menu-button::after { content: " ▾"; }
-.di-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; min-width: 13rem; display: grid; padding: .35rem;
-  background: var(--di-surface); border: 1px solid var(--di-line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .18); }
+.di-editor .di-menu-button { border: 0; background: transparent; font-weight: 500; padding: .3rem .6rem; border-radius: 6px; color: var(--di-ink); }
+.di-editor .di-menu-button:hover, .di-editor .di-menu-button[aria-expanded=true] { background: var(--di-bg); }
+.di-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; min-width: 15rem; display: grid; padding: .35rem;
+  background: var(--di-surface); border: 1px solid var(--di-line); border-radius: 10px; box-shadow: 0 8px 28px rgb(0 0 0 / .18); }
 .di-menu[hidden] { display: none; }
-.di-editor .di-menu button { text-align: left; border: 0; border-radius: 5px; background: transparent; font-weight: 500; padding: .45rem .6rem .45rem 1.8rem; position: relative; }
+.di-editor .di-menu button { display: flex; justify-content: space-between; gap: 1.5rem; text-align: left; border: 0; border-radius: 5px; background: transparent;
+  font-weight: 500; padding: .4rem .6rem .4rem 1.8rem; position: relative; color: var(--di-ink); }
 .di-editor .di-menu button:hover, .di-editor .di-menu button:focus-visible { background: var(--di-bg); outline-offset: -2px; }
+.di-editor .di-menu button[disabled] { opacity: .45; }
 .di-menu [aria-checked="true"]::before { content: "✓"; position: absolute; left: .6rem; color: var(--di-accent); }
 .di-menu [role=separator] { height: 1px; background: var(--di-line); margin: .3rem .2rem; }
+.di-editor .di-menu [hidden], .di-editor .di-toolbar button[hidden] { display: none; }
+/* An item's icon sits where a check mark would, so labels line up. */
+.di-menu .di-mi-icon { position: absolute; left: .45rem; top: 50%; transform: translateY(-50%); width: 1rem; height: 1rem; font-size: .8rem; text-align: center; color: var(--di-muted); }
+.di-menu .di-glyph.di-mi-icon { width: auto; min-width: 1rem; }
+.di-menu .di-glyph.di-b { font-weight: 800; } .di-menu .di-glyph.di-i { font-style: italic; font-family: var(--di-serif); } .di-menu .di-glyph.di-s { text-decoration: line-through; }
+.di-key { font: inherit; font-size: .8em; color: var(--di-muted); }
 
-.di-toolbar { display: flex; flex-wrap: wrap; gap: .35rem .9rem; padding: .4rem .9rem; border-bottom: 1px solid var(--di-line); background: var(--di-bg); }
-.di-group { display: flex; gap: .3rem; }
-.di-editor .di-blocks [data-cmd="citation"], .di-editor .di-blocks [data-cmd="figure"] { color: var(--di-accent); border-color: var(--di-accent); }
-.di-editor .di-blocks [data-cmd="edit"]:not(:disabled) { background: var(--di-accent); color: var(--di-accent-ink); border-color: var(--di-accent); }
+/* Two rows of buttons: formatting, then what can be inserted. On a narrow screen each row scrolls sideways. */
+.di-toolbars { border-bottom: 1px solid var(--di-line); background: var(--di-bg); }
+.di-toolbar { display: flex; flex-wrap: wrap; gap: .3rem .9rem; padding: .3rem .9rem; }
+.di-toolbar + .di-toolbar { padding-top: 0; }
+.di-group { display: flex; gap: .25rem; flex: none; }
+@media (max-width: 40rem) { .di-toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; } }
+.di-editor .di-toolbar button { display: inline-flex; align-items: center; gap: .35rem; min-width: 2.1rem; justify-content: center; padding: .25rem .5rem; }
+.di-icon { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.di-glyph { font-weight: 600; line-height: 1; }
+.di-b .di-glyph { font-weight: 800; }
+.di-i .di-glyph { font-style: italic; font-family: var(--di-serif); }
+.di-s .di-glyph { text-decoration: line-through; }
+.di-tb-label { font-size: .85rem; }
+.di-note-on { color: var(--di-accent); font-weight: 600; }
 .di-no-toolbar .di-toolbar { display: none; }
+.di-no-toolbar .di-menubar { padding-bottom: .25rem; }
+/* The Arrangement submenu opens to the right of its item. */
+.di-subwrap { position: relative; display: grid; }
+.di-menu.di-submenu { left: calc(100% - .2rem); top: -.4rem; min-width: 12rem; }
 
 /* Panes and layouts. */
 .di-panes { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; }
@@ -101,7 +125,7 @@
 
 /* Plain: nothing but the text, filling the window wherever the editor sits. */
 .di-editor.di-plain { position: fixed; inset: 0; z-index: 1000; height: auto; border: 0; border-radius: 0; box-shadow: none; }
-.di-plain .di-head, .di-plain .di-toolbar, .di-plain .di-status, .di-plain .di-read { display: none; }
+.di-plain .di-head, .di-plain .di-toolbars, .di-plain .di-status, .di-plain .di-read { display: none; }
 .di-plain .di-panes { grid-template-columns: 1fr; grid-template-rows: 1fr; }
 .di-plain .di-write { border: 0; background: var(--di-bg); }
 .di-editor.di-plain .di-source { background: var(--di-bg); max-width: 44rem; padding-top: 3.5rem; font-size: 1rem; line-height: 1.8; }
@@ -135,6 +159,26 @@
 :where(.di-article) :where(a.cite) { color: var(--di-accent); text-decoration: none; border-bottom: 1px dotted var(--di-accent); }
 :where(.di-article) :where(code) { font-size: .88em; background: var(--di-surface); padding: .05rem .25rem; border-radius: 3px; }
 :where(.di-article) :where(.endnotes) { clear: both; margin-top: 2rem; border-top: 1px solid var(--di-line); padding-top: .75rem; font-size: .92rem; }
+/* Breaks ({break page}, {break column}, {break section}): a labelled rule on screen (dashed for a page, dotted for a
+   column, double for a section); in print, the break and no marker. A section with columns:N wraps what follows. */
+:where(.di-article) :where(.di-break) { clear: both; display: flex; align-items: center; gap: .6rem; margin: 1.5rem 0; break-inside: avoid;
+  color: var(--di-muted); font: .78rem/1 var(--di-sans, system-ui, sans-serif); letter-spacing: .04em; text-transform: uppercase; }
+:where(.di-article) :where(.di-break)::before, :where(.di-article) :where(.di-break)::after { content: ""; flex: 1; border-top: 1px dashed var(--di-line); }
+:where(.di-article) :where(.di-break-column)::before, :where(.di-article) :where(.di-break-column)::after { border-top-style: dotted; }
+:where(.di-article) :where(.di-break-section)::before, :where(.di-article) :where(.di-break-section)::after { border-top: 3px double var(--di-line); }
+:where(.di-article) :where(.di-break-column) { margin: .75rem 0; break-after: column; }
+.di-columns { column-gap: 2rem; }
+.di-columns-2 { column-count: 2; } .di-columns-3 { column-count: 3; } .di-columns-4 { column-count: 4; }
+.di-columns-5 { column-count: 5; } .di-columns-6 { column-count: 6; }
+.di-columns > :first-child { margin-top: 0; }
+@media print {
+  /* Not display:none: a box that isn't drawn can't break a page. */
+  .di-break { height: 0; margin: 0; padding: 0; border: 0; overflow: hidden; visibility: hidden; }
+  .di-break-page, .di-break-start-new-page { break-after: page; page-break-after: always; }
+  .di-break-start-odd { break-after: right; page-break-after: right; }
+  .di-break-start-even { break-after: left; page-break-after: left; }
+  .di-break-column { break-after: column; }
+}
 :where(.di-article) :where(.endnotes h2) { font: 600 1rem/1.3 var(--di-sans); }
 :where(.di-article) :where(.endnotes li:target) { background: var(--di-mark); }
 :where(.di-article) :where(.unresolved) { color: var(--di-muted); font-style: italic; }
@@ -363,6 +407,9 @@
 /* The preview catching up with a long article. */
 .di-editor .di-article.di-updating { opacity: .72; transition: opacity .15s .1s; }
 .di-ask { max-width: 32rem; }
+.di-break-dialog .di-break-columns { display: grid; gap: .25rem; margin: .5rem 0; }
+.di-break-dialog .di-break-columns select { justify-self: start; }
+.di-editor .di-danger { color: var(--di-error, #b3261e); }
 
 /* Working signs: a small spinner beside "Bringing in …" and "Updating the preview…". Still for reduced motion. */
 .di-editor .di-spinner { display: inline-block; width: .85em; height: .85em; margin-right: .4em; vertical-align: -.1em;
@@ -426,5 +473,6 @@
 .di-editor .di-ref-option:has(input:focus-visible) { outline: 3px solid var(--di-focus); outline-offset: 2px; }
 .di-ref-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .di-ref-option code { color: var(--di-muted); font-size: .8em; }
-/* The toolbar's switches (Tidy, Grammarly): pressed looks pressed. */
-.di-editor .di-switches button[aria-pressed=true] { border-color: var(--di-accent); color: var(--di-accent); }
+/* On a phone the title gives way, so Save stays beside it; a submenu opens below its item, not off the screen. */
+@media (max-width: 40rem) { .di-head .di-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .di-menu.di-submenu { position: static; box-shadow: none; border: 0; padding: 0 0 0 .8rem; } }

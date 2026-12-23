@@ -353,7 +353,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     It was "wherever the note is written" until a review on 23 December found several ways of writing one that made it public. A note nothing uses
     isn't on the page, and the writer is told. The writer is also told about a note that isn't read as one, and about public text that uses a note
     inside a private part.
-145. **draft.inator is copied at f456cd3, without Tidy view for now.** Tidy view (citations and figures as chips) needs CodeMirror, 280 KB that would
+145. **draft.inator is copied without Tidy view for now** (at 5689a5c since 160). Tidy view (citations and figures as chips) needs CodeMirror, 280 KB that would
     be copied in here too. A new dependency is Randal's call. The plain text box works as before.
 146. **A series is its own entry, which lists its articles in order.** Whoever may edit others' work can start one, as with tags. An article's page says
     which part it is, and leads to the parts before and after instead of the articles published around it. A site without a `series` collection
@@ -396,6 +396,13 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     branch deleted, CODEOWNERS is sound, the site's App may merge, and a repository with restricted entries is private. It only reads,
     through GitHub's own `gh` command, so no key passes through cms.inator. What it isn't allowed to see counts as a problem, or is said, never passed over.
     It gives a checklist and doesn't set the rules itself: that's for whoever manages the repository.
+
+160. **The newer draft.inator is in** (5689a5c): a menu bar, page, column, and section breaks, and citations written with `cue:`. Citations with the
+    older `note:` are still read, and the editor rewrites one only when someone changes it.
+161. **Breaks do nothing on a screen, and work on paper.** The editor's own preview shows them as marked lines. On the public page a section with columns
+    is one column, which suits a phone, and prints in columns. A host site's own templates need to handle breaks too, KR's included, or the
+    line shows as written.
+162. **Printing an article prints the article:** no menus, tags, or suggestions, in dark ink whatever the reader's theme. Its sources stay.
 
 ## Still open
 

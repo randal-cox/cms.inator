@@ -1,6 +1,6 @@
 /* cms.inator: citations on public pages. The writing is draft.inator's Cite block's:
-     {cite marsh-1987-tides | note:"Marsh 1987" | locator:12 | prefix:"see also" | form:narrative; quill-2004-harbours}
-   This shows it plainly, with a list of sources. cite.inator does it properly, in a site's own citation style: a site
+     {cite marsh-1987-tides | cue:"Marsh 1987" | locator:12 | prefix:"see also" | form:narrative; quill-2004-harbours}
+   (`cue:` was `note:` before cite.inator 0.6, and that's still read.) This shows it plainly, with a list of sources. cite.inator does it properly, in a site's own citation style: a site
    that has it gives its own `cite` instead of this one, with the same answer. */
 import { html } from '../html.js';
 import { longDate } from './words.js';
@@ -9,14 +9,17 @@ import { longDate } from './words.js';
 export const CITE = /\{\s*cite\s+((?:[^{}\\]|\\.)*?)\s*\}/g;
 const DIRECTIVE = /^(?:(?:endnote|evidence|credit)(?=[\s|]|$)|(?:list|nocite|tags)\s)/;
 
-/** The works one marker cites: { id, note, locator, prefix, form }[]. What's between "{cite " and "}" goes in. */
+/** The works one marker cites: { id, cue, locator, prefix, form }[]. What's between "{cite " and "}" goes in. */
 export function readCite(inside) {
   // Quoted and escaped pieces are set aside first, so what's in them can't be taken for a separator.
   const kept = [], back = s => s.replace(/\u0001(\d+)\u0001/g, (_, n) => kept[n]);
   const bare = inside.replace(/\u0001/g, '').replace(/"((?:[^"\\]|\\.)*)"|\\([\s\S])/g, (_, quoted, one) => `\u0001${kept.push(quoted === undefined ? one : quoted.replace(/\\([\s\S])/g, '$1')) - 1}\u0001`);
   return bare.split(';').map(s => s.trim()).filter(Boolean).map(item => {
-    const [id, ...rest] = item.split(/\s*\|\s*|\s+(?=[a-z][a-z-]*:)/), out = { id: back(id).trim().replace(/^local:/, ''), note: '', locator: '', prefix: '', form: '' };
-    for (const part of rest) { const m = /^(note|locator|prefix|form):([\s\S]*)$/.exec(part); if (m) out[m[1]] = back(m[2]).trim(); }
+    const [id, ...rest] = item.split(/\s*\|\s*|\s+(?=[a-z][a-z-]*:)/), out = { id: back(id).trim().replace(/^local:/, ''), cue: '', locator: '', prefix: '', form: '' }; let cued = false;
+    for (const part of rest) {
+      const m = /^(cue|note|locator|prefix|form):([\s\S]*)$/.exec(part); if (!m || (m[1] === 'note' && cued)) continue;   // with both, cue: wins
+      cued ||= m[1] === 'cue'; out[m[1] === 'note' ? 'cue' : m[1]] = back(m[2]).trim();
+    }
     return out;
   });
 }
@@ -44,7 +47,7 @@ export function createCite(works = []) {
     const inside = marker.replace(/^\{\s*cite\s+|\s*\}$/g, '');
     if (DIRECTIVE.test(inside)) return { html: '', text: '', works: [] };
     const items = readCite(inside).map(i => {
-      const w = known.get(i.id), note = w?.note || i.note || i.id, [, who, when] = /^(.*\S)\s+(\S*\d{4}\S*|n\.d\.|forthcoming)$/.exec(note) ?? [null, note, ''];
+      const w = known.get(i.id), note = w?.note || i.cue || i.id, [, who, when] = /^(.*\S)\s+(\S*\d{4}\S*|n\.d\.|forthcoming)$/.exec(note) ?? [null, note, ''];
       return { ...i, who, when, at: anchor(i.id), work: { id: i.id, anchor: anchor(i.id), sort: (w?.reference ?? note).toLowerCase(), html: String(html`${w?.reference ?? (w?.title ? `${note}. ${w.title}.` : note)}${/^https:\/\//.test(w?.url ?? '') && html` <a href="${w.url}">Find it</a>`}`) } };
     });
     // One pair of brackets around a run of them; a work named in the sentence stands on its own.

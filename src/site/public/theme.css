@@ -62,3 +62,14 @@ footer { max-width: 78rem; margin: 0 auto; padding: 2rem 1.5rem 3rem; border-top
 .prose table { display: block; overflow-x: auto; border-collapse: collapse; margin: 1.6em 0; font: 1rem/1.5 var(--sans); } .prose th, .prose td { text-align: left; vertical-align: top; padding: .5rem 1.2rem .5rem 0; border-top: 1px solid var(--line); } .prose thead th { border-top: 0; }
 .parts { list-style: none; counter-reset: part; margin: 0; padding: 0; max-width: 52rem; } .parts li { counter-increment: part; display: grid; grid-template-columns: 11rem 1fr; gap: 1.5rem; padding: 1.4rem 0; border-top: 1px solid var(--line); } .parts h3 { margin: 0 0 .4rem; font: 600 1.3rem/1.25 var(--serif); } .parts h3::before { content: 'Part ' counter(part); display: block; font: 700 .75rem var(--sans); color: var(--accent); margin-bottom: .3rem; } .parts h3 a { text-decoration: none; } .parts p { margin: .3rem 0; } .parts img { aspect-ratio: 16/10; object-fit: cover; border-radius: 4px; } .turn + .turn { margin-top: 1.2rem; }
 @media (max-width: 40rem) { .parts li { grid-template-columns: 5.5rem 1fr; gap: 1rem; } }
+
+/* On paper: the article, without what's for finding your way around. The breaks are the writer's own (src/content/breaks.js). */
+.break { display: none; }
+@media print {
+  :root { color-scheme: light !important; font-size: 11pt !important; } body { background: none; }
+  .top, .skip, .preview, .toc, .chips, .after, .related, body > footer, .cite-this, .edit, button { display: none !important; }
+  main, .cols, .prose { display: block; max-width: none; margin: 0; padding: 0; } .cover { max-height: 7cm; object-fit: cover; margin-bottom: 1.5rem; }
+  figure, table, blockquote, pre { break-inside: avoid; } h1, h2, h3 { break-after: avoid; } p { orphans: 3; widows: 3; }
+  .break { display: block; height: 0; visibility: hidden; } .break-page, .break-new-page { break-after: page; } .break-odd { break-after: right; } .break-even { break-after: left; } .break-column { break-after: column; }
+  .columns-2 { column-count: 2; } .columns-3 { column-count: 3; } .columns-4 { column-count: 4; } .columns-5 { column-count: 5; } .columns-6 { column-count: 6; } .columns { column-gap: 2rem; }
+}
