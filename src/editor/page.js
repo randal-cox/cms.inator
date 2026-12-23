@@ -5,18 +5,11 @@
      export const scripts = ['/cms/works.js', '/cms/app/draft/blocks/citation.js']      loaded first, in this order */
 import { mountEditor, renderArticle } from '../draft/editor/editor.js';
 import { mountEntry, newEntry } from './entry.js';
+import { ask } from './ask.js';
 
 const root = document.querySelector('#cms'), { collection: name, slug } = root.dataset;
 const stop = message => { const p = document.createElement('p'), a = document.createElement('a'); p.setAttribute('role', 'alert'); p.textContent = message + ' '; a.href = '/cms/'; a.textContent = 'All content'; p.append(a); p.className = 'cms-stop'; root.replaceChildren(p); };
 
-async function ask(path, options) {
-  let r;
-  try { r = await fetch(path, options); } catch { throw new Error('The site couldn\'t be reached. Your work is still here; try again in a moment.'); }
-  const body = await r.json().catch(() => ({ error: `The site answered with an error (${r.status}).` }));
-  if (r.status === 401) throw new Error('You\'ve been signed out. Sign in again in another tab, then come back and save.');
-  if (!r.ok) throw Object.assign(new Error(body.error), { conflict: body.conflict === true });
-  return body;
-}
 const load = src => new Promise((done, fail) => { const s = document.createElement('script'); s.src = src; s.onload = done; s.onerror = () => fail(new Error(`${src} didn't load.`)); document.head.append(s); });
 
 try {

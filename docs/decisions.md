@@ -63,7 +63,19 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 29. **People see the entries they can only read,** marked "read only", and are offered new entries only where saving one
     could work.
 
+## History, comparison, and restore (23 Dec 2026)
+
+30. **A version is a saved commit to the entry's file:** the draft's first, then the site's, up to 100 of each. The page
+    shows who and when, never Git's email or message.
+31. **Older limits still hold.** If an old version was only for a group, people outside it can't read that version, even
+    if the entry is public now.
+32. **Restore saves the old text as a new draft version,** marked with where it came from. Nothing leaves the history, and
+    it's refused if someone has saved since. It needs the same permission as editing.
+33. **Fields are compared as fields, then text by paragraph and word.** "Show the file itself" gives the line-by-line view.
+
 ## Still open
+
+- **History of removed entries.** An entry taken off the site can't be opened, so its history can't either.
 
 - **Pictures.** The editor can't upload one yet, so the demo leaves out the Figure button.
 - **From draft.inator:** a signal when its text changes (we look once a second for now).

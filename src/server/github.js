@@ -89,6 +89,24 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       return { text: found ? fromBase64(found.content) : null, sha: found?.sha ?? null, draft: isDraft(d), pr: shape(d.pr), published: site ? fromBase64(site.content) : null };
     },
 
+    /**
+     * The entry's saved versions, newest first: its draft's, then the site's (up to 100 of each). Each is a commit that
+     * changed its file. Only the author's name is given; Git's email and message stay behind.
+     */
+    async history({ collection, slug, path }) {
+      const d = await draftOf(collection, slug), of = ref => call(`/commits?sha=${encodeURIComponent(ref)}&path=${encodeURIComponent(path)}&per_page=100`);
+      const [site, draft] = await Promise.all([of(base), isDraft(d) ? of(d.branch) : []]), published = new Set(site.map(c => c.sha));
+      const version = where => c => ({ id: c.sha, where, by: c.commit.author?.name ?? 'Unknown', at: c.commit.author?.date ?? null, restored: /^Restored-from: ([0-9a-f]{40})$/m.exec(c.commit.message)?.[1] ?? null });
+      return [...draft.filter(c => !published.has(c.sha)).map(version('draft')), ...site.map(version('site'))];
+    },
+
+    /** The entry's text in one version, or null if it wasn't there. Ask only for an id that history() gave. */
+    async version({ path }, id) {
+      if (!/^[0-9a-f]{40}$/.test(id)) throw new TypeError('Not a version id.');
+      const found = await file(path, id);
+      return found ? fromBase64(found.content) : null;
+    },
+
     /** The entries with an open draft: [{ collection, slug, pr }]. */
     async drafts() {
       const out = [];
@@ -104,7 +122,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
      * Save `text` to the entry's draft, starting one if needed. `sha` is what load() or the last save gave (null for a
      * new entry); if the entry has changed since, SaveConflict, and nothing is written. `author` is { name, email }.
      */
-    async save({ collection, slug, path, text, sha, author, message = `Edit ${collection} "${slug}"`, body = '' }) {
+    async save({ collection, slug, path, text, sha, author, message = `Edit ${collection} "${slug}"`, trailer = '', body = '' }) {
       if (sha === undefined) throw new TypeError('save() needs the sha that load() gave (null for a new entry).');
       const d = await draftOf(collection, slug);
       if (((isDraft(d) ? await file(path, d.branch) : await file(path, base))?.sha ?? null) !== sha) throw new SaveConflict();
@@ -113,7 +131,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
         if (d.state === 'none') await call('/git/refs', { method: 'POST', body: { ref: `refs/heads/${d.branch}`, sha: from } });
         else await call(`/git/refs/heads/${each(d.branch)}`, { method: 'PATCH', body: { sha: from, force: true } });   // its commits stay on the closed pull request
       }
-      const put = await call(`/contents/${each(path)}`, { method: 'PUT', body: { message, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
+      const put = await call(`/contents/${each(path)}`, { method: 'PUT', body: { message: trailer ? `${message}\n\n${trailer}` : message, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
       let pr = d.pr;
       if (!pr) {
         pr = await call('/pulls', { method: 'POST', body: { title: message, head: d.branch, base, draft: true, body } });

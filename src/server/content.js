@@ -27,8 +27,28 @@ export function createContent({ site, groups, repository, index, authorEmail }) 
     return { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: all.every(v => mayEdit(me, v)) };
   }
 
-  async function save(me, name, slug, { text, sha }) {
+  /** An entry's versions, for someone who may open it as it is now. */
+  async function history(me, name, slug) {
+    const now = await open(me, name, slug);
+    return { sha: now.sha, mayEdit: now.mayEdit, draft: now.draft, versions: await repository.history(locate(name, slug)) };
+  }
+
+  /** One version's text. It has to be this entry's, and an older version's own limits still hold. */
+  async function version(me, name, slug, id) {
+    const at = locate(name, slug), { versions } = await history(me, name, slug), found = versions.find(v => v.id === id);
+    if (!found) throw new Refused('There\'s no such version.', 404);
+    const text = await repository.version(at, id);
+    if (text !== null && !mayOpen(me, { site, collection: at.of, slug, entry: readEntry(at.of, text) })) throw new Refused('This version was only for a group you\'re not in.', 403);
+    return { ...found, text };
+  }
+
+  async function save(me, name, slug, { text, sha, restore }) {
     const at = locate(name, slug);
+    if (restore !== undefined) {
+      if (text !== undefined || typeof restore !== 'string') throw new Refused('Send either a text or a version to restore.');
+      ({ text } = await version(me, name, slug, restore));
+      if (text === null) throw new Refused('The entry wasn\'t there in that version.');
+    }
     if (typeof text !== 'string' || !(sha === null || typeof sha === 'string')) throw new Refused('Send the entry\'s text and the sha it was opened with.');
     if (new TextEncoder().encode(text).length > MAX_BYTES) throw new Refused('That\'s too long to save (over 1 MB).', 413);
     if (text.includes('\0')) throw new Refused('That text can\'t be saved: it contains binary characters.');
@@ -42,6 +62,7 @@ export function createContent({ site, groups, repository, index, authorEmail }) 
       if (!at.of.create) throw new Refused(`New entries can't be added to ${at.of.label}.`, 403);
       if (!mayEdit(me, after)) throw new Refused('Add yourself to the authors, so you can go on editing this. If you can\'t find yourself there, ask an admin to link your account to your page.', 403);
     }
+    if (restore !== undefined && text === now.text) throw new Refused('That version is the same as the current one.');
     const v = visibilityOf(after.entry);
     if (v.problem) throw new Refused(`"visibility" ${v.problem}.`);
     const unknown = v.groups.filter(g => !groups.get(g));
@@ -49,7 +70,7 @@ export function createContent({ site, groups, repository, index, authorEmail }) 
     if (at.of.folder === site.groupsFolder) {
       try { createGroups({ ...groups.definitions, [slug]: parseGroup(slug, text) }); } catch (e) { throw new Refused(e.message); }
     }
-    const saved = await repository.save({ ...at, text, sha, message: `${now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`,
+    const saved = await repository.save({ ...at, text, sha, message: `${restore ? 'Restore' : now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`, trailer: restore ? `Restored-from: ${restore}` : '',
       author: { name: me.person.name, email: authorEmail(me.person.id) }, body: `Saved on the site by ${me.person.name.replace(/[@#<>[\]()*_`]/g, '')}.` });
     return { sha: saved.sha, pr: saved.pr, created: saved.created };
   }
@@ -83,5 +104,5 @@ export function createContent({ site, groups, repository, index, authorEmail }) 
     return { me: { person: me.person, may: me.may }, people: site.people, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
       collections: collections(me).map(({ name, label, one, kind, fields, create }) => ({ name, label, one, kind, fields, create })) };
   }
-  return { open, save, list, describe, collections };
+  return { open, save, history, version, list, describe, collections };
 }

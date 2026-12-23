@@ -5,6 +5,7 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 .di-editor.cms-entry { display: block; height: auto; min-height: 0; overflow: visible; border-width: 1px; border-color: var(--di-line); background: var(--di-surface); position: relative; z-index: 6; }
 .cms-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .5rem .9rem; border-bottom: 1px solid var(--di-line); }
 .cms-bar a { color: var(--di-accent); }
+.cms-pr { display: flex; gap: 1rem; }
 .cms-kind { font-weight: 600; }
 .cms-status { margin-left: auto; color: var(--di-muted); font-size: .85rem; }
 .cms-bad { color: var(--di-error); font-weight: 600; }

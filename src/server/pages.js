@@ -70,4 +70,10 @@ export const editorPage = ({ collection, slug }) => html`<!doctype html>
 <body><main id="cms" data-collection="${collection}" data-slug="${slug}"><p role="status">Opening…</p></main><noscript><p>The editor needs JavaScript.</p></noscript>
 <script src="/cms/app/draft/editor/forms.js"></script><script type="module" src="/cms/app/editor/page.js"></script></body></html>`;
 
+export const historyPage = ({ collection, slug }) => html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>History</title>
+<link rel="stylesheet" href="/cms/app/editor/history.css"></head>
+<body><main id="cms" data-collection="${collection}" data-slug="${slug}"><p role="status">Opening…</p></main><noscript><p>History needs JavaScript.</p></noscript>
+<script type="module" src="/cms/app/editor/history.js"></script></body></html>`;
+
 export const noticePage = (title, text, link) => page(title, html`<p>${text}</p>${link && html`<p><a href="${link.href}">${link.text}</a></p>`}`);

@@ -74,7 +74,8 @@ export function mountEntry(root, o) {
   root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, notice, fields), text);
 
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
-  const showPr = () => prLink.replaceChildren(...(pr ? [el('a', { href: pr.url, target: '_blank', rel: 'noopener' }, `Draft in review (#${pr.number})`)] : []));
+  const historyAt = () => `/cms/history/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`;
+  const showPr = () => prLink.replaceChildren(...(slug ? [el('a', { href: historyAt() }, 'History')] : []), ...(pr ? [el('a', { href: pr.url, target: '_blank', rel: 'noopener' }, `Draft in review (#${pr.number})`)] : []));
   const ask = (message, ...actions) => { notice.replaceChildren(el('p', { role: 'alert' }, message), ...actions.map(([label, act]) => { const b = el('button', { type: 'button' }, label); b.addEventListener('click', act); return b; })); notice.hidden = false; };
   const whole = () => joinFrontMatter({ frontMatter: parts.frontMatter, body: article ? article.text : parts.body });
   const leadName = () => ['title', 'name', 'label'].find(n => o.collection.fields.some(f => f.name === n));
@@ -127,7 +128,7 @@ export function mountEntry(root, o) {
     } catch (e) {
       say('Not saved', 'cms-bad');
       conflict = !!e.conflict;
-      if (conflict) ask(e.message, ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now() }); api.close(); location.reload(); }]);
+      if (conflict) ask(e.message, ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now() }); api.close(); location.reload(); }]);
       else ask(e.message);
       return false;
     } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || !notice.hidden) say('Not saved', 'cms-bad'); }

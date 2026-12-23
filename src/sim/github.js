@@ -62,6 +62,11 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
         return json(old === undefined ? 201 : 200, { commit: { sha }, content: { sha: blobSha(text) } });
       }
     }
+    if (method === 'GET' && p === '/commits') {
+      const out = [], path = q.get('path');
+      for (let c = at(q.get('sha') ?? base); c; c = commits.get(c.parents[0])) if (c.files[path] !== commits.get(c.parents[0])?.files[path]) out.push({ sha: c.sha, commit: { message: c.message, author: c.author } });
+      return json(200, out.slice(0, Number(q.get('per_page') ?? 30)));
+    }
     if (method === 'GET' && p === '/pulls') {
       const head = q.get('head')?.replace(owner + ':', '');
       const per = Number(q.get('per_page') ?? 30), from = (Number(q.get('page') ?? 1) - 1) * per;

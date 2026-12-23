@@ -113,12 +113,13 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   async function api(request, path) {
     const json = (body, status = 200) => respond(JSON.stringify(body), status, 'application/json; charset=utf-8');
     if (path !== '/cms/api/site' && !path.startsWith('/cms/api/entry/')) return json({ error: 'There\'s nothing at this address.' }, 404);
-    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)$/.exec(path);
+    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|version\/([0-9a-f]{40})))?$/.exec(path);
     if (!m && path !== '/cms/api/site') return json({ error: 'There\'s nothing at this address.' }, 404);
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return json({ error: 'Sign in first.' }, 401);
     try {
       if (!m) return request.method === 'GET' ? json(await content.describe(me)) : json({ error: 'Not allowed.' }, 405);
+      if (m[3]) return request.method !== 'GET' ? json({ error: 'Not allowed.' }, 405) : json(m[4] ? await content.version(me, m[1], m[2], m[4]) : await content.history(me, m[1], m[2]));
       if (request.method === 'GET') return json(await content.open(me, m[1], m[2]));
       if (request.method !== 'PUT') return json({ error: 'Not allowed.' }, 405);
       if (request.headers.get('origin') !== origin) return json({ error: 'That request didn\'t come from this site.' }, 403);
@@ -137,9 +138,9 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (!me) return redirect('/account/sign-in?to=' + encodeURIComponent(encodeURI(path)));
     if (!me.may.includes('open-drafts')) return forbidden();
     if (path === '/cms' || path === '/cms/') return respond(pages.cmsPage({ me, entries: await content.list(me), collections: content.collections(me) }));
-    const m = /^\/cms\/(?:edit\/([^/]+)\/([^/]+)|new\/([^/]+))$/.exec(path), name = m && (m[1] ?? m[3]);
+    const m = /^\/cms\/(?:(?:edit|(history))\/([^/]+)\/([^/]+)|new\/([^/]+))$/.exec(path), name = m && (m[2] ?? m[4]);
     if (!m || !content.collections(me).some(c => c.name === name)) return notFound();
-    return respond(pages.editorPage({ collection: name, slug: m[2] ?? '' }), 200, undefined, EDITOR_CSP);
+    return respond((m[1] ? pages.historyPage : pages.editorPage)({ collection: name, slug: m[3] ?? '' }), 200, undefined, EDITOR_CSP);
   }
 
   const notFound = () => respond(pages.noticePage('Page not found', 'There\'s nothing at this address.', { href: '/', text: 'Go to the front page' }), 404);
@@ -150,7 +151,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (path === null) return respond(pages.noticePage('Bad address', 'This address can\'t be read.'), 400);
     if (/^\/account(\/|$)/i.test(path)) return account(request, path);
     if (content && path.startsWith('/cms/api/')) return api(request, path);
-    if (content && /^\/cms(\/|\/(edit|new)\/.*)?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && /^\/cms(\/|\/(edit|new|history)\/.*)?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);
