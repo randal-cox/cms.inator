@@ -167,7 +167,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   async function you({ me, token, tab, error, status, saved = false }) {
     const o = { tab, me, error, groups, providers };
     if (me && tab === '' && me.person.entry && content) o.byline = await content.byline(me);
-    if (me && tab === 'contributing') o.mine = content && me.may.includes('open-drafts') ? (await content.list(me)).filter(e => e.mine && !e.trashed && !['groups', 'settings'].includes(e.collection)) : [];
+    if (me && tab === 'contributing') o.mine = content && me.may.includes('open-drafts') ? (await content.list(me)).filter(e => e.mine && !e.trashed && !['roles', 'settings'].includes(content.collections(me).find(c => c.name === e.collection)?.part)) : [];
     if (me && tab === 'emails') Object.assign(o, { saved, off: await people.noticesOff(me.person.id), emails: (await people.get(me.person.id)).emails });
     if (me && tab === 'access') Object.assign(o, { methods: await people.methods(me.person.id), sessions: await people.sessions(me.person.id, token) });
     return respond(youPage(o), status);

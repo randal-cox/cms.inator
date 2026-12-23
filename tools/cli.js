@@ -89,6 +89,7 @@ export function run(argv, { log = console.log } = {}) {
       for (const f of ['authors', 'editors']) if (e.entry.unreadable.includes(f)) problems.push(`${e.path}: can't read "${f}".`);
       for (const x of [].concat(e.entry.values.editors ?? [])) if (!people.has(String(x)) && !groups.get(String(x))) problems.push(`${e.path}: "editors" names "${x}", who isn't a person or a group here.`);
     }
+    site.advice.forEach(a => log('• ' + a));
     return finish(problems, `${site.collections.length} collections, ${groups.list.length} groups, and ${entries.length} entries are sound.`);
   } catch (error) { return finish([error.message]); }
 }

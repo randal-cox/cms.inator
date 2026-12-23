@@ -16,7 +16,7 @@ export function newEntry(collection, me, { on } = {}) {
   for (const f of collection.fields) if (f.default !== undefined && f.name !== 'body') values[f.name] = f.default;
   const authors = collection.fields.find(f => f.name === 'authors' || f.name === 'author');
   if (authors && me.person.entry) values[authors.name] = authors.multiple ? [me.person.entry] : me.person.entry;
-  if (/^\d{4}-\d\d-\d\d$/.test(on ?? '') && collection.fields.some(f => f.name === 'published')) values.published = on;
+  if (/^\d{4}-\d\d-\d\d$/.test(on ?? '') && collection.fields.some(f => f.name === (collection.dates ?? 'published'))) values[collection.dates ?? 'published'] = on;
   return collection.kind === 'data' ? writeYaml('', values) : writeFrontMatter('', values);
 }
 
@@ -27,7 +27,7 @@ export function newEntry(collection, me, { on } = {}) {
 export function copyOf(collection, text, me) {
   const { frontMatter, body } = splitFrontMatter(text), { values, order, stray } = readFrontMatter(frontMatter), changes = {};
   if (stray !== null || (order.includes('visibility') && !('visibility' in values))) throw new Error('This can\'t be copied until its front matter is put right, since who may read it isn\'t clear.');
-  for (const k of order) if (['published', 'draft', 'trashed', 'formerly', 'editors', 'featured'].includes(k.toLowerCase())) changes[k] = undefined;
+  for (const k of order) if ([collection.dates ?? 'published', 'draft', 'trashed', 'formerly', 'editors', 'featured'].includes(k) || ['published', 'draft', 'trashed'].includes(k.toLowerCase())) changes[k] = undefined;
   for (const f of collection.fields) if (f.name === 'draft' && f.default !== undefined) changes.draft = f.default;
   const authors = collection.fields.find(f => f.name === 'authors' || f.name === 'author');
   if (authors && me.person.entry) changes[authors.name] = authors.multiple ? [me.person.entry] : me.person.entry;
@@ -303,7 +303,7 @@ export function mountEntry(root, o) {
   } else say(o.trashed ? 'In the trash. Take it out to change it.' : 'You can read this, but not change it.');
   // The page opened again after a move: say how it went, and start the keyboard at the top, which reads it out.
   if (Object.hasOwn(DONE, o.did ?? '')) {
-    say(o.did === 'publish' && Date.parse(values().published) > Date.now() ? 'Scheduled' : DONE[o.did]); seen = whole();
+    say(o.did === 'publish' && Date.parse(values()[o.collection.dates ?? 'published']) > Date.now() ? 'Scheduled' : DONE[o.did]); seen = whole();
     status.id = 'cms-status'; heading.setAttribute('aria-describedby', 'cms-status'); if (notice.hidden) heading.focus();
   }
   return api;

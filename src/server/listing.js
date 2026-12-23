@@ -4,6 +4,8 @@ import { byWords } from '../content/words.js';
 import { PROBLEMS } from '../content/check.js';
 
 export const titleOf = e => String(e.values.title ?? e.values.name ?? e.values.label ?? e.slug);
+/** The day it's to appear, and its tags, whatever the site calls those fields. */
+export const dateOf = e => (e.date !== undefined ? e.date : e.values.published), tagsOf = e => e.tags ?? [].concat(e.values.tags ?? []).map(String);
 export const flat = s => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 export const COLUMNS = { kind: 'Kind', authors: 'Authors', tags: 'Tags', date: 'Date', words: 'Words', address: 'Address' };
 const KEYS = 'q status kind tag author read from to problem sort'.split(' ');
@@ -38,8 +40,8 @@ const DAY = /^\d{4}-\d\d-\d\d$/;
  */
 export function choose({ entries, ask, problems = new Map() }) {
   const bin = ask.status === 'trash', words = flat(ask.q ?? '').split(/\s+/).filter(Boolean), kind = Object.hasOwn(PROBLEMS, ask.problem ?? '') ? PROBLEMS[ask.problem][1] : null;
-  const when = e => Date.parse(e.values.published ?? ''), from = DAY.test(ask.from ?? '') ? Date.parse(ask.from) : NaN, to = DAY.test(ask.to ?? '') ? Date.parse(ask.to) + 86_400_000 : NaN;
-  const fits = e => (!ask.kind || e.collection === ask.kind) && (!ask.tag || holds(e, 'tags', ask.tag)) && (!ask.author || holds(e, 'authors', ask.author))
+  const when = e => Date.parse(dateOf(e) ?? ''), from = DAY.test(ask.from ?? '') ? Date.parse(ask.from) : NaN, to = DAY.test(ask.to ?? '') ? Date.parse(ask.to) + 86_400_000 : NaN;
+  const fits = e => (!ask.kind || e.collection === ask.kind) && (!ask.tag || tagsOf(e).includes(ask.tag)) && (!ask.author || holds(e, 'authors', ask.author))
     && (!ask.read || (ask.read === 'everyone' ? e.visibility === 'public' : ask.read === 'unlisted' ? e.visibility === 'unlisted' : e.groups.includes(ask.read)))
     && (Number.isNaN(from) || when(e) >= from) && (Number.isNaN(to) || when(e) < to)
     && (!kind || (problems.get(`${e.collection}/${e.slug}`) ?? []).some(p => kind.test(p)))
@@ -48,7 +50,7 @@ export function choose({ entries, ask, problems = new Map() }) {
   const counts = Object.fromEntries(Object.entries(STATUS).map(([k, [, is]]) => [k, found.filter(e => e.trashed === (k === 'trash') && is(e)).length]));
   const all = entries.filter(e => e.trashed === bin), shown = found.filter(e => e.trashed === bin && test(e)); counts[''] = found.filter(e => !e.trashed).length;
   // With words to find, what has them in its title comes first. Otherwise by date, a new draft before everything.
-  const inTitle = e => words.length > 0 && words.every(w => flat(titleOf(e)).includes(w)), sort = ask.sort ?? (words.length ? 'best' : entries.some(e => e.values.published) ? 'newest' : 'title');
+  const inTitle = e => words.length > 0 && words.every(w => flat(titleOf(e)).includes(w)), sort = ask.sort ?? (words.length ? 'best' : entries.some(dateOf) ? 'newest' : 'title');
   const at = e => when(e) || (e.onSite === null ? Infinity : 0), later = (a, b) => (at(a) === at(b) ? 0 : at(b) > at(a) ? 1 : -1);
   shown.sort((a, b) => (sort === 'best' ? inTitle(b) - inTitle(a) || later(a, b) : sort === 'newest' ? later(a, b) : sort === 'oldest' ? later(b, a) : 0) || byWords(titleOf(a), titleOf(b)));
   return { shown, all, counts, sort };

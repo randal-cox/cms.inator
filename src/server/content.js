@@ -106,7 +106,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       else {
         // Published without a date: it's today's. Taken off, or put back: a small change of its own, in the history like any other.
         const today = new Date(clock()).toISOString().slice(0, 10), values = fieldsOf(at.of, seen.text);
-        const changes = { unpublish: { draft: true }, trash: { draft: true, trashed: today }, untrash: { trashed: undefined } }[action] ?? { ...Object.fromEntries(Object.keys(values).filter(k => k.toLowerCase() === 'draft' && values[k] !== false).map(k => [k, undefined])), ...(at.of.fields.some(f => f.name === 'published') && !values.published && { published: today }) };
+        const changes = { unpublish: { draft: true }, trash: { draft: true, trashed: today }, untrash: { trashed: undefined } }[action] ?? { ...Object.fromEntries(Object.keys(values).filter(k => k.toLowerCase() === 'draft' && values[k] !== false).map(k => [k, undefined])), ...(at.of.fields.some(f => f.name === at.of.dates) && !values[at.of.dates] && { [at.of.dates]: today }) };
         decided = await publishWith(me, at, seen, changes);
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
@@ -128,7 +128,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       const waits = { submit: ['mark-ready', 'publish'], approve: ['publish'] }[event] ?? [];
       await notices.tell({ event, by: me.person, at, noted, entry: { title: entry.values.title ?? entry.values.name ?? at.slug, one: at.of.one, open: all.every(v => visibilityOf(v.entry).kind !== 'groups') },
         link: after?.gone ? '/you/contributing/' : event === 'publish' && after?.address ? after.address : `/cms/edit/${at.collection}/${encodeURIComponent(at.slug)}`,
-        on: event === 'publish' && after?.onSite === 'scheduled' ? new Date(fieldsOf(at.of, after.text).published).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null,
+        on: event === 'publish' && after?.onSite === 'scheduled' ? new Date(fieldsOf(at.of, after.text)[at.of.dates]).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null,
         kindsFor: who => (!all.every(v => mayOpen(who, v)) ? [] : [waits.some(p => who.may.includes(p)) && all.every(v => mayEdit(who, v)) && 'review', event !== 'submit' && (busy.has(who.person.id) || names.includes(who.person.entry)) && 'work'].filter(Boolean)) });
     };
     await later(work().catch(e => console.error('cms.inator: this was done, but nobody was emailed:', event, e?.name)));
@@ -149,7 +149,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
 
   const knotIn = ({ collection, entry }) => [entry.body ?? '', ...longTexts(collection, entry.values)].map(tangled).find(Boolean);
   /** People whose own page isn't for everyone. A page made for someone who can't open it mustn't name them either. */
-  const hiddenPeople = list => list.filter(e => e.collection.name === 'people' && visibilityOf(e.entry).kind !== 'public').map(e => e.slug);
+  const hiddenPeople = list => list.filter(e => e.collection.part === 'people' && visibilityOf(e.entry).kind !== 'public').map(e => e.slug);
   const previewable = of => !!of.address || of.name === 'settings';
   /**
    * An entry's page as it would be if it were published now, for someone who may open it. The rest of the page is the
@@ -312,9 +312,9 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (!picks.length) throw new Refused('Tick at least one first.');
     if (picks.length > MAX_AT_ONCE) throw new Refused(`Change up to ${MAX_AT_ONCE} at a time.`);
     if (tagging) {
-      if (!of.fields.some(f => f.name === 'tags')) throw new Refused(`${of.label} don't have tags.`);
+      if (!of.tagged) throw new Refused(`${of.label} don't have tags.`);
       if (!tag) throw new Refused('Choose a tag.');
-      if (action === 'tag' && !(await list(me)).some(e => e.collection === 'tags' && e.slug === tag && e.onSite === 'published')) throw new Refused('There\'s no such tag on the site.');
+      if (action === 'tag' && !(await list(me)).some(e => site.collection(e.collection).part === 'tags' && e.slug === tag && e.onSite === 'published')) throw new Refused('There\'s no such tag on the site.');
     }
     for (const { slug, sha } of picks) {
       let title = slug;
@@ -328,10 +328,10 @@ export function createContent({ site, groups, repository, index, authorEmail, no
         } else {
           if (!seen.actions.includes('trash')) throw new Refused(seen.trashed ? 'it\'s in the trash.' : 'you can\'t publish changes to it.');
           if (sha !== seen.sha) throw new SaveConflict();
-          if (unreadable.includes('tags')) throw new Refused('its tags are written in a way that can\'t be changed here.');
-          const old = [].concat(values.tags ?? []).map(String), next = action === 'tag' ? [...new Set([...old, tag])] : old.filter(t => t !== tag);
+          if (unreadable.includes(of.tagged)) throw new Refused('its tags are written in a way that can\'t be changed here.');
+          const old = [].concat(values[of.tagged] ?? []).map(String), next = action === 'tag' ? [...new Set([...old, tag])] : old.filter(t => t !== tag);
           if (next.length === old.length) throw new Refused(action === 'tag' ? 'it has that tag already.' : 'it doesn\'t have that tag.');
-          await publishWith(me, at, seen, { tags: next.length ? next : undefined });
+          await publishWith(me, at, seen, { [of.tagged]: next.length ? next : undefined });
           await noted(me, action, name, slug, tag);
         }
         done.push(title);
@@ -604,14 +604,14 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const add = (name, slug, text, pr, isNew = false) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
       const at = { site, collection, slug, entry: readEntry(collection, text) };
-      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), address: standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null, note: (pr && said?.get(`${name}/${slug}`)) || null, text });
+      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, date: at.entry.values[collection.dates] ?? null, tags: collection.tagged ? [].concat(at.entry.values[collection.tagged] ?? []).map(String) : [], visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), address: standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null, note: (pr && said?.get(`${name}/${slug}`)) || null, text });
     };
     // A draft of something on the site is searched too, by those who may open it.
     const texts = new Map(drafts.filter(d => d.text !== null && mayOpen(me, { site, collection: d.of, slug: d.slug, entry: readEntry(d.of, d.text) })).map(d => [`${d.collection}/${d.slug}`, d.text]));
     const draftOf = (c, s) => drafts.find(d => d.collection === c && d.slug === s)?.pr;
     for (const e of published) add(e.collection, e.slug, e.text, draftOf(e.collection, e.slug));
     for (const d of drafts) if (d.text !== null && !published.some(e => e.collection === d.collection && e.slug === d.slug)) add(d.collection, d.slug, d.text, d.pr, true);
-    for (const e of out) if (e.onSite !== null && texts.has(`${e.collection}/${e.slug}`)) e.draftText = texts.get(`${e.collection}/${e.slug}`);
+    for (const e of out) if (e.onSite !== null && texts.has(`${e.collection}/${e.slug}`)) { e.draftText = texts.get(`${e.collection}/${e.slug}`); const c = site.collection(e.collection); e.draftDate = readEntry(c, e.draftText).values[c.dates] ?? null; }
     return out;
   }
 
@@ -643,7 +643,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
     for (const e of (await list(me, work)).filter(e => !e.trashed)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
     return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
-      collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
+      collections: collections(me).map(({ name, label, one, kind, fields, create, address, part, dates }) => ({ name, label, one, kind, fields, create, address, part, dates, preview: !!render && previewable({ name, address }) })) };
   }
   return { open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, list, reach, describe, collections };
 }

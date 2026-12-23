@@ -19,7 +19,7 @@ import { byWords, longDate, shortDate } from '../content/words.js';
 
 const day = v => { const t = Date.parse(String(v ?? '')); return Number.isNaN(t) ? null : t; };
 const said = longDate;
-const plain = md => md.replace(FIGURE, '').replace(/^[ \t]*(?:([-*_])[ \t]*)(?:\1[ \t]*){2,}$/gm, '').replace(/\s*\{[a-z][^}]*\}/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]*(?:(?:#{1,6}|[-*+]|\d+[.)])[ \t]+|>[ \t]?)+/gm, ' ').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
+const plain = md => md.replace(FIGURE, '').replace(/^[ \t]*(?:([-*_])[ \t]*)(?:\1[ \t]*){2,}$/gm, '').replace(/\s*\{[a-z][^}]*\}/g, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]*(?:(?:#{1,6}|[-*+]|\d+[.)])[ \t]+|>[ \t]?)+/gm, ' ').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 /** Markdown as plain words; with `most`, up to about that many characters, ending at a whole word. */
 const brief = (md, most = Infinity) => { const t = plain(wordsOf(md).replace(CITE, '')); return t.length <= most ? t : t.slice(0, most).replace(/\s+\S*$/, '') + '…'; };
 const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
@@ -31,9 +31,9 @@ export const inTrash = entry => entry.values.trashed != null || entry.unreadable
 /** Is this entry on the site at this time? 'published', 'scheduled', or 'off'. */
 export function standing(entry, now) {
   // Held back in any way of writing it: `draft: yes`, `Draft: true`. Only `draft: false`, or no draft at all, lets it out.
-  const says = k => k.toLowerCase() !== k && ['draft', 'published', 'trashed'].includes(k.toLowerCase());
-  if (inTrash(entry) || (entry.values.draft != null && String(entry.values.draft) !== 'false') || entry.unreadable.some(k => ['draft', 'published'].includes(k) || says(k)) || Object.keys(entry.values).some(says)) return 'off';
-  const v = entry.values.published, at = day(v);
+  const dates = entry.dates ?? 'published', says = k => ![dates, 'draft', 'trashed'].includes(k) && ['draft', dates.toLowerCase(), 'trashed'].includes(k.toLowerCase());
+  if (inTrash(entry) || (entry.values.draft != null && String(entry.values.draft) !== 'false') || entry.unreadable.some(k => ['draft', dates].includes(k) || says(k)) || Object.keys(entry.values).some(says)) return 'off';
+  const v = entry.values[dates], at = day(v);
   if (v != null && v !== '' && at === null) return 'off';   // a date we can't read might be one to come
   return at !== null && at > now ? 'scheduled' : 'published';
 }

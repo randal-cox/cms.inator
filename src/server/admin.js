@@ -3,22 +3,23 @@
 import { mediumDate } from '../content/words.js';
 import { html } from '../html.js';
 import { PERMISSIONS } from '../content/groups.js';
-import { titleOf } from './listing.js';
+import { dateOf, titleOf } from './listing.js';
 import { LOOK } from './pages.js';
 
 export const MAY = { 'open-drafts': 'Write drafts', 'edit-others': 'Edit others\' work', 'mark-ready': 'Approve', publish: 'Publish', 'manage-people': 'Manage people, roles, and settings' };
 export const day = v => { const t = typeof v === 'number' ? v : Date.parse(String(v ?? '')); return Number.isNaN(t) ? '' : mediumDate(t); };
+const OWN = ['roles', 'settings'];   // these have pages of their own
 const hidden = (name, value) => html`<input type="hidden" name="${name}" value="${value}">`;
 export const at = e => `/cms/edit/${e.collection}/${e.slug}`;
 
 export function shell({ me, collections, groups, active, title, tools, body, error }) {
   const link = (to, label) => html`<li><a href="${to}"${active === to && html` aria-current="page"`}>${label}</a></li>`, admin = me.may.includes('manage-people');
-  const plain = collections.filter(c => !['groups', 'settings'].includes(c.name));
+  const plain = collections.filter(c => !OWN.includes(c.part));
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>
 <link rel="stylesheet" href="/account/admin.css">${LOOK}</head><body><a class="skip" href="#main">Skip to the page</a><nav class="side" aria-label="CMS"><a class="home" href="/">View the site</a>
-<ul>${link('/cms/', 'Dashboard')}${plain.some(c => c.fields?.some(f => f.name === 'published')) && link('/cms/calendar', 'Calendar')}${link('/cms/to-fix', 'To fix')}</ul>${plain.length > 0 && html`<p class="part" id="part-content">Content</p><ul aria-labelledby="part-content">${link('/cms/all', 'Everything')}${plain.map(c => link(`/cms/content/${c.name}`, c.label))}${link('/cms/media', 'Pictures')}</ul>`}
-${admin && html`<p class="part" id="part-running">Running it</p><ul aria-labelledby="part-running">${link('/account/people', 'People')}${collections.some(c => c.name === 'groups') && link('/cms/roles', 'Roles')}${collections.length > 0 && link('/cms/activity', 'Activity')}${collections.some(c => c.name === 'settings') && link('/cms/edit/settings/site', 'Settings')}</ul>`}
+<ul>${link('/cms/', 'Dashboard')}${plain.some(c => c.fields?.some(f => f.name === (c.dates ?? 'published'))) && link('/cms/calendar', 'Calendar')}${link('/cms/to-fix', 'To fix')}</ul>${plain.length > 0 && html`<p class="part" id="part-content">Content</p><ul aria-labelledby="part-content">${link('/cms/all', 'Everything')}${plain.map(c => link(`/cms/content/${c.name}`, c.label))}${link('/cms/media', 'Pictures')}</ul>`}
+${admin && html`<p class="part" id="part-running">Running it</p><ul aria-labelledby="part-running">${link('/account/people', 'People')}${collections.some(c => c.part === 'roles') && link('/cms/roles', 'Roles')}${collections.length > 0 && link('/cms/activity', 'Activity')}${collections.some(c => c.name === 'settings') && link('/cms/edit/settings/site', 'Settings')}</ul>`}
 <p class="me"><a href="/you/">${me.person.name || 'Your account'}</a><span>${me.groups.length ? me.granted.map(g => groups.get(g)?.label ?? g).join(', ') : 'No role yet'}</span></p></nav>
 <main id="main" tabindex="-1"><header><h1>${title}</h1>${tools}</header>${error && html`<p class="error" role="alert" tabindex="-1" autofocus>${error}</p>`}${body}</main></body></html>`;
 }
@@ -27,17 +28,17 @@ ${admin && html`<p class="part" id="part-running">Running it</p><ul aria-labelle
 export function standingOf(e) {
   if (e.trashed) return ['In the trash', 'quiet'];
   if (e.onSite === null) return { draft: ['Draft', 'quiet'], review: ['In review', 'warm'], ready: ['Approved', 'good'] }[e.draft?.stage ?? 'draft'];
-  return { published: ['Published', 'good'], scheduled: [`Scheduled for ${day(e.values.published)}`, 'cool'], off: ['Off the site', 'quiet'] }[e.onSite];
+  return { published: ['Published', 'good'], scheduled: [`Scheduled for ${day(dateOf(e))}`, 'cool'], off: ['Off the site', 'quiet'] }[e.onSite];
 }
 const tag = ([word, tone]) => html`<span class="tag ${tone}">${word}</span>`;
 export const marks = (e, groups) => html`${tag(standingOf(e))}${e.onSite && e.draft && html` ${tag([{ draft: 'Changes drafted', review: 'Changes in review', ready: 'Changes approved' }[e.draft.stage], 'warm'])}`}${e.visibility === 'unlisted' && html` ${tag(['Unlisted', 'cool'])}`}${e.visibility === 'groups' && html` ${tag([`Only ${e.groups.map(g => groups.get(g)?.label ?? g).join(', ') || 'nobody'}`, 'lock'])}`}`;
 
 export function dashboard({ me, collections, groups, entries, now }) {
-  const can = p => me.may.includes(p), articles = entries.filter(e => e.collection === 'articles').length ? entries.filter(e => e.collection === 'articles') : entries;
+  const can = p => me.may.includes(p), partOf = e => collections.find(c => c.name === e.collection)?.part, mainly = entries.filter(e => partOf(e) === 'articles'), articles = mainly.length ? mainly : entries.filter(e => !OWN.includes(partOf(e)));
   const waiting = entries.filter(e => e.draft && e.draft.stage !== 'draft' && e.mayEdit), mine = entries.filter(e => e.draft && e.mine), soon = entries.filter(e => e.onSite === 'scheduled');
-  const latest = articles.filter(e => e.onSite === 'published' && e.values.published).sort((a, b) => Date.parse(b.values.published) - Date.parse(a.values.published)).slice(0, 5);
+  const latest = articles.filter(e => e.onSite === 'published' && dateOf(e)).sort((a, b) => Date.parse(dateOf(b)) - Date.parse(dateOf(a))).slice(0, 5);
   const rows = (list, none) => list.length ? html`<ul class="lines">${list.map(e => html`<li><a href="${at(e)}">${titleOf(e)}</a> <span>${marks(e, groups)}</span>${e.note && html`<p class="said"><strong>${e.note.by}${{ return: ' sent it back', submit: ' asked for a review', approve: ' approved it' }[e.note.action] ?? ''}:</strong> ${e.note.text.length > 160 ? e.note.text.slice(0, 157) + '…' : e.note.text}</p>`}</li>`)}</ul>` : html`<p class="note">${none}</p>`;
-  const n = (label, count, to) => html`<li><a href="${to}"><strong>${count}</strong> ${label}</a></li>`, first = collections.find(c => c.name === 'articles') ?? collections[0], to = q => `/cms/content/${first?.name}${q}`;
+  const n = (label, count, to) => html`<li><a href="${to}"><strong>${count}</strong> ${label}</a></li>`, first = collections.find(c => c.part === 'articles') ?? collections.find(c => !OWN.includes(c.part)), to = q => `/cms/content/${first?.name}${q}`;
   return shell({ me, collections, groups, active: '/cms/', title: `Hello${me.person.name ? `, ${me.person.name.split(' ')[0]}` : ''}`, tools: first?.create && html`<a class="main" href="/cms/new/${first.name}">New ${first.one.toLowerCase()}</a>`, body: html`
 ${!me.person.name && html`<p class="error">Add your name on <a href="/you/">your profile</a>, so your edits carry it.</p>`}
 <ul class="counts">${n('published', articles.filter(e => e.onSite === 'published').length, to('?status=published'))}${n('in review', articles.filter(e => e.draft?.stage === 'review').length, to('?status=review'))}${n('drafts', articles.filter(e => e.draft?.stage === 'draft').length, to('?status=draft'))}${n('scheduled', articles.filter(e => e.onSite === 'scheduled').length, to('?status=scheduled'))}</ul>
@@ -74,12 +75,12 @@ ${tidy && shown.length > 0 && html`<form method="post" id="tidy" class="tidy"><p
 }
 
 export function rolesPage({ me, collections, groups, entries, people }) {
-  const can = (g, p) => (g.may.includes(p) ? 'Yes' : groups.permissions([g.id]).includes(p) ? 'Included' : ''), drafts = entries.filter(e => e.collection === 'groups' && e.draft);
-  return shell({ me, collections, groups, active: '/cms/roles', title: 'Roles', tools: html`<a class="main" href="/cms/new/groups">New role</a>`, body: html`
+  const roles = collections.find(c => c.part === 'roles')?.name ?? 'groups', can = (g, p) => (g.may.includes(p) ? 'Yes' : groups.permissions([g.id]).includes(p) ? 'Included' : ''), drafts = entries.filter(e => e.collection === roles && e.draft);
+  return shell({ me, collections, groups, active: '/cms/roles', title: 'Roles', tools: html`<a class="main" href="/cms/new/${roles}">New role</a>`, body: html`
 <p>What each role may do in the CMS, and which private area it opens. A role can include others, and then has everything they have. Changes work as soon as they're published.</p>
 ${drafts.length > 0 && html`<p class="error">Changed, but not published yet: ${drafts.map((e, i) => html`${i > 0 && ', '}<a href="${at(e)}">${titleOf(e)}</a>`)}</p>`}
 <div class="scroll" tabindex="0" role="region" aria-label="What each role may do"><table class="matrix"><thead><tr><th scope="col">Role</th>${PERMISSIONS.map(p => html`<th scope="col">${MAY[p]}</th>`)}<th scope="col">Private area</th><th scope="col">People</th></tr></thead>
-<tbody>${groups.list.map(g => { const inIt = people.filter(p => p.granted.includes(g.id)); return html`<tr><th scope="row"><a href="/cms/edit/groups/${g.id}">${g.label}</a><p class="note">${g.description}</p>${g.includes.length > 0 && html`<p class="note">Includes ${g.includes.map(i => groups.get(i).label).join(', ')}</p>`}</th>
+<tbody>${groups.list.map(g => { const inIt = people.filter(p => p.granted.includes(g.id)); return html`<tr><th scope="row"><a href="/cms/edit/${roles}/${g.id}">${g.label}</a><p class="note">${g.description}</p>${g.includes.length > 0 && html`<p class="note">Includes ${g.includes.map(i => groups.get(i).label).join(', ')}</p>`}</th>
 ${PERMISSIONS.map(p => { const c = can(g, p); return html`<td class="${c.toLowerCase()}">${c ? html`<span aria-hidden="true">✓</span> ${c === 'Included' ? html`<small>included</small>` : html`<span class="sr">Yes</span>`}` : html`<span class="sr">No</span>`}</td>`; })}
 <td>${g.gate ? html`<a href="${g.gate}">${g.gate}</a>` : html`<span class="note">none</span>`}</td><td>${inIt.length ? inIt.map(p => p.name || p.emails[0]).join(', ') : html`<span class="note">nobody</span>`}</td></tr>`; })}</tbody></table></div>
 <h2>On a single article</h2><p>Each entry can narrow or widen this for itself: <strong>Who can read it</strong> keeps it for a role, and <strong>Also edited by</strong> lets a person or a role change it. Both are in the editor.</p>` });

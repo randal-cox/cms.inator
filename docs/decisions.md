@@ -379,6 +379,15 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 153. **On the demo site, a formatted bio is the text of its person's page.** In lists, search, and descriptions it's plain words, cut at about 240
     characters. A host site's own templates have to do the same, KR's included. The checks before publishing read these fields too.
 
+154. **A site keeps its own names.** `cms.yml` may say which collection is the main writing (`articles`), which holds the tags (`tags`), and which
+    field is the day to appear (`dates`). Left out, they're `articles`, `tags`, and `published`, so nothing changes for a site that uses those.
+    The roles are whichever collection sits in the `groups` folder. The rest keep fixed names: `authors`, `editors`, `visibility`, `draft`,
+    `trashed`, and `formerly`. This adds to the site file, so it's Randal's to agree to.
+155. **`check` points out a date the CMS isn't using,** since an entry dated next month would be public today. It's advice, not a mistake: the date could
+    mean something else.
+156. **The public pages built here are still the demo's own,** and expect its collections. A site with other names brings its own templates, as KR does.
+    A second invented site, in `test/second-site.js`, tests the CMS part with different names.
+
 ## Still open
 
 - **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the

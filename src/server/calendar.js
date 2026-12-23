@@ -5,7 +5,7 @@ import { byWords, longDate, monthName } from '../content/words.js';
 import { readFrontMatter } from '../content/yaml.js';
 import { html } from '../html.js';
 import { at, marks, shell } from './admin.js';
-import { titleOf } from './listing.js';
+import { dateOf, titleOf } from './listing.js';
 
 const DAY = 86_400_000, iso = t => new Date(t).toISOString().slice(0, 10), dayOf = v => { const t = Date.parse(String(v ?? '')); return Number.isNaN(t) ? null : iso(t); };
 
@@ -21,10 +21,10 @@ export function plan(entries) {
   const days = new Map(), undated = [], put = (day, e, how) => { if (!days.has(day)) days.set(day, []); days.get(day).push({ e, how }); };
   for (const e of entries) {
     if (e.trashed) continue;
-    const day = dayOf(e.values.published);
+    const day = dayOf(dateOf(e));
     if (e.onSite === null) { if (day) put(day, e, 'planned'); else undated.push(e); continue; }
     if (day && e.onSite !== 'off') put(day, e, e.onSite);
-    const next = e.draftText == null ? null : dayOf(readFrontMatter(splitFrontMatter(e.draftText).frontMatter).values.published);
+    const next = e.draftText == null ? null : dayOf(e.draftDate !== undefined ? e.draftDate : readFrontMatter(splitFrontMatter(e.draftText).frontMatter).values.published);
     if (next && (next !== day || e.onSite === 'off')) put(next, e, 'planned');
   }
   const order = (a, b) => byWords(titleOf(a), titleOf(b));
@@ -33,7 +33,7 @@ export function plan(entries) {
 }
 
 export function calendarPage({ me, collections, groups, entries, now, month }) {
-  const dated = collections.filter(c => c.fields.some(f => f.name === 'published')), { days, undated } = plan(entries.filter(e => dated.some(c => c.name === e.collection)));
+  const dated = collections.filter(c => c.fields.some(f => f.name === (c.dates ?? 'published'))), { days, undated } = plan(entries.filter(e => dated.some(c => c.name === e.collection)));
   const first = Date.parse(`${month}-01`), [y, m] = month.split('-').map(Number), length = new Date(Date.UTC(y, m, 0)).getUTCDate(), today = iso(now), to = n => iso(Date.UTC(y, m - 1 + n, 1)).slice(0, 7);
   const starts = dated.find(c => c.create), all = Array.from({ length }, (_, i) => first + i * DAY), any = all.some(t => days.has(iso(t)));
   const item = ({ e, how }, day) => html`<li class="${how}"><a href="${at(e)}">${titleOf(e)}</a> <span>${how === 'planned' ? html`<span class="tag ${day < today ? 'warm' : 'quiet'}">${day < today ? 'Planned, and past' : e.onSite && e.onSite !== 'off' ? 'Would move here' : 'Planned'}</span>${e.onSite === null && html` ${marks(e, groups)}`}` : marks(e, groups)}</span></li>`;

@@ -153,7 +153,7 @@ test('smaller things on public pages', () => {
     entry('articles', 'odd', '---\ntitle: Odd\npublished: 2026-12-22\nauthors: [zed, ada]\ntags: [maps, hush]\nimage: https://cdn.example/a.jpg\n---\n1910 was the year. 3. kept\n\n1. First\n- Second\n\n{figure /uploads/a-day-of-tide-1600x1000-730eddabba09c3c4.png | caption:"Then {cite marsh-1987-tides} now" | credit:"Bo"}\n\n![a](/uploads/café.jpg)')
   ], s.groups, { pictures: [...listFiles('demo/static/uploads').map(f => 'static/uploads/' + f), 'static/uploads/café.jpg'] });
   assert.deepEqual(problems, []); const page = files.get('/articles/odd/index.html'), found = JSON.parse(files.get('/search.json')).find(e => e.url === '/articles/odd/');
-  assert.equal(found.text, '1910 was the year. 3. kept First Second !a'); assert.equal(found.with, 'Ada Quill Maps');
+  assert.equal(found.text, '1910 was the year. 3. kept First Second'); assert.equal(found.with, 'Ada Quill Maps');
   assert.match(page, /og:image" content="https:\/\/cdn\.example\/a\.jpg"/); assert.match(page, /By <a[^>]*>Ada Quill<\/a> ·/); assert.ok(!/zed|hush/i.test(page)); assert.ok(!files.get('/feed.xml').includes('zed'));
   assert.ok(copies.has('/uploads/café.jpg')); assert.match(page, /src="\/uploads\/caf%C3%A9\.jpg"/);
   for (const p of ['/members/people/zed/', '/members/tags/hush/', '/people/una/']) { assert.ok(files.has(p + 'index.html'), p); assert.match(files.get(p + 'index.html'), /noindex/); }

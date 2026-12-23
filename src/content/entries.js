@@ -39,7 +39,7 @@ export function readEntry(collection, text) {
   const lost = collection.kind === 'data' ? astray(text, '') : astray(frontMatter, body);
   // Who may see it could be in a line we can't read, or in front matter that wasn't written as front matter at all.
   const unsure = stray !== null || misspelt || lost || (collection.kind !== 'data' && !frontMatter && /^[\s\p{Cf}]*(---|\+\+\+|—[-—]*[ \t]*[\r\n])/u.test(text));
-  return { values, body, stray: stray ?? (misspelt ? `${misspelt}:` : lost), unreadable: order.filter(k => !editable[k]).concat(twice, unsure ? 'visibility' : []) };
+  return { values, body, dates: collection.dates ?? 'published', stray: stray ?? (misspelt ? `${misspelt}:` : lost), unreadable: order.filter(k => !editable[k]).concat(twice, unsure ? 'visibility' : []) };
 }
 
 const names = v => [].concat(v ?? []).map(String);

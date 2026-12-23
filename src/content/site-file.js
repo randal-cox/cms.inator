@@ -7,6 +7,9 @@
      config: admin/config.yml         where Sveltia's file is
      groups: content/groups           the folder of groups
      people: people                   the collection whose entries are people
+     articles: articles               the collection that's the site's main writing, for the dashboard. Left out: one called articles
+     tags: tags                       the collection entries are tagged with, by a relation field. Left out: one called tags
+     dates: published                 the field with the day an entry is to appear. Left out: published
      addresses:                       where the build puts an entry's page, to check it's behind the right gate
        essays: "/essays/{slug}/"
      needs:                           collections that need a permission before anyone may change them
@@ -19,7 +22,7 @@
    No file or network access here; runs anywhere. */
 import { PERMISSIONS } from './groups.js';
 
-const KEYS = ['config', 'groups', 'people', 'addresses', 'needs', 'github'];
+const KEYS = ['config', 'groups', 'people', 'articles', 'tags', 'dates', 'addresses', 'needs', 'github'];
 const FORMATS = { 'yaml-frontmatter': 'page', frontmatter: 'page', yaml: 'data', yml: 'data' };
 const EXTENSION = { page: 'md', data: 'yml' };
 
@@ -60,10 +63,20 @@ export function createSite(cms, config) {
     if (!collection(name)) say(`cms.yml: "addresses" names "${name}", which isn't a collection.`);
     if (typeof a !== 'string' || !a.startsWith('/') || !a.includes('{slug}')) say(`cms.yml: the address for "${name}" must start with / and contain {slug}.`);
   }
-  if (cms.people && !collection(cms.people)) say(`cms.yml: "people" names "${cms.people}", which isn't a collection.`);
+  for (const k of ['people', 'articles', 'tags']) if (cms[k] && !collection(cms[k])) say(`cms.yml: "${k}" names "${cms[k]}", which isn't a collection.`);
+  const dates = cms.dates ?? 'published';
+  if (cms.dates !== undefined && !collections.some(c => c.fields.some(f => f.name === dates))) say(`cms.yml: "dates" names "${dates}", which no collection has as a field.`);
   // Group files say what opens the gates, so whoever may change them may open any gate.
   const groupsFolder = String(cms.groups ?? 'content/groups').replace(/^\/+|\/+$/g, ''), inside = (a, b) => (a + '/').startsWith(b + '/');
   for (const c of collections) if ((inside(c.folder, groupsFolder) || inside(groupsFolder, c.folder)) && c.needs !== 'manage-people') say(`cms.yml: collection "${c.name}" holds the groups, so it must need manage-people.`);
+  // What each collection is to the CMS, whatever the site calls it: `part`. `dates` and `tagged` name its fields for those.
+  const parts = { people: cms.people, articles: cms.articles ?? 'articles', tags: cms.tags ?? 'tags', settings: 'settings' };
+  for (const c of collections) {
+    c.part = c.folder === groupsFolder ? 'roles' : Object.keys(parts).find(k => parts[k] === c.name) ?? null; c.dates = dates;
+    c.tagged = (c.fields.find(f => f.widget === 'relation' && f.collection === parts.tags) ?? c.fields.find(f => f.name === 'tags'))?.name ?? null;
+  }
+  // Not a mistake, since a date can mean anything. But a date someone takes for the day of publishing, and we don't, holds nothing back.
+  const advice = collections.filter(c => c.kind === 'page' && !c.fields.some(f => f.name === dates)).flatMap(c => c.fields.filter(f => ['date', 'datetime'].includes(f.widget)).map(f => `${c.label} have a date, "${f.name}", that the CMS doesn't use: an entry dated later is still on the site now. If it's the day to publish, add this to cms.yml: dates: ${f.name}`));
   // Where pictures are kept, and the address they're served from: Sveltia's own two settings.
   const trim = v => String(v).replace(/^\/+|\/+$/g, ''), media = config.media_folder ? { folder: trim(config.media_folder), address: '/' + trim(config.public_folder ?? config.media_folder) } : null;
   if (media) {
@@ -73,7 +86,7 @@ export function createSite(cms, config) {
   if (problems.length) throw new Error('The site\'s settings have mistakes:\n- ' + problems.join('\n- '));
 
   return {
-    repository, collections, collection, people: cms.people ?? null, groupsFolder, media,
+    repository, collections, collection, advice, people: cms.people ?? null, groupsFolder, media,
     github: { owners: [].concat(cms.github?.owners ?? []), groups: cms.github?.groups ?? {}, people: cms.github?.people ?? {} },
     /** An entry's file. Null if the slug could mean any other place. */
     pathOf: (c, slug) => typeof slug === 'string' && slug.length <= 200 && SLUG.test(slug) ? `${c.folder}/${slug}.${c.extension}` : null,
