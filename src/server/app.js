@@ -12,6 +12,7 @@ import { blobSha, SaveConflict } from './github.js';
 import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
 import { createActivity } from './activity.js';
+import { calendarPage, monthOf } from './calendar.js';
 import { contentPage } from './list-page.js';
 import { askOf } from './listing.js';
 import { createViews } from './views.js';
@@ -246,6 +247,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
         saved: { yes: 'Saved. It\'s at the top of this list from now on.', no: 'The view is deleted. What was in it isn\'t touched.' }[url.searchParams.get('kept')] ?? '',
         ...(ask.problem && { problems: new Map((await content.unfinished(me)).map(e => [`${e.collection}/${e.slug}`, e.found])) }) })), error ? 400 : 200);
     }
+    if (path === '/cms/calendar') return respond(calendarPage(await shown({ month: monthOf(url.searchParams.get('month'), now()) })));
     if (path === '/cms/to-fix') return respond(admin.toFixPage({ me, collections, groups, list: await content.unfinished(me) }));
     const looking = /^\/cms\/preview\/([^/]+)\/([^/]+)$/.exec(path);
     if (looking) {
@@ -297,7 +299,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
     if (content && request.method === 'POST' && /^\/cms\/((media|views)$|(content|rename)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
-    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview)\/.*|\/(roles|activity|media|to-fix|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview)\/.*|\/(roles|activity|media|to-fix|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);

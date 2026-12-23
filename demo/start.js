@@ -32,6 +32,7 @@ They leave together, and for about four minutes the sky is all geese. He doesn't
   { by: 'wren', slug: 'a-village-called-nowhere', text: `---
 title: A village called Nowhere
 excerpt: The first of two promising leads.
+published: 2026-12-29
 authors: [wren]
 tags: [maps]
 ---

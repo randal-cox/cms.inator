@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fieldsFor, newEntry, slugFrom } from '../src/editor/entry.js';
+import { copyOf, fieldsFor, newEntry, slugFrom } from '../src/editor/entry.js';
 import { SLUG } from '../src/content/site-file.js';
 import { checkDetails } from '../src/editor/details.js';
 
@@ -17,6 +17,14 @@ test('a new entry starts with its defaults and its writer as author', () => {
   assert.equal(newEntry({ kind: 'page', fields: [{ name: 'title' }, { name: 'draft', default: true }, authors, { name: 'body', default: 'x' }] }, me), '---\ndraft: true\nauthors: [colin]\n---\n');
   assert.equal(newEntry({ kind: 'data', fields: [{ name: 'name' }] }, me), '');
   assert.ok(!newEntry({ kind: 'page', fields: [authors] }, { person: { entry: null } }).includes('authors'));
+});
+
+test('a new entry can start with a date, and a copy is as private as what it came from', () => {
+  const me = { person: { entry: 'colin' } }, c = { kind: 'page', fields: [{ name: 'title' }, { name: 'published' }, { name: 'authors', multiple: true }] };
+  assert.match(newEntry(c, me, { on: '2027-01-05' }), /published: "?2027-01-05"?\n/); assert.ok(!newEntry(c, me, { on: 'x\nvisibility: public' }).includes('published')); assert.ok(!newEntry({ kind: 'page', fields: [] }, me, { on: '2027-01-05' }).includes('published'));
+  const was = '---\ntitle: Fog\npublished: 2026-01-01\nDraft: true\nauthors: [ada, cleo]\neditors: [mia]\nformerly: [mist]\nvisibility: members\ntags: [night]\n# kept\nmood: "grey"\n---\nHello.\n\n{only curators}\nMore.\n{end only}\n';
+  assert.equal(copyOf(c, was, me), '---\ntitle: Copy of Fog\nauthors: [colin]\nvisibility: members\ntags: [night]\n# kept\nmood: "grey"\n---\nHello.\n\n{only curators}\nMore.\n{end only}\n');
+  for (const bad of ['---\ntitle: Fog\nvisibility: {a: b}\n---\nx\n', '---\ntitle: Fog\n"visibility": members\n---\nx\n']) assert.throws(() => copyOf(c, bad, me), /can't be copied/);
 });
 
 test('who can read it, and who may edit it, are chosen from the site\'s own groups and people', () => {

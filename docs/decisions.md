@@ -340,6 +340,12 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     asked for, scrambled together with a secret key (`VISITOR_KEY`) that isn't in the database. The same visitor asking about two people leaves two marks
     that can't be matched. A mark is cleared within 15 minutes, by a clock on Cloudflare that runs every 5. That also clears unfinished
     sign-ins, which used to wait for the next one. Still possible: someone with five or more networks, or on the same one as the person.
+141. **The calendar shows a draft's own date as "Planned",** since it counts only once the draft is published. If something on the site has a draft with
+    another date, it's on both days. Dates are in UTC, as they are for publishing. Everyone who can open the CMS has the calendar, with only the
+    entries they may open.
+142. **A copy is as private as what it came from,** including parts for some readers only. Its author is whoever makes it. The date, the old addresses, "also
+    edited by", and "feature on the front page" don't come along. Anyone who may open an entry may copy it, so a contributor can start from someone else's
+    article. The copy doesn't say where it came from.
 
 ## Still open
 

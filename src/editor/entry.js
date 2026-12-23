@@ -11,12 +11,28 @@ import { BUILT_IN } from '../content/menu.js';
 export const slugFrom = title => title.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
 
 /** A new entry's text: its fields' defaults, and its writer as an author where the collection has authors. */
-export function newEntry(collection, me) {
+export function newEntry(collection, me, { on } = {}) {
   const values = {};
   for (const f of collection.fields) if (f.default !== undefined && f.name !== 'body') values[f.name] = f.default;
   const authors = collection.fields.find(f => f.name === 'authors' || f.name === 'author');
   if (authors && me.person.entry) values[authors.name] = authors.multiple ? [me.person.entry] : me.person.entry;
+  if (/^\d{4}-\d\d-\d\d$/.test(on ?? '') && collection.fields.some(f => f.name === 'published')) values.published = on;
   return collection.kind === 'data' ? writeYaml('', values) : writeFrontMatter('', values);
+}
+
+/**
+ * A new entry made from another one's text. It's as restricted as the one it came from. What belongs to that one alone is left
+ * out: its date, whether it's held back, its old addresses, and who may edit it. Its author is whoever makes the copy.
+ */
+export function copyOf(collection, text, me) {
+  const { frontMatter, body } = splitFrontMatter(text), { values, order, stray } = readFrontMatter(frontMatter), changes = {};
+  if (stray !== null || (order.includes('visibility') && !('visibility' in values))) throw new Error('This can\'t be copied until its front matter is put right, since who may read it isn\'t clear.');
+  for (const k of order) if (['published', 'draft', 'trashed', 'formerly', 'editors', 'featured'].includes(k.toLowerCase())) changes[k] = undefined;
+  for (const f of collection.fields) if (f.name === 'draft' && f.default !== undefined) changes.draft = f.default;
+  const authors = collection.fields.find(f => f.name === 'authors' || f.name === 'author');
+  if (authors && me.person.entry) changes[authors.name] = authors.multiple ? [me.person.entry] : me.person.entry;
+  if (values.title) changes.title = `Copy of ${values.title}`;
+  return writeFrontMatter(frontMatter, changes) + body;
 }
 
 /** The collection's fields, with real choices for those cms.inator gives meaning to: `visibility`, `editors`, and the site's `menu`. */
@@ -152,7 +168,8 @@ export function mountEntry(root, o) {
       return b;
     };
     const more = list.filter(a => MORE.includes(a));
-    const menu = more.length && el('details', { class: 'cms-more' }, el('summary', {}, 'More'), el('div', {}, ...more.map(button)));
+    const copy = slug && o.collection.create && !data && el('a', { href: `/cms/new/${encodeURIComponent(o.collection.name)}?from=${encodeURIComponent(slug)}` }, 'Start a copy');
+    const menu = (more.length || copy) && el('details', { class: 'cms-more' }, el('summary', {}, 'More'), el('div', {}, ...(copy ? [copy] : []), ...more.map(button)));
     if (menu) menu.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { e.preventDefault(); menu.open = false; menu.querySelector('summary').focus(); } });
     moves.replaceChildren(...(o.address ? [el('a', { href: o.address }, 'View')] : []), ...list.filter(a => !MORE.includes(a)).map(button), ...(menu ? [menu] : []));
   }
@@ -269,6 +286,7 @@ export function mountEntry(root, o) {
   draw(base); showHeading(); showPictures(); showPr(); showMoves(); showNotes(o.notes ?? [], o.mayNote);
   if (mayEdit) {
     saveButton.addEventListener('click', save); document.addEventListener('keydown', onKey); addEventListener('beforeunload', onLeave);
+    if (address && values()[leadName()]) address.value = slugFrom(String(values()[leadName()]));   // a copy has a title already
     if (address) address.addEventListener('input', () => { slugTouched = true; addressError.hidden = true; });
     const kept = store.get();
     if (kept && typeof kept.text === 'string' && kept.text !== base) {

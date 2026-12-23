@@ -5,7 +5,7 @@
      export const scripts = ['/cms/app/draft/blocks/citation.js']      loaded first, in this order
      export const works = [{ id, note, title, reference, url }]        what public pages show for a citation */
 import { mountEditor, renderArticle } from '../draft/editor/editor.js';
-import { mountEntry, newEntry } from './entry.js';
+import { copyOf, mountEntry, newEntry } from './entry.js';
 import { ask } from './ask.js';
 import { asStored, readyPicture } from './pictures.js';
 import { cropPicture } from './crop.js';
@@ -24,7 +24,8 @@ try {
   if (!me.person.name) throw new Error('Add your name on your account page first, so your edits carry it.');
   if (!slug && !me.may.includes('edit-others') && !me.person.entry) throw new Error('Ask an admin to link your account to your page first, so new entries can have you as their author.');
   if (!slug && !collection.create) throw new Error(`You can't add new entries to ${collection.label}.`);
-  const entry = slug ? await ask(at(slug)) : { text: newEntry(collection, me), sha: null, mayEdit: true, pr: null };
+  const asked = new URLSearchParams(location.search), from = !slug && asked.get('from');
+  const entry = slug ? await ask(at(slug)) : { text: from ? copyOf(collection, (await ask(at(from))).text, me) : newEntry(collection, me, { on: asked.get('on') }), sha: null, mayEdit: true, pr: null };
   const host = await fetch('/cms/host.js', { method: 'HEAD' }).then(r => r.ok) ? await import('/cms/host.js') : {};
   for (const src of host.scripts ?? []) await load(src);
   root.replaceChildren();
