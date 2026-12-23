@@ -13,6 +13,7 @@ import { tangled } from '../content/tangled.js';
 import { hasWordsOf } from '../content/leaks.js';
 import { figuresIn } from '../content/figure.js';
 import { acceptText, creditText } from '../content/credit.js';
+import { markArrivals, placeArrivals } from '../content/arrivals.js';
 import { findUnfinished, longTexts, placesIn } from '../content/check.js';
 import { blobSha, PublishRefused, SaveConflict, toBase64 } from './github.js';
 import { copyFile } from './export.js';
@@ -389,8 +390,9 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const found = await savesOf(me, at, true), saves = found.saves.reverse(), texts = found.texts.reverse(), body = t => (t === null ? '' : splitFrontMatter(t).body);
     if (texts.at(-1) !== now.text) { saves.push({ by: 'Unknown', at: null }); texts.push(now.text); }   // saved while we looked, say
     const bodies = texts.map(body), decisions = await activity?.decisions({ collection: name, slug }) ?? [];
+    const revisions = await Promise.all(texts.map(t => t !== null && blobSha(t))), places = await activity?.arrivals(revisions) ?? [];
     return { versions: saves.map(({ by, at }) => ({ by, at })), all: saves.length < 100,
-      ...acceptText(creditText(bodies), { decisions, bodies, revisions: await Promise.all(texts.map(t => t !== null && blobSha(t))), times: saves.map(v => Date.parse(v.at)) }) };
+      ...acceptText(markArrivals(creditText(bodies), bodies, places), { decisions, bodies, revisions, times: saves.map(v => Date.parse(v.at)) }) };
   }
 
   /**
@@ -456,7 +458,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { name: `${slug}-${saved.id.slice(0, 7)}${mine.gate ? `-${mine.gate.id}` : ''}.html`, body };
   }
 
-  async function save(me, name, slug, { text, sha, restore, pictures = [] }, { ours = false } = {}) {
+  async function save(me, name, slug, { text, sha, restore, pictures = [], arrived = [] }, { ours = false } = {}) {
     const at = locate(name, slug), back = [];
     if (restore !== undefined) {
       if (text !== undefined || typeof restore !== 'string') throw new Refused('Send either a text or a version to restore.');
@@ -505,6 +507,10 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (restore === undefined) await mayUse(me, picturesOf(text).filter(p => !added.files.some(f => f.address === p) && !before.some(v => v.pictures.includes(p))));
     const saved = await repository.save({ ...at, text, pictures: [...added.files, ...back], sha, message: `${restore ? 'Restore' : now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`, trailer: restore ? `Restored-from: ${restore}` : '',
       author: { name: me.person.name, email: authorEmail(me.person.id) }, body: `Saved on the site by ${me.person.name.replace(/[@#<>[\]()*_`]/g, '')}.` });
+    if (restore === undefined && Array.isArray(arrived)) {
+      const lasting = arrived.map(a => (typeof a?.text === 'string' ? { ...a, text: Object.entries(added.renamed).reduce((t, [from, to]) => t.replaceAll(from, to), a.text) } : a));
+      await activity?.arrived(saved.sha, placeArrivals(lasting, splitFrontMatter(text).body, now.text ?? ''));
+    }
     if (saved.created) await notes?.close(at);   // they were about the last draft, wherever it ended
     if (saved.created && !ours) await noted(me, 'start', at.collection, slug);
     return { sha: saved.sha, pr: saved.pr, created: saved.created, ...(added.files.length && { text, renamed: added.renamed }), actions: (await open(me, name, slug).catch(() => null))?.actions ?? [] };

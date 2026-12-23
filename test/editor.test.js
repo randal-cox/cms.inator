@@ -25,7 +25,7 @@ const leaving = e => e.page.window.dispatch('beforeunload').defaultPrevented;
 test('saving sends the whole file, with only what was changed changed', async t => {
   const e = open(t); assert.equal(e.api.text, TEXT); assert.equal(leaving(e), false);
   e.type('.di-lead', 'Fog, again'); e.body.text += 'More.\n'; e.second(); assert.match(e.status(), /kept in this browser/); assert.equal(leaving(e), true);
-  await e.press('Save'); assert.deepEqual(e.sent, [['---\ntitle: Fog, again\n# kept\nmood: "grey"\n---\nHello.\nMore.\n', 'a1', 'fog']]);
+  await e.press('Save'); assert.deepEqual(e.sent, [['---\ntitle: Fog, again\n# kept\nmood: "grey"\n---\nHello.\nMore.\n', 'a1', 'fog', []]]);
   assert.equal(e.status(), 'Saved'); assert.equal(leaving(e), false); assert.deepEqual(e.kept(), []); assert.match(e.page.root.querySelector('.cms-pr').textContent, /Draft \(#7\)/);
   e.body.text += 'x'; await e.press('Save'); assert.equal(e.sent[1][1], 's1', 'the next save names the revision this one made');
   await e.press('Save'); assert.equal(e.sent.length, 2); assert.match(e.status(), /Nothing has changed/);
@@ -46,7 +46,7 @@ test('a new entry: its address follows its title, and typing after the first sav
   const e = open(t, { slug: '', text: '', sha: null }); e.type('.di-lead', 'A Fine Day!'); assert.equal(e.page.root.querySelector('#cms-slug').value, 'a-fine-day');
   e.type('#cms-slug', 'fine'); e.type('.di-lead', 'A Fine Day'); assert.equal(e.page.root.querySelector('#cms-slug').value, 'fine', 'until it\'s been changed by hand');
   e.second(); assert.deepEqual(e.kept().map(k => k[0]), ['articles/']);
-  await e.press('Save'); assert.deepEqual(e.sent[0].slice(1), [null, 'fine']); assert.deepEqual(e.saved, ['fine']); assert.deepEqual(e.kept(), []);
+  await e.press('Save'); assert.deepEqual(e.sent[0].slice(1), [null, 'fine', []]); assert.deepEqual(e.saved, ['fine']); assert.deepEqual(e.kept(), []);
   e.body.text = 'After the save'; e.second(); assert.deepEqual(e.kept().map(k => k[0]), ['articles/fine']); e.api.close();
   // Another new entry isn't offered it, and this one is.
   const next = open(t, { slug: '', text: '', sha: null, storage: e.storage }); assert.equal(next.notice(), null); next.api.close();
@@ -162,4 +162,30 @@ test('a chosen entry is a link to its own page, in a new tab, where this person 
   const links = e.all('a').filter(a => a.getAttribute('target') === '_blank' && a.getAttribute('href').startsWith('/cms/edit/'));
   assert.deepEqual(links.map(a => [a.textContent, a.getAttribute('href'), a.getAttribute('rel')]), [['Ada', '/cms/edit/people/ada', 'noopener'], ['Night', '/cms/edit/topics/night%20%26%20day', 'noopener']]);
   assert.ok(e.all('.di-none').some(n => n.textContent === 'Everyone')); assert.equal(leaving(e), false);
+});
+
+/** An editor with a cursor, as draft.inator's is: insert() replaces the selection, or goes in at `at`. */
+function typing() {
+  let v = '', heard = {}; const b = { sel: [0, 0], get text() { return v; }, set text(t) { v = t; heard.change?.({ text: v, source: 'api' }); }, on: (type, fn) => { heard[type] = fn; },
+    insert(s, { at } = {}) { const [x, y] = at == null ? b.sel : [at, at]; v = v.slice(0, x) + s + v.slice(y); b.sel = [x + s.length, x + s.length]; heard.change?.({ text: v, source: 'insert' }); return { start: x, end: x + s.length }; },
+    paste(s) { const x = b.sel[0]; b.insert(s); heard.provenance({ kind: 'paste', text: s, range: { start: x, end: x + s.length }, detail: {} }); } };
+  return b;
+}
+const parted = t => { const text = typing(), e = open(t, { collection: { ...articles, address: '/articles/{slug}/' }, site: { me: { person: { id: 'p_1' } }, people: 'people', groups: [{ slug: 'members', label: 'Members', gate: '/members/' }], entries: { articles: [] } }, text: '---\ntitle: T\n---\nHello there, everyone.\n\nThe end.\n', draft: { mountEditor: (host, x) => { text.text = x.text; return text; }, renderArticle: () => ({ html: '' }) } }); return { ...e, text, add: () => e.press('Add a part at the cursor') }; };
+
+test('a part for some readers goes in at the cursor, on lines of its own', async t => {
+  const e = parted(t); e.text.sel = [24, 24]; await e.add();
+  assert.equal(e.text.text, 'Hello there, everyone.\n\n{only members}\n\nWhat Members read here.\n\n{otherwise}\n\nWhat everyone else reads here.\n\n{end only}\n\nThe end.\n');
+  e.text.sel = [50, 50]; const was = e.text.text; await e.add(); assert.equal(e.text.text, was, 'not inside another'); assert.match(e.status(), /can't go inside another/);
+});
+
+test('or around what\'s selected, and nothing selected is lost', async t => {
+  const e = parted(t); e.text.sel = [6, 11]; await e.add();
+  assert.match(e.text.text, /^Hello \n\n\{only members\}\n\nthere\n\n\{end only\}\n\n, everyone\.\n\nThe end\.\n$/); assert.match(e.status(), /only for Members|kept in this browser/);
+});
+
+test('what\'s pasted is said with the save, and survives a reload before it', async t => {
+  const long = 'Words from another place, more than five of them.', e = parted(t); e.text.sel = [24, 24]; e.text.paste(long + ' '); e.second();
+  assert.deepEqual([...e.storage.all.values()].map(v => JSON.parse(v).arrived), [[{ kind: 'paste', text: long }]]);
+  await e.press('Save'); assert.deepEqual(e.sent[0][3], [{ kind: 'paste', text: long }]);
 });

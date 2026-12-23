@@ -25,6 +25,18 @@ export function createActivity({ db, now = Date.now }) {
       return (await q(`SELECT l.action, a.name AS by, l.at, l.revision FROM content_log l LEFT JOIN people a ON a.id = l.actor
         WHERE l.collection = ? AND l.slug = ? AND l.revision IS NOT NULL AND l.action IN ('approve', 'return', 'publish') ORDER BY l.id`, collection, slug).all()).results;
     },
+    /** Note where words that weren't typed are in a version just saved: [{ kind, start, end }]. As above, failing to mustn't undo the save. */
+    async arrived(revision, places) {
+      if (!places.length) return;
+      try {
+        await q(`INSERT OR IGNORE INTO arrivals (revision, start_at, end_at, kind) SELECT ?, value ->> 'start', value ->> 'end', value ->> 'kind' FROM json_each(?)`, revision, JSON.stringify(places)).run();
+      } catch (e) { console.error('cms.inator: this was saved, but what was pasted in wasn\'t noted:', e?.message); }
+    },
+    /** What was noted of each of these versions, in the same order. */
+    async arrivals(revisions) {
+      const { results } = await q('SELECT revision, start_at AS start, end_at AS end, kind FROM arrivals WHERE revision IN (SELECT value FROM json_each(?)) ORDER BY start_at', JSON.stringify(revisions.filter(Boolean))).all();
+      return revisions.map(r => results.filter(x => x.revision === r).map(({ kind, start, end }) => ({ kind, start, end })));
+    },
     /** One page, newest first. `show`: 'people', 'content', or both. */
     async list({ show = '', page = 1 } = {}) {
       const from = { people: PEOPLE, content: CONTENT }[show] ?? `${PEOPLE} UNION ALL ${CONTENT}`;

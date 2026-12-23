@@ -6,6 +6,8 @@ import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { checkDetails, drawDetails } from './details.js';
 import { BUILT_IN, SERIES } from '../content/menu.js';
+import { watchArrivals } from '../content/arrivals.js';
+import { readPassages } from '../content/passages.js';
 
 /** An address made from a title: "Reading the tide!" → "reading-the-tide". */
 export const slugFrom = title => title.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
@@ -83,6 +85,7 @@ const el = (tag, attrs = {}, ...kids) => {
 export function mountEntry(root, o) {
   const data = o.collection.kind === 'data', { mayEdit } = o;
   let { slug, sha, pr } = o, base = o.text, saving = false, parts, panel, article = null, slugTouched = false, conflict = false, offered = false;
+  const arrivals = watchArrivals();
   const isNew = sha === null, split = t => (data ? { frontMatter: t, body: '' } : splitFrontMatter(t));
   // By the address it has now: a new entry gets one at its first save.
   const key = () => `cms:${o.site.me.person.id}:${o.collection.name}/${slug}`, storage = o.storage ?? null;
@@ -138,17 +141,22 @@ export function mountEntry(root, o) {
     [...pictureList.querySelectorAll('button')].find(b => b.getAttribute('data-path') === to)?.focus();
   }
   fields.append(pictures);
-  // Parts for some readers. draft.inator has no way to put text at the cursor from outside, so a new part goes at the end.
+  // Parts for some readers, at the cursor or around what's selected.
   const gated = (o.site.groups ?? []).filter(g => g.gate);
   if (mayEdit && !data && o.collection.address && gated.length) {
-    const who = el('select', { id: 'cms-only' }, ...gated.map(g => el('option', { value: g.slug }, g.label))), add = el('button', { type: 'button' }, 'Add a part at the end'), sample = el('pre'), showSample = () => { sample.textContent = `{only ${who.value || gated[0].slug}}\n…\n{otherwise}\n…\n{end only}`; };
+    const who = el('select', { id: 'cms-only' }, ...gated.map(g => el('option', { value: g.slug }, g.label))), add = el('button', { type: 'button' }, 'Add a part at the cursor'), sample = el('pre'), showSample = () => { sample.textContent = `{only ${who.value || gated[0].slug}}\n…\n{otherwise}\n…\n{end only}`; };
     who.addEventListener('change', showSample); showSample();
     add.addEventListener('click', () => {
       if (saving) { say('Wait for the save to finish, then try again.'); return; }
-      const label = gated.find(g => g.slug === who.value).label, now = whole();
-      draw(`${now.replace(/\s*$/, '')}\n\n{only ${who.value}}\n\nWhat ${label} read here.\n\n{otherwise}\n\nWhat everyone else reads here.\n\n{end only}\n`); check(); say('Added at the end of the text');
+      // insert() replaces what's selected, without saying what that was. So take it out first, and put it back inside the part.
+      const { label, slug: group } = gated.find(g => g.slug === who.value) ?? gated[0], was = article.text, { start } = article.insert(''), after = article.text, picked = was.slice(start, start + was.length - after.length);
+      const before = after.slice(0, start), rest = after.slice(start);
+      article.insert(`${!before.trim() || /\n\s*\n$/.test(before) ? '' : '\n\n'}{only ${group}}\n\n${picked.trim() || `What ${label} read here.`}${picked.trim() ? '' : '\n\n{otherwise}\n\nWhat everyone else reads here.'}\n\n{end only}${/^\s*\n\s*\n/.test(rest) ? '' : rest.trim() ? '\n\n' : '\n'}`, { at: start });
+      const { problem } = readPassages(article.text);
+      if (problem && !readPassages(was).problem) { article.text = was; check(); say('A part can\'t go inside another one. Put the cursor outside it, then try again.', 'cms-bad'); return; }
+      check(); say(picked.trim() ? `What you selected is now only for ${label}. Everyone else gets the page without it` : 'Added at the cursor');
     });
-    fields.append(el('details', { class: 'cms-access cms-only' }, el('summary', {}, 'Parts for some readers only'), el('p', {}, 'Put lines like these around part of the text. Everyone else gets the page without it, or with what comes after {otherwise}, which you can leave out. Only people in the group, and this entry\'s authors, will be able to open it here.'),
+    fields.append(el('details', { class: 'cms-access cms-only' }, el('summary', {}, 'Parts for some readers only'), el('p', {}, 'Put lines like these around part of the text, or select that part and use the button. Everyone else gets the page without it, or with what comes after {otherwise}, which you can leave out. Only people in the group, and this entry\'s authors, will be able to open it here.'),
       el('p', { class: 'cms-only-for' }, el('label', { for: 'cms-only' }, 'For'), who, add), sample));
   }
   if (access) fields.append(access);
@@ -234,12 +242,15 @@ export function mountEntry(root, o) {
       change(fm) { parts.frontMatter = fm; if (isNew && !slugTouched && !slug) address.value = slugFrom(String(values()[leadName()] ?? '')); check(); } });
     if (data) return;
     if (!mayEdit) { const a = el('article', { class: 'di-article ' + (o.editorOptions?.previewClass ?? '') }); a.innerHTML = o.draft.renderArticle(parts.body, o.editorOptions).html; text.classList.add('di-editor', 'cms-read'); text.replaceChildren(a); return; }
-    if (article) article.text = parts.body;
-    else article = o.draft.mountEditor(text, { ...o.editorOptions, label: 'Text', text: parts.body, storageKey: null });
+    if (article) { article.text = parts.body; return; }
+    article = o.draft.mountEditor(text, { ...o.editorOptions, label: 'Text', text: parts.body, bodyOnly: true, storageKey: null });
+    arrivals.changed(parts.body);
+    article.on?.('change', ({ text: now }) => { arrivals.changed(now); check(); }); article.on?.('provenance', p => { arrivals.add(p); seen = null; check(); });   // it comes after its change, so keep the text again with this
   }
 
-  // draft.inator doesn't say when its text changes, so look once a second; reading it is cheap.
+  // The text says when it changes, but the longer fields' own editors don't yet pass that on. So look once a second too; reading it is cheap.
   let seen = null;
+  const arrivedIn = () => (article ? arrivals.arrived(article.text) : []);
   function check() {
     if (saving || !mayEdit) return;
     showPictures();
@@ -247,7 +258,7 @@ export function mountEntry(root, o) {
     seen = now;
     if (now === base) { if (!offered) store.set(null); say(sha ? 'Saved' : ''); return; }
     // An older unsaved copy is on offer: don't write over it until that's answered.
-    say(!offered && store.set({ text: now, sha, at: Date.now() }) ? 'Not saved yet (kept in this browser)' : 'Not saved yet');
+    say(!offered && store.set({ text: now, sha, at: Date.now(), arrived: arrivedIn() }) ? 'Not saved yet (kept in this browser)' : 'Not saved yet');
   }
   const timer = setInterval(check, 1000);
 
@@ -267,7 +278,7 @@ export function mountEntry(root, o) {
     }
     saving = true; saveButton.setAttribute('aria-disabled', 'true'); say('Saving…');
     try {
-      const to = slug || address.value.trim(), r = await o.save(now, sha, to);
+      const to = slug || address.value.trim(), r = await o.save(now, sha, to, arrivedIn());
       store.set(null); slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; conflict = false; notice.hidden = true;
       if (address) address.readOnly = true;
       if (r.renamed) { let t = whole(); for (const [from, to_] of Object.entries(r.renamed)) t = t.replaceAll(from, to_); draw(t); }   // and anything typed meanwhile stays
@@ -276,7 +287,7 @@ export function mountEntry(root, o) {
     } catch (e) {
       say('Not saved', 'cms-bad');
       conflict = !!e.conflict;
-      if (conflict) ask(e.message, ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now() }); api.close(); location.reload(); }]);
+      if (conflict) ask(e.message, ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now(), arrived: arrivedIn() }); api.close(); location.reload(); }]);
       else ask(e.message);
       return false;
     } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || !notice.hidden) say('Not saved', 'cms-bad'); }
@@ -299,7 +310,7 @@ export function mountEntry(root, o) {
       const answer = () => { offered = false; notice.hidden = true; seen = null; };
       const when = new Date(kept.at).toLocaleString();
       ask(kept.sha === sha ? `You have unsaved work here from ${when}.` : `You have unsaved work here from ${when}, and this entry has been saved since. Restoring yours and saving will replace what's here now.`,
-        ['Restore it', () => { answer(); draw(kept.text); check(); }], ['Discard it', () => { answer(); store.set(null); check(); }]);
+        ['Restore it', () => { answer(); arrivals.load(kept.arrived); draw(kept.text); check(); }], ['Discard it', () => { answer(); store.set(null); check(); }]);
     }
   } else say(o.trashed ? 'In the trash. Take it out to change it.' : 'You can read this, but not change it.');
   // The page opened again after a move: say how it went, and start the keyboard at the top, which reads it out.

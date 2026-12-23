@@ -2,6 +2,7 @@
    saves the old text as a new version, so nothing is ever taken out of the history. */
 import { splitFrontMatter } from '../content/frontmatter.js';
 import { readFrontMatter, readYaml } from '../content/yaml.js';
+import { ARRIVED } from '../content/arrivals.js';
 import { compareFields, compareText } from '../content/compare.js';
 import { relationOptions } from './details.js';
 import { ask } from './ask.js';
@@ -78,7 +79,7 @@ try {
     if (mine !== turn) return;
     const { versions: saves, paragraphs, all, decisions } = credit, on = t => new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium' }), person = r => saves[r.from].by, names = [...new Set(paragraphs.flat().filter(r => r.text.trim()).map(person))];
     const mark = name => 'w-' + names.indexOf(name) % 6, words = name => paragraphs.flat().filter(r => person(r) === name).reduce((n, r) => n + (r.text.match(/[\p{L}\p{N}'’]+/gu)?.length ?? 0), 0), total = names.reduce((n, x) => n + words(x), 0);
-    status.textContent = `Who saved each part of the text as it is now. They may not have composed it: words can be pasted in.${decisions.length ? ' Approvals and publishing are the first on record for each part. It may have been on the site before that.' : ''}${all ? '' : ' Only the latest versions were looked through, so the oldest name may stand for others.'}`;
+    status.textContent = `Who saved each part of the text as it is now. They may not have composed it.${paragraphs.flat().some(r => r.arrived) ? ' Where the editor saw words arrive by pasting or from a file, it says so. Nothing said means it isn\'t known.' : ''}${decisions.length ? ' Approvals and publishing are the first on record for each part. It may have been on the site before that.' : ''}${all ? '' : ' Only the latest versions were looked through, so the oldest name may stand for others.'}`;
     const key = el('div', { class: 'h-key', role: 'group', 'aria-label': 'Show one person\'s words' }, ...names.map(n => el('button', { type: 'button', class: mark(n), 'aria-pressed': String(only === n), on: () => { only = only === n ? null : n; drawWho(mine).then(() => shown.querySelectorAll('.h-key button')[names.indexOf(n)]?.focus()); } }, `${n}, ${words(n)} ${words(n) === 1 ? 'word' : 'words'} (${total ? Math.round(100 * words(n) / total) : 0}%)`)));
     shown.replaceChildren(names.length ? key : el('p', {}, 'There\'s no text yet.'), ...paragraphs.map(p => {
       const by = new Map(); for (const r of p) if (r.text.trim()) by.set(person(r), Math.max(by.get(person(r)) ?? 0, r.from));
@@ -87,7 +88,8 @@ try {
         const found = pieces.map(r => r.accepted.find(n => decisions[n].action === action)), which = [...new Set(found.filter(n => n !== undefined))], does = { approve: 'pproved', publish: 'ublished' }[action];
         return which.map(n => `${which.length > 1 || found.includes(undefined) ? `Partly ${action === 'approve' ? 'a' : 'p'}` : action === 'approve' ? 'A' : 'P'}${does} by ${decisions[n].by ?? 'someone who has left'}, ${on(decisions[n].at)}`);
       });
-      return el('div', { class: 'h-para' }, el('p', {}, ...p.map(r => el('span', { class: [mark(person(r)), only && person(r) !== only && 'h-faint'].filter(Boolean).join(' '), title: label(saves[r.from]) }, r.text))), el('p', { class: 'h-by' }, [...by].map(([n, i]) => (saves[i].at ? `${n}, ${on(saves[i].at)}` : n)).concat(took).join(' · ')));
+      const kinds = [...new Set(pieces.filter(r => r.arrived).map(r => r.arrived.kind))], came = kinds.length ? [`${pieces.every(r => r.arrived?.all) ? '' : 'Partly '}${kinds.map((k, i) => (i || !pieces.every(r => r.arrived?.all) ? ARRIVED[k].toLowerCase() : ARRIVED[k])).join(', ')}`] : [];
+      return el('div', { class: 'h-para' }, el('p', {}, ...p.map(r => el('span', { class: [mark(person(r)), only && person(r) !== only && 'h-faint'].filter(Boolean).join(' '), title: label(saves[r.from]) }, r.text))), el('p', { class: 'h-by' }, [...by].map(([n, i]) => (saves[i].at ? `${n}, ${on(saves[i].at)}` : n)).concat(came, took).join(' · ')));
     }));
   }
 

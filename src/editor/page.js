@@ -54,10 +54,10 @@ try {
       const to = upload(cut.file); cuts.set(to, { from, source, turns: cut.turns, box: cut.box });
       return to;
     } };
-  async function save(text, sha, to) {
+  async function save(text, sha, to, arrived = []) {
     const mine = folder ? picturesIn(text, folder).filter(p => waiting.has(p)) : [], pictures = [];
     for (const path of mine) pictures.push({ path, data: await readyPicture(waiting.get(path)) });
-    const r = await ask(at(to), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, sha, ...(pictures.length && { pictures }) }) });
+    const r = await ask(at(to), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, sha, ...(pictures.length && { pictures }), ...(arrived.length && { arrived }) }) });
     for (const [from, lasting] of Object.entries(r.renamed ?? {})) {
       const url = forms.assets[from], named = i => i.path === from;
       forms.assets[lasting] = url; files.set(lasting, files.get(from)); waiting.delete(from);   // the file stays at hand, as the page may not read it back from `url`

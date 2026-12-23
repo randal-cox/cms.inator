@@ -5,6 +5,7 @@ import { CITE, readCite } from './cite.js';
 import { FIGURE, readFigure } from './figure.js';
 import { prose, readNotes, usesIn } from './footnotes.js';
 import { readPassages, textFor } from './passages.js';
+import { REF, tableProblems } from './tables.js';
 
 const LEFT = /\b(?:TODO|TKTK|TK|FIXME|XXX)\b|\blorem ipsum\b|\[citation needed\]/iu, SHOUTED = /^(?:tk|todo|xxx)$/i;
 const decode = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, n) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[n]));
@@ -50,8 +51,11 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
       for (const [, n] of prose(text).matchAll(/^ {0,3}\[\^([^\]\s[]+)\]:.*\n(?! {4}|\t|[ \t]*(?:\n|$)| {0,3}(?:\[\^|[{`~]))/gm)) say(`The note [^${n}] goes on to another line, which is shown in the text instead. Start that line with four spaces.`);
     }
     for (const f of figures) if (/\[\^/.test(f.caption ?? '')) say(`The picture "${called(f.src)}" has a footnote in its caption, which won't work there. Put it in the text.`);
+    // A mention has to work for each reader: what it points at may be in a part they don't get.
+    for (const text of problem ? [body] : [textFor(body, () => false), textFor(body, () => true)]) tableProblems(text).forEach(say);
+    const sample = /^What (?:everyone else reads|.{1,80} read) here\.$/m.exec(body); if (sample) say(`"${sample[0]}" is still in the text, from when that part was added.`);
     if (render) {
-      const html = String(render(body.replace(FIGURE, (_, inside) => `\n\n${readFigure(inside).caption ?? ''}\n\n`).replace(CITE, ''))).replace(/<(code|pre)\b[\s\S]*?<\/\1>/g, ' ');
+      const html = String(render(body.replace(FIGURE, (_, inside) => `\n\n${readFigure(inside).caption ?? ''}\n\n`).replace(CITE, '').replace(REF, ''))).replace(/<(code|pre)\b[\s\S]*?<\/\1>/g, ' ');
       for (const [tag] of html.matchAll(/<img\b[^>]*>/g)) if (!attr(tag, 'alt')?.trim()) say(`The picture "${called(attr(tag, 'src') ?? '')}" has no description, for people who can't see it.`);
       const left = leftToDo(bare(html)); if (left) say(`"${left}" is still in the text.`);
       const heads = [...html.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/g)].map(m => ({ level: Number(m[1]), text: bare(m[2]) }));

@@ -353,7 +353,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     It was "wherever the note is written" until a review on 23 December found several ways of writing one that made it public. A note nothing uses
     isn't on the page, and the writer is told. The writer is also told about a note that isn't read as one, and about public text that uses a note
     inside a private part.
-145. **draft.inator is copied without Tidy view for now** (at 5689a5c since 160). Tidy view (citations and figures as chips) needs CodeMirror, 280 KB that would
+145. **draft.inator is copied without Tidy view for now** (at 28c856e since 163). Tidy view (citations and figures as chips) needs CodeMirror, 280 KB that would
     be copied in here too. A new dependency is Randal's call. The plain text box works as before.
 146. **A series is its own entry, which lists its articles in order.** Whoever may edit others' work can start one, as with tags. An article's page says
     which part it is, and leads to the parts before and after instead of the articles published around it. A site without a `series` collection
@@ -404,6 +404,18 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     line shows as written.
 162. **Printing an article prints the article:** no menus, tags, or suggestions, in dark ink whatever the reader's theme. Its sources stay.
 
+163. **The newest draft.inator is in** (28c856e): tables with titles, captions, and styles; a Proofread view; and the events a site needs.
+164. **Tables show on the public pages as draft.inator describes them.** One with a title or a label is numbered, in order. `{ref tab:tides}` reads
+    "Table 2" and links to it, and `{ref fig:mask}` does the same for a picture with a label. Numbers are counted in what each reader gets, so a
+    hidden table never leaves a gap. The check before publishing points out a mention of nothing, a label used twice, and a broken table.
+    Equations still aren't drawn: that needs KaTeX. A host site's own templates need to handle `{table}` and `{ref}` too, KR's included.
+165. **A part for some readers goes in at the cursor,** or around what's selected. Around a selection there's no `{otherwise}`, so nothing meant to
+    be replaced is published by accident. Where it can't be avoided, the check before publishing points out the sample words.
+166. **History says which words were pasted, dragged in, or read from a file** (PRD 6a). Only places in an exact saved version are kept, in the
+    database: not the words again, nor where they came from, nor who (the save says that). Fewer than five words don't count, nor does text moved
+    within the entry. It's what one browser reported, so no mark means "not known". Proofread and imported citations aren't marked, since the
+    editor reports those with the writer's own words mixed in. The word "pasted" is a fact, not a judgement: it's shown only in History.
+
 ## Still open
 
 - **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the
@@ -412,13 +424,8 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 
 - **Tidy view:** may CodeMirror (MIT) be copied in, as draft.inator has done? See 145.
 
-- **From draft.inator (planned there, 23 Dec 2026):** a way to put text at the cursor, so a part for some readers can go where the writer is. For now it goes at the end.
-
 - **Miniflare for everyday testing?** Randal chose it (PRD, question 8). So far it runs only in `npm run rehearse`, from a copy that's
   already on the machine. Making it the usual simulator would add cms.inator's first dependency, for development only.
-
-- **From draft.inator (planned there too):** a signal when its text changes (we look once a second for now), and one when text is pasted or a suggestion is
-  taken, for the record of where words came from.
 
 - **A first real deployment,** to Randal's own Cloudflare account. Nothing here has run on the real services.
 - **The licence.** `yaml.js` came from draft.inator, which is MIT. This repository has none yet.

@@ -21,11 +21,15 @@ The small figures scattered over a chart are soundings: the depth at the lowest 
 2. Take away your draught.
 3. If what is left makes you nervous, wait an hour.
 
+He never wrote any of it down. {ref tab:folds} is what he told me, in the order he told it.
+
+{table label:tab:folds | title:"What the folds said" | caption:"As told in the harbour office, in the winter he stopped going out."}
 | Under the thumb | What it meant to him |
 | --- | --- |
 | A sharp fold | Deep water, keep going |
 | A soft fold | He'd been here too often |
 | A hole | The 2^nd^ buoy |
+{/table}
 
 ## The last fold
 

@@ -12,6 +12,7 @@ import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { CITE, createCite, citeThis } from '../content/cite.js';
 import { FIGURE, readFigure } from '../content/figure.js';
 import { withBreaks } from '../content/breaks.js';
+import { REF, idOf, namesIn, tableWords, withTables } from '../content/tables.js';
 import { readNotes, withNotes, wordsOf } from '../content/footnotes.js';
 import { longTexts } from '../content/check.js';
 import { tangled } from '../content/tangled.js';
@@ -22,7 +23,8 @@ const day = v => { const t = Date.parse(String(v ?? '')); return Number.isNaN(t)
 const said = longDate;
 const plain = md => md.replace(FIGURE, '').replace(/^[ \t]*(?:([-*_])[ \t]*)(?:\1[ \t]*){2,}$/gm, '').replace(/\s*\{[a-z][^}]*\}/g, '').replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[ \t]*(?:(?:#{1,6}|[-*+]|\d+[.)])[ \t]+|>[ \t]?)+/gm, ' ').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim();
 /** Markdown as plain words; with `most`, up to about that many characters, ending at a whole word. */
-const brief = (md, most = Infinity) => { const t = plain(wordsOf(md).replace(CITE, '')); return t.length <= most ? t : t.slice(0, most).replace(/\s+\S*$/, '') + '…'; };
+const brief = (md, most = Infinity) => { const t = plain(tableWords(wordsOf(md)).replace(CITE, '').replace(REF, (all, l) => namesIn([md]).get(l) ?? all)); return t.length <= most ? t : t.slice(0, most).replace(/\s+\S*$/, '') + '…'; };
+const MARKERS = new RegExp(`${CITE.source}|${REF.source}`, 'g');
 const many = (n, one, more = one + 's') => `${n} ${n === 1 ? one : more}`;
 const slugOf = s => s.replace(/<[^>]*>|&[^;]+;/g, '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
 
@@ -83,7 +85,7 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
     const wrong = problem ?? (knot ? `its text ${knot}` : null);
     if (wrong) { problems.push(`${e.collection.name}/${e.slug}: ${wrong}.`); continue; }
     // What goes in lists comes from the version with the least in it, since a list may have more readers than the page.
-    const words = sees => plain(wordsOf(textFor(e.entry.body, sees, (_, t) => wordsOf(t))).trim().replace(CITE, m => citing(m).text)), least = versions.length ? words(versions[0].sees) : '';
+    const words = sees => { const names = namesIn([textFor(e.entry.body, sees)]); return plain(tableWords(wordsOf(textFor(e.entry.body, sees, (_, t) => wordsOf(t)))).trim().replace(CITE, m => citing(m).text).replace(REF, (all, l) => names.get(l) ?? all)); }, least = versions.length ? words(versions[0].sees) : '';
     for (const { address, gate, sees } of versions) {
     const fuller = address === versions[0].address ? null : versions[0].address;
     // Each part for some readers only is set off by a pair of marks, for prose() to turn into a box. None of the text can have them.
@@ -140,24 +142,29 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
   const card = (a, level = 'h3') => html`<li class="card"><a class="pic" href="${a.address}" tabindex="-1" aria-hidden="true"><img src="${picture(a)}" alt="" loading="lazy"></a>${chips(a, 2)}<${trusted(level)}><a href="${a.address}">${a.title}</a></${trusted(level)}><p>${a.excerpt}</p>${byline(a)}</li>`;
   const cards = (list, level) => html`<ul class="cards">${list.map(a => card(a, level))}</ul>`;
 
-  /** Markdown to HTML, with its citations. `cites` gathers the works, by id. In code a marker stays as written, and in an attribute it's only words. */
-  function withCites(md, cites) {
+  /** One citation, or one mention of a table or picture, as { html, text, works }. A mention of nothing stays as written. */
+  function pointing(m, names) { const label = /^\{ref (.*)\}$/.exec(m)?.[1]; if (!label) return citing(m); const text = names.get(label); return { html: String(text ? html`<a class="ref-to" href="#${idOf(label)}">${text}</a>` : html`${m}`), text: text ?? m, works: [] }; }
+  /** Markdown to HTML, with its citations and mentions. `cites` gathers the works, by id. In code a marker stays as written, and in an attribute it's only words. */
+  function withCites(md, cites, names) {
     const found = [], mark = 'cite' + [...Array(99).keys()].find(n => !md.includes(`cite${n}x`)) + 'x', token = new RegExp(`${mark}(\\d+)x`, 'g');
-    const out = String(render(md.replace(CITE, m => `${mark}${found.push(m) - 1}x`)));
+    const out = String(render(md.replace(MARKERS, m => `${mark}${found.push(m) - 1}x`)));
     const as = (s, how) => s.replace(token, (_, n) => how(found[n]));
-    return as(out.replace(/<code\b[\s\S]*?<\/code>|<[^>]*>/g, m => as(m, x => String(html`${m.startsWith('<code') ? x : citing(x).text}`))), x => { const c = citing(x); for (const w of c.works) cites.set(w.id, w); return c.html; });
+    return as(out.replace(/<code\b[\s\S]*?<\/code>|<[^>]*>/g, m => as(m, x => String(html`${m.startsWith('<code') ? x : pointing(x, names).text}`))), x => { const c = pointing(x, names); for (const w of c.works) cites.set(w.id, w); return c.html; });
   }
 
+  /** One line of Markdown, such as a caption. */
+  function line(md, cites, names) { return trusted(withCites(md, cites, names).trim().replace(/^<p>([\s\S]*)<\/p>$/, '$1')); }
+
   /** Rendered text, with an id on each second-level heading, and the list of them. */
-  function figure(f, gate, cites) {
+  function figure(f, gate, cites, names) {
     const src = shown(f.src, gate), size = sizeIn(f.src), web = /^https?:\/\//.test(f.source ?? ''), about = [f.credit, f.licence].filter(Boolean).join(', ');
     if (!/^(\/(?!\/)|https:\/\/)/.test(src)) return '';
-    const caption = f.caption && trusted(withCites(f.caption, cites).trim().replace(/^<p>([\s\S]*)<\/p>$/, '$1'));
-    return String(html`<figure class="${['figure', f.align && `align-${f.align}`, f.width && `width-${f.width}`, f.wrap && 'wrap'].filter(Boolean).join(' ')}"${f.label && html` id="${f.label.replace(':', '-')}"`}><img src="${src}" alt="${f.alt ?? ''}"${size && html` width="${size.width}" height="${size.height}"`} loading="lazy">${(caption || about || f.source) && html`<figcaption>${caption} ${(about || f.source) && html`<small>${about}${f.source && html`${about && '. '}${web ? html`<a href="${f.source}">Source</a>` : f.source}`}</small>`}</figcaption>`}</figure>`);
+    const caption = f.caption && line(f.caption, cites, names), name = f.label && names.get(f.label);
+    return String(html`<figure class="${['figure', f.align && `align-${f.align}`, f.width && `width-${f.width}`, f.wrap && 'wrap'].filter(Boolean).join(' ')}"${f.label && html` id="${f.label.replace(':', '-')}"`}><img src="${src}" alt="${f.alt ?? ''}"${size && html` width="${size.width}" height="${size.height}"`} loading="lazy">${(caption || about || f.source || name) && html`<figcaption>${name && html`<strong>${name}.</strong> `}${caption} ${(about || f.source) && html`<small>${about}${f.source && html`${about && '. '}${web ? html`<a href="${f.source}">Source</a>` : f.source}`}</small>`}</figcaption>`}</figure>`);
   }
 
   function prose(text, gate = null) {
-    const heads = [], used = new Set(['its-sources']), cites = new Map();
+    const heads = [], used = new Set(['its-sources']), cites = new Map(), count = { tables: 0, seen: new Set() }, names = namesIn(text.split(/\uE000[^\uE002]*\uE002|\uE001/));
     // Each part for some readers is rendered by itself, so nothing around it, such as a list or a code block left open, can swallow where it ends.
     // Its footnotes too: each part has only its own notes, under names no other part has. The text around them shares its notes.
     const parts = text.split(/(\uE000[^\uE001]*\uE001)/).filter(part => part.trim()), { notes } = readNotes(text.replace(/\uE000[^\uE001]*\uE001/g, '\n'));
@@ -169,7 +176,10 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
     return { body: trusted(out), heads, works: [...cites.values()] };
     function one(md) {
       const figures = [], mark = 'figure' + [...Array(9).keys()].find(n => !md.includes(`figure${n}x`)) + 'x';
-      return withCites(withBreaks(md, piece => `\n\n${mark}${figures.push(piece) - 1}\n\n`).replace(FIGURE, (_, inside) => `\n\n${mark}${figures.push(figure(readFigure(inside), gate, cites)) - 1}\n\n`), cites).replace(new RegExp(`<p>${mark}(\\d+)</p>`, 'g'), (_, n) => figures[n])
+      const put = piece => `\n\n${mark}${figures.push(piece) - 1}\n\n`, frame = {
+        open: t => put(String(html`<figure class="${['table', t.style && `style-${t.style}`].filter(Boolean).join(' ')}"${t.id && html` id="${t.id}"`}>${(t.name || t.title) && html`<figcaption>${t.name && html`<strong>${t.name}.</strong> `}${t.title && line(t.title, cites, names)}</figcaption>`}`)),
+        close: t => put(String(html`${t.caption && html`<p class="under">${line(t.caption, cites, names)}</p>`}</figure>`)) };
+      return withCites(withBreaks(withTables(md, count, frame), put).replace(FIGURE, (_, inside) => `\n\n${mark}${figures.push(figure(readFigure(inside), gate, cites, names)) - 1}\n\n`), cites, names).replace(new RegExp(`<p>${mark}(\\d+)</p>`, 'g'), (_, n) => figures[n])
         .replace(/(<img\b[^>]*?\bsrc=")([^"]+)"/g, (all, before, src) => `${before}${shown(src, gate)}"`).replace(/<h2>([\s\S]*?)<\/h2>/g, (_, inner) => { let id = slugOf(inner) || 'part'; while (used.has(id)) id += '-2'; used.add(id); heads.push({ id, inner }); return `<h2 id="${id}">${inner}</h2>`; });
     }
   }

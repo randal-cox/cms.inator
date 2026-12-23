@@ -44,4 +44,46 @@
 .di-tidy-math, .di-tidy-display { border-style: dashed; padding: 0 .35em; font-family: inherit; }
 .di-tidy-display { display: inline-block; padding: .2em .6em; }
 .di-tidy-ref { border-style: dotted; color: var(--di-accent); }
+/* A table: its grid icon, "Table 1", its title (or headings), and its size, on one line cut short with "…". */
+.di-tidy-table { display: inline-block; max-width: calc(100% - .5em); overflow: hidden; text-overflow: ellipsis; vertical-align: bottom;
+  border-radius: 8px; padding: .1em .6em .1em .45em; background: var(--di-surface, var(--di-bg)); }
+.di-tidy-table svg { width: 1.05em; height: 1.05em; vertical-align: -.17em; margin-right: .3em; fill: none; stroke: var(--di-accent);
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.di-tidy-table b { font-weight: 650; }
+.di-tidy-table small { font-size: .82em; color: var(--di-muted); margin-left: .25em; }
+.di-tidy-table small::before { content: "· "; }
+
+/* Tables and figures as cards: a block of their own, on the lines they take. One thing to click, or Enter just before. */
+.di-tidy-cardwrap { padding: .35rem 0; }
+.di-tidy-card { display: block; box-sizing: border-box; max-width: min(100%, 34rem); margin: 0; padding: .55rem .75rem .6rem;
+  border: 1px solid var(--di-line); border-radius: 10px; background: var(--di-bg); white-space: normal; overflow: hidden;
+  font: .86rem/1.35 var(--di-sans, system-ui, sans-serif); color: var(--di-ink); }
+.di-tidy-card:hover { border-color: var(--di-accent); box-shadow: 0 1px 4px rgb(0 0 0 / .08); }
+.di-tidy-card-body { pointer-events: none; }
+.di-card-head { display: flex; align-items: baseline; gap: .35rem; min-width: 0; }
+.di-card-head b { font-weight: 650; white-space: nowrap; }
+.di-card-head span { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.di-card-head small { margin-left: auto; padding-left: .5rem; color: var(--di-muted); font-size: .85em; white-space: nowrap; }
+.di-card-head svg { flex: none; width: 1.05em; height: 1.05em; align-self: center; fill: none; stroke: var(--di-accent);
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.di-card-grid { width: 100%; margin-top: .4rem; border-collapse: collapse; table-layout: fixed; font-size: .82rem; line-height: 1.3; }
+.di-card-grid th, .di-card-grid td { padding: .12rem .4rem; border-bottom: 1px solid var(--di-line); text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.di-card-grid th { font-weight: 600; border-bottom-width: 2px; }
+.di-card-grid tr:last-child td { border-bottom: 0; }
+.di-card-grid .di-al-right { text-align: right; }
+.di-card-grid .di-al-center { text-align: center; }
+.di-card-grid .di-card-more { width: 1.6rem; color: var(--di-muted); }
+.di-card-rows { margin-top: .2rem; font-size: .78rem; color: var(--di-muted); }
+.di-card-caption, .di-card-path { margin-top: .3rem; color: var(--di-muted); font-size: .8rem; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; }
+.di-tidy-figure.di-tidy-card { display: flex; align-items: center; gap: .75rem; max-width: min(100%, 30rem); padding: .45rem .7rem .45rem .45rem; }
+.di-tidy-figure.di-tidy-card::before { content: none; }
+.di-tidy-figure .di-tidy-card-body { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+.di-card-thumb { flex: none; width: 5.5rem; height: 4.1rem; object-fit: cover; border-radius: 6px; background: var(--di-surface); border: 1px solid var(--di-line); }
+.di-card-nothumb { display: grid; place-items: center; padding: .25rem; box-sizing: border-box; text-align: center; font-size: .72rem; color: var(--di-muted); }
+.di-card-text { min-width: 0; }
+.di-card-figcap { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: .1rem; }
+.di-card-path { margin-top: .2rem; font-family: var(--di-mono, ui-monospace, monospace); font-size: .74rem; }
+.di-card-head small::before { content: none; }
 .di-tidy-break { border-style: dashed; color: var(--di-muted); }
