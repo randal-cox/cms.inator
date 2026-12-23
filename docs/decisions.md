@@ -233,6 +233,17 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 100. **A cropped picture keeps its figure's words:** alt text, caption, credit, and licence. A crop that removes what the
     alt text describes needs new words, and nothing checks that yet.
 
+## Phones, keyboards, and screen readers (23 Dec 2026)
+
+101. **Every CMS page fits a phone.** A wide table scrolls in its own box, from the keyboard too, and the page doesn't.
+102. **After a move such as Publish, the editor says how it went** ("Published", "Scheduled", "Sent back to draft"), and the
+    keyboard starts at the page's heading. After a form, it starts at the result or the error.
+103. **A question such as "Move this to the trash?" starts the keyboard on Cancel,** so pressing Enter twice by mistake
+    does nothing. Cancel puts it back where it was.
+104. **`test/usable.test.js` checks the HTML of the site's, account, and CMS pages** for headings, names, labels, and a way past the
+    menu. Contrast, sizes, and what the editor draws are checked in a browser. Nobody has yet tried it with a real
+    screen reader or on a real phone.
+
 ## Still open
 
 - **How long to keep old notes.**

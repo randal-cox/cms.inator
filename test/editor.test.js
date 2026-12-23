@@ -118,3 +118,25 @@ test('cropping a picture puts the new one in the text, and the original can come
   e.body.text = 'None.'; e.second(); assert.equal(panel().hidden, true);
   const reader = open(t, { pictures, mayEdit: false, text: '---\ntitle: Fog\n---\n![x](/uploads/a.jpg)\n' }); reader.second(); assert.equal(reader.button('Crop or turn'), undefined);
 });
+
+test('the editor has a heading that says what\'s open, and Escape closes its menu', t => {
+  const e = open(t, { act: async () => {}, actions: ['unpublish', 'trash'] }), [h, ...more] = e.all('h1'); assert.equal(h.textContent, 'Article: Fog'); assert.equal(more.length, 0);
+  const menu = e.page.root.querySelector('.cms-more'); menu.open = true; e.button('Move to trash').dispatch('keydown', { key: 'Escape' }); assert.equal(menu.open, false); assert.equal(e.page.document.activeElement.textContent, 'More');
+});
+
+test('a new entry\'s heading follows its first save', async t => {
+  const e = open(t, { slug: '', text: '', sha: null }), h = e.all('h1')[0]; assert.equal(h.textContent, 'New article');
+  e.type('.di-lead', 'A Fine Day'); await e.press('Save'); assert.equal(h.textContent, 'Article: A Fine Day'); assert.equal(e.api.title, 'A Fine Day');
+});
+
+test('after a move, the page says how it went, and keeps saying it', t => {
+  const e = open(t, { did: 'publish' }), at = e.page.document.activeElement; assert.equal(e.status(), 'Published'); assert.equal(at, e.all('h1')[0]); assert.equal(at.getAttribute('aria-describedby'), 'cms-status'); e.second(); assert.equal(e.status(), 'Published');
+  assert.equal(open(t, { did: 'publish', text: '---\ntitle: Fog\npublished: 2999-01-01\n---\n' }).status(), 'Scheduled');
+  assert.notEqual(open(t, { did: 'constructor' }).page.document.activeElement?.tagName, 'H1');
+});
+
+test('a question starts the keyboard on Cancel, which puts it back', async t => {
+  const e = open(t, { act: async () => {}, actions: ['discard', 'trash'] }), on = () => e.page.document.activeElement.textContent;
+  await e.press('Discard draft'); assert.equal(on(), 'Cancel'); await e.press('Cancel'); assert.equal(on(), 'Discard draft'); assert.equal(e.notice(), null);
+  await e.press('Move to trash'); await e.press('Cancel'); assert.equal(on(), 'More');
+});

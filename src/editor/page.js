@@ -66,13 +66,16 @@ try {
     }
     return r;
   }
-  mountEntry(root, { ...entry, collection, slug, site, draft: { mountEditor, renderArticle }, editorOptions: { openFiles: true, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
+  // What was done just before the page opened again, said once.
+  const DID = 'cms:did', did = sessionStorage.getItem(DID); sessionStorage.removeItem(DID);
+  const titlePage = () => { document.title = `${editor.title || 'New ' + collection.one.toLowerCase()} · Editing`; };
+  const editor = mountEntry(root, { ...entry, did, collection, slug, site, draft: { mountEditor, renderArticle }, editorOptions: { openFiles: true, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
     note: site.notes && (text => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })),
     preview: entry.preview ?? collection.preview,
     act: (action, sha, note) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, sha, note }) }),
-    moved: (action, r) => { if (r.gone) location.href = `/cms/content/${name}`; else location.reload(); },
-    saved: to => { if (!slug) history.replaceState(null, '', `/cms/edit/${name}/${encodeURIComponent(to)}`); } });
+    moved: (action, r) => { if (r.gone) location.href = `/cms/content/${name}`; else { sessionStorage.setItem(DID, action); location.reload(); } },
+    saved: to => { titlePage(); if (!slug) history.replaceState(null, '', `/cms/edit/${name}/${encodeURIComponent(to)}`); } });
   // The editor sets this for itself as it opens, so ours goes on after it, and passes the news along.
   const theirs = forms.onUpload; forms.onUpload = (path, file) => { arrived(path, file); theirs?.(path, file); };
-  document.title = `${slug || 'New ' + collection.one.toLowerCase()} · Editing`;
+  titlePage();
 } catch (e) { stop(e.message); }

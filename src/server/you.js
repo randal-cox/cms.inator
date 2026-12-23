@@ -16,9 +16,9 @@ const when = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', mont
 /** @param {object} o  `me` is null for someone who isn't signed in. The rest is only what the tab needs. */
 export function youPage({ tab, me, error, ...o }) {
   const [, label] = TABS.find(([t]) => t === tab), body = VIEWS[tab || 'profile']({ me, ...o });
-  return page(label, html`<nav class="tabs" aria-label="You">${me ? html`<p><strong>${me.person.name || 'You'}</strong></p>` : html`<p><a href="/account/sign-in?to=${addressFor(tab)}">Sign in</a></p>`}
+  return page(label, html`<a class="skip" href="#tab">Skip to the page</a><nav class="tabs" aria-label="You">${me ? html`<p><strong>${me.person.name || 'You'}</strong></p>` : html`<p><a href="/account/sign-in?to=${addressFor(tab)}">Sign in</a></p>`}
 <ul>${TABS.filter(([t]) => me || !needsAccount(t)).map(([t, l]) => html`<li><a href="${addressFor(t)}"${t === tab && html` aria-current="page"`}>${l}</a></li>`)}</ul><p><a href="/">Back to the site</a></p></nav>
-<div class="tab"><h1>${label}</h1>${problem(error)}${body}</div>`, { you: true });
+<div class="tab" id="tab" tabindex="-1"><h1>${label}</h1>${problem(error)}${body}</div>`, { you: true });
 }
 
 const VIEWS = {

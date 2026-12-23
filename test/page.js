@@ -16,7 +16,7 @@ class Element {
   addEventListener(type, f) { (this.on[type] ??= []).push(f); } removeEventListener(type, f) { this.on[type] = (this.on[type] ?? []).filter(x => x !== f); }
   dispatch(type, more = {}) { const e = { type, target: this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...more }; for (let n = this; n; n = n.parent) for (const f of n.on?.[type] ?? []) f(e); return e; }
   click() { return this.dispatch('click'); } focus() { document.activeElement = this; }
-  matches(sel) { return sel.split(',').some(one => { const m = /^([a-z]*)((?:\.[\w-]+|#[\w-]+|\[[^\]]+\]|:not\(\[[\w-]+\]\))*)$/i.exec(one.trim()); if (!m) throw new Error(`This page doesn't know the selector ${one}`);
+  matches(sel) { return sel.split(',').some(one => { const m = /^([a-z]*\d?)((?:\.[\w-]+|#[\w-]+|\[[^\]]+\]|:not\(\[[\w-]+\]\))*)$/i.exec(one.trim()); if (!m) throw new Error(`This page doesn't know the selector ${one}`);
     return (!m[1] || this.tagName === m[1].toUpperCase()) && (m[2].match(/\.[\w-]+|#[\w-]+|\[[^\]]+\]|:not\(\[[\w-]+\]\)/g) ?? []).every(p => { if (p[0] === '.') return this.classList.contains(p.slice(1)); if (p[0] === '#') return this.getAttribute('id') === p.slice(1); if (p[0] === ':') return !this.hasAttribute(p.slice(6, -2)); const [, k, v] = /^\[([\w-]+)(?:="([^"]*)")?\]$/.exec(p); return v === undefined ? this.hasAttribute(k) : this.getAttribute(k) === v; }); }); }
   querySelectorAll(sel) { return this.children.flatMap(k => [...(k.matches(sel) ? [k] : []), ...k.querySelectorAll(sel)]); } querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; }
   closest(sel) { for (let n = this; n instanceof Element; n = n.parent) if (n.matches(sel)) return n; return null; }

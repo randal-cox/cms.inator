@@ -23,7 +23,7 @@ try {
   const label = v => `${day(v.at)}, ${v.by}`;
   let chosen = 0, against = 'before', source = false, turn = 0;
 
-  const shown = el('section', { class: 'h-shown', 'aria-live': 'polite', 'aria-label': 'What changed' });
+  const shown = el('section', { class: 'h-shown', 'aria-label': 'What changed' });
   const list = el('ol', { class: 'h-list' }), status = el('p', { role: 'status', class: 'h-status' });
   const buttons = versions.map((v, i) => el('button', { type: 'button', on: () => { chosen = i; draw(); } },
     el('strong', {}, day(v.at)), el('span', {}, v.by), el('span', { class: 'h-where' }, [i === 0 && 'Current', v.where === 'draft' ? 'Draft' : 'On the site', v.restored && 'Restored', v.moved && 'New address'].filter(Boolean).join(' · '))));

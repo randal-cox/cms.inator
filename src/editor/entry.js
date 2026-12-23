@@ -57,8 +57,9 @@ const el = (tag, attrs = {}, ...kids) => {
  * @param {object} [o.pictures]  Cropping and turning: `used(text)` gives [{ path, label, url, original }], `edit(path)` a promise of
  *   the new picture's address or null, `original(path)` the address of what it was cut from, and `swap(text, from, to)` the text with one for the other.
  * @param {(slug: string) => void} [o.saved]  After each save.
+ * @param {string} [o.did]  What was just done to it, if that's why the page opened again: 'publish', 'approve'…
  * @param {Storage | null} [o.storage]  Where unsaved work is kept, in this browser.
- * @returns {{ text: string, dirty: boolean, save(): Promise<boolean>, close(): void }}
+ * @returns {{ text: string, title: string, dirty: boolean, save(): Promise<boolean>, close(): void }}
  */
 export function mountEntry(root, o) {
   const data = o.collection.kind === 'data', { mayEdit } = o;
@@ -71,7 +72,9 @@ export function mountEntry(root, o) {
 
   const status = el('span', { class: 'cms-status', role: 'status' }), prLink = el('span', { class: 'cms-pr' });
   const saveButton = mayEdit && el('button', { type: 'button', class: 'di-primary' }, 'Save');
-  const bar = el('header', { class: 'cms-bar' }, el('a', { href: '/cms/' }, 'All content'), el('span', { class: 'cms-kind' }, (isNew ? 'New ' : '') + (isNew ? o.collection.one.toLowerCase() : o.collection.one)), prLink, status, saveButton);
+  const heading = el('h1', { class: 'cms-kind', tabindex: '-1' });
+  const showHeading = () => heading.replaceChildren(...(slug ? [o.collection.one, el('span', { class: 'di-sr' }, `: ${titled()}`)] : [`New ${o.collection.one.toLowerCase()}`]));
+  const bar = el('header', { class: 'cms-bar' }, el('a', { href: '/cms/' }, 'All content'), heading, prLink, status, saveButton);
   // Notes go with the draft, and are for the people working on it.
   const notes = el('details', { class: 'cms-notes', hidden: true }), noteList = el('ul'), noteBox = el('textarea', { rows: 2, id: 'cms-note', maxlength: 2000 });
   const noteButton = el('button', { type: 'button' }, 'Add note'), noteForm = el('div', { class: 'cms-note-form' }, el('label', { for: 'cms-note' }, 'A note for the others working on this'), noteBox, noteButton);
@@ -122,6 +125,7 @@ export function mountEntry(root, o) {
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
   // The moves this person may make with it, as the server said. It asks itself again when one is pressed.
   const MOVES = { submit: 'Send for review', approve: 'Approve', return: 'Back to draft', publish: 'Publish', discard: 'Discard draft', unpublish: 'Take off the site', republish: 'Put back on the site', rename: 'Change address…', trash: 'Move to trash', untrash: 'Take out of the trash' }, MORE = ['unpublish', 'rename', 'trash'];
+  const DONE = { submit: 'Sent for review', approve: 'Approved', return: 'Sent back to draft', publish: 'Published', discard: 'Draft discarded', unpublish: 'Taken off the site', republish: 'Back on the site', untrash: 'Out of the trash' };
   const ASKS = { discard: 'Set this draft aside? The site stays as it is.', unpublish: 'Take this off the site? You can put it back whenever you like.', trash: 'Move this to the trash? It comes off the site, and keeps its history. You can take it out again.' };
   const moves = el('span', { class: 'cms-moves' });
   let actions = o.actions ?? [];
@@ -129,17 +133,21 @@ export function mountEntry(root, o) {
     const list = o.act ? actions : [];
     const button = a => {
       const b = el('button', { type: 'button', class: a === 'publish' ? 'cms-publish' : null }, MOVES[a]);
-      if (a === 'return' && o.mayNote) { b.addEventListener('click', askWhy); return b; }
-      b.addEventListener('click', () => { const menu = b.closest('details'); if (menu) menu.open = false; if (a === 'rename') location.href = `/cms/rename/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`; else if (ASKS[a]) ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => { notice.hidden = true; }]); else move(a); });
+      if (a === 'return' && o.mayNote) { b.addEventListener('click', () => askWhy(b)); return b; }
+      b.addEventListener('click', () => { const menu = b.closest('details'); if (menu) menu.open = false; if (a === 'rename') location.href = `/cms/rename/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`; else if (ASKS[a]) { ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => back(b)]); [...notice.querySelectorAll('button')].at(-1).focus(); } else move(a); });
       return b;
     };
     const more = list.filter(a => MORE.includes(a));
-    moves.replaceChildren(...(o.address ? [el('a', { href: o.address }, 'View')] : []), ...list.filter(a => !MORE.includes(a)).map(button), ...(more.length ? [el('details', { class: 'cms-more' }, el('summary', {}, 'More'), el('div', {}, ...more.map(button)))] : []));
+    const menu = more.length && el('details', { class: 'cms-more' }, el('summary', {}, 'More'), el('div', {}, ...more.map(button)));
+    if (menu) menu.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { e.preventDefault(); menu.open = false; menu.querySelector('summary').focus(); } });
+    moves.replaceChildren(...(o.address ? [el('a', { href: o.address }, 'View')] : []), ...list.filter(a => !MORE.includes(a)).map(button), ...(menu ? [menu] : []));
   }
+  /** Put a question away, and the keyboard back where it was asked from. */
+  function back(b) { notice.hidden = true; (b.closest('details')?.querySelector('summary') ?? b).focus(); }
   /** Sending work back: say why, if there's something to say. */
-  function askWhy() {
+  function askWhy(b) {
     const why = el('textarea', { rows: 3, id: 'cms-why', maxlength: 2000 });
-    ask('Send this back to be worked on?', [MOVES.return, () => move('return', why.value)], ['Cancel', () => { notice.hidden = true; }]);
+    ask('Send this back to be worked on?', [MOVES.return, () => move('return', why.value)], ['Cancel', () => back(b)]);
     notice.firstChild.after(el('div', { class: 'cms-why' }, el('label', { for: 'cms-why' }, 'What should change? (optional)'), why)); why.focus();
   }
   /** The page in the site's design. It shows what's saved, so save first. */
@@ -164,6 +172,7 @@ export function mountEntry(root, o) {
   const whole = () => joinFrontMatter({ frontMatter: parts.frontMatter, body: article ? article.text : parts.body });
   const leadName = () => ['title', 'name', 'label'].find(n => o.collection.fields.some(f => f.name === n));
   const values = () => (data ? readYaml : readFrontMatter)(parts.frontMatter).values;
+  const titled = () => String(values()[leadName()] || slug);
 
   function draw(t) {
     parts = split(t);
@@ -209,7 +218,7 @@ export function mountEntry(root, o) {
       store.set(null); slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; conflict = false; notice.hidden = true;
       if (address) address.readOnly = true;
       if (r.renamed) { let t = whole(); for (const [from, to_] of Object.entries(r.renamed)) t = t.replaceAll(from, to_); draw(t); }   // and anything typed meanwhile stays
-      store.set(null); actions = r.actions ?? actions; if (o.note) { o.mayNote = true; showNotes(r.created ? [] : noted, true); } showPr(); showMoves(); say('Saved'); o.saved?.(slug);
+      store.set(null); actions = r.actions ?? actions; if (o.note) { o.mayNote = true; showNotes(r.created ? [] : noted, true); } showPr(); showMoves(); showHeading(); say('Saved'); o.saved?.(slug);
       return true;
     } catch (e) {
       say('Not saved', 'cms-bad');
@@ -222,11 +231,11 @@ export function mountEntry(root, o) {
 
   const onKey = e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
   const onLeave = e => { if (mayEdit && whole() !== base) { check(); e.preventDefault(); } };
-  const api = { get text() { return whole(); }, get dirty() { return whole() !== base; }, save,
+  const api = { get text() { return whole(); }, get dirty() { return whole() !== base; }, get title() { return titled(); }, save,
     close() { clearInterval(timer); removeEventListener('beforeunload', onLeave); document.removeEventListener('keydown', onKey); } };
 
   if (saveButton) saveButton.before(moves); else bar.append(moves);
-  draw(base); showPictures(); showPr(); showMoves(); showNotes(o.notes ?? [], o.mayNote);
+  draw(base); showHeading(); showPictures(); showPr(); showMoves(); showNotes(o.notes ?? [], o.mayNote);
   if (mayEdit) {
     saveButton.addEventListener('click', save); document.addEventListener('keydown', onKey); addEventListener('beforeunload', onLeave);
     if (address) address.addEventListener('input', () => { slugTouched = true; addressError.hidden = true; });
@@ -239,5 +248,10 @@ export function mountEntry(root, o) {
         ['Restore it', () => { answer(); draw(kept.text); check(); }], ['Discard it', () => { answer(); store.set(null); check(); }]);
     }
   } else say(o.trashed ? 'In the trash. Take it out to change it.' : 'You can read this, but not change it.');
+  // The page opened again after a move: say how it went, and start the keyboard at the top, which reads it out.
+  if (Object.hasOwn(DONE, o.did ?? '')) {
+    say(o.did === 'publish' && Date.parse(values().published) > Date.now() ? 'Scheduled' : DONE[o.did]); seen = whole();
+    status.id = 'cms-status'; heading.setAttribute('aria-describedby', 'cms-status'); if (notice.hidden) heading.focus();
+  }
   return api;
 }
