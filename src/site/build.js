@@ -7,6 +7,8 @@ import { html, trusted } from '../html.js';
 import { addressOf } from '../content/access.js';
 import { visibilityOf } from '../content/entries.js';
 import { cover } from './cover.js';
+import { FIGURE, readFigure } from '../content/figure.js';
+import { pictureLinks, sizeIn } from '../content/pictures.js';
 
 const day = v => { const t = Date.parse(String(v ?? '')); return Number.isNaN(t) ? null : t; };
 const said = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -24,12 +26,23 @@ export function standing(entry, now) {
 }
 
 /**
- * @param {{ site: object, groups: object, entries: { collection, slug, entry }[], render: (markdown: string) => string, now: number, origin: string }} o
+ * @param {{ site: object, groups: object, entries: { collection, slug, entry }[], render: (markdown: string) => string, now: number, origin: string, pictures?: string[] }} o
  *   `render` must escape raw HTML in the Markdown.
- * @returns {{ files: Map<string, string>, problems: string[] }}  `files`: by address, such as "/articles/x/index.html".
+ *   `pictures`: the files in the site's picture folder, to notice one that's missing.
+ * @returns {{ files: Map<string, string>, copies: Map<string, string>, problems: string[] }}  `files`: by address, such as
+ *   "/articles/x/index.html". `copies`: pictures to copy, by address, from their files. Only ones a page uses are
+ *   there, and one a restricted page uses is behind the same gate as the page.
  */
-export function buildSite({ site, groups, entries, render, now, origin }) {
-  const files = new Map(), problems = [];
+export function buildSite({ site, groups, entries, render, now, origin, pictures = null }) {
+  const files = new Map(), copies = new Map(), problems = [], { media } = site;
+  /** Where a page can show a picture of the site's own. */
+  function shown(src, gate) {
+    if (!media || src.replace(pictureLinks(media.address), '') !== '') return src;
+    const from = media.folder + src.slice(media.address.length), to = gate ? gate.gate + src.slice(1) : src;
+    if (pictures && !pictures.includes(from)) problems.push(`${from} is used, but isn't there.`);
+    copies.set(to, from);
+    return to;
+  }
   const put = (path, text) => { if (files.has(path)) problems.push(`Two pages want the address ${path}.`); else files.set(path, String(text)); };
   const settings = entries.find(e => e.collection.name === 'settings' && e.slug === 'site')?.entry.values ?? {}, name = settings.title ?? site.repository.repo;
 
@@ -60,23 +73,32 @@ ${description && html`<meta name="description" content="${description}">`}${!ind
 <main id="main"${wide && html` class="wide"`}>${body}</main>
 <footer><p><strong>${name}</strong> ${settings.tagline}</p><p>${settings.footer}</p><p>${pages.map(p => html`<a href="${p.address}">${p.title}</a> `)}<a href="/feed.xml">Feed</a></p></footer></body></html>`;
 
-  const picture = a => a.image ?? `${a.address}cover.svg`;
+  const picture = a => (typeof a.image === 'string' && /^(\/(?!\/)|https:\/\/)/.test(a.image) ? shown(a.image, a.gate) : `${a.address}cover.svg`);
   const chips = (a, max = 9) => { const mine = a.tags.map(tagOf).filter(Boolean).slice(0, max); return mine.length > 0 && html`<ul class="chips" aria-label="Tags">${mine.map(t => html`<li><a href="${t.address}">${t.title}</a></li>`)}</ul>`; };
   const byline = a => html`<p class="by">${a.authors.length > 0 && html`By ${a.authors.map((id, i) => { const p = personOf(id); return html`${i > 0 && (i === a.authors.length - 1 ? ' and ' : ', ')}${p ? html`<a href="${p.address}">${p.title}</a>` : id}`; })} · `}${a.at !== null && html`<time datetime="${new Date(a.at).toISOString().slice(0, 10)}">${said(a.at)}</time> · `}${a.minutes} min</p>`;
   const card = (a, level = 'h3') => html`<li class="card"><a class="pic" href="${a.address}" tabindex="-1" aria-hidden="true"><img src="${picture(a)}" alt="" loading="lazy"></a>${chips(a, 2)}<${trusted(level)}><a href="${a.address}">${a.title}</a></${trusted(level)}><p>${a.excerpt}</p>${byline(a)}</li>`;
   const cards = (list, level) => html`<ul class="cards">${list.map(a => card(a, level))}</ul>`;
 
   /** Rendered text, with an id on each second-level heading, and the list of them. */
-  function prose(md) {
+  function figure(f, gate) {
+    const src = shown(f.src, gate), size = sizeIn(f.src), web = /^https?:\/\//.test(f.source ?? ''), about = [f.credit, f.licence].filter(Boolean).join(', ');
+    if (!/^(\/(?!\/)|https:\/\/)/.test(src)) return '';
+    const caption = f.caption && trusted(String(render(f.caption)).trim().replace(/^<p>([\s\S]*)<\/p>$/, '$1'));
+    return String(html`<figure class="${['figure', f.align && `align-${f.align}`, f.width && `width-${f.width}`, f.wrap && 'wrap'].filter(Boolean).join(' ')}"${f.label && html` id="${f.label.replace(':', '-')}"`}><img src="${src}" alt="${f.alt ?? ''}"${size && html` width="${size.width}" height="${size.height}"`} loading="lazy">${(caption || about || f.source) && html`<figcaption>${caption} ${(about || f.source) && html`<small>${about}${f.source && html`${about && '. '}${web ? html`<a href="${f.source}">Source</a>` : f.source}`}</small>`}</figcaption>`}</figure>`);
+  }
+
+  function prose(md, gate = null) {
     const heads = [], used = new Set();
-    const out = render(md).replace(/<h2>([\s\S]*?)<\/h2>/g, (_, inner) => { let id = slugOf(inner) || 'part'; while (used.has(id)) id += '-2'; used.add(id); heads.push({ id, inner }); return `<h2 id="${id}">${inner}</h2>`; });
+    const figures = [], mark = 'figure' + [...Array(9).keys()].find(n => !md.includes(`figure${n}x`)) + 'x';
+    const out = render(md.replace(FIGURE, (_, inside) => `\n\n${mark}${figures.push(figure(readFigure(inside), gate)) - 1}\n\n`)).replace(new RegExp(`<p>${mark}(\\d+)</p>`, 'g'), (_, n) => figures[n])
+      .replace(/(<img\b[^>]*?\bsrc=")([^"]+)"/g, (all, before, src) => `${before}${shown(src, gate)}"`).replace(/<h2>([\s\S]*?)<\/h2>/g, (_, inner) => { let id = slugOf(inner) || 'part'; while (used.has(id)) id += '-2'; used.add(id); heads.push({ id, inner }); return `<h2 id="${id}">${inner}</h2>`; });
     return { body: trusted(out), heads };
   }
 
   function article(a) {
-    const { body, heads } = prose(a.body), near = a.gate ? on.filter(b => b.kind === 'articles' && b.gate?.id === a.gate.id && b !== a) : articles.filter(b => b !== a);
+    const { body, heads } = prose(a.body, a.gate), near = a.gate ? on.filter(b => b.kind === 'articles' && b.gate?.id === a.gate.id && b !== a) : articles.filter(b => b !== a);
     const related = near.map(b => [b.tags.filter(t => a.tags.includes(t)).length, b]).filter(([n]) => n).sort((x, y) => y[0] - x[0] || newest(x[1], y[1])).slice(0, 3).map(([, b]) => b), i = articles.indexOf(a);
-    if (!a.image) put(`${a.address}cover.svg`, cover(a.slug, a.tags.includes('maps') ? 'map' : a.tags.includes('night') || a.tags.includes('lighthouses') ? 'night' : undefined));
+    if (picture(a) === `${a.address}cover.svg`) put(`${a.address}cover.svg`, cover(a.slug, a.tags.includes('maps') ? 'map' : a.tags.includes('night') || a.tags.includes('lighthouses') ? 'night' : undefined));
     put(`${a.address}index.html`, layout({ title: a.title, description: a.excerpt, address: a.address, active: '/articles/', index: a.listed, image: a.listed ? picture(a) : null, entry: a, wide: true, body: html`<article>
 <header class="head">${a.gate && html`<p class="badge">Only for ${a.gate.label}</p>`}${chips(a)}<h1>${a.title}</h1>${a.subtitle && html`<p class="sub">${a.subtitle}</p>`}${byline(a)}</header>
 <img class="cover" src="${picture(a)}" alt="">
@@ -87,7 +109,7 @@ ${related.length > 0 && html`<section class="related"><h2>You might like</h2>${c
   }
 
   on.filter(e => e.kind === 'articles').forEach(article);
-  for (const p of on.filter(e => e.kind === 'pages')) put(`${p.address}index.html`, layout({ title: p.title, description: p.excerpt, address: p.address, active: p.address, index: p.listed, entry: p, body: html`<h1>${p.title}</h1><div class="prose">${prose(p.body).body}</div>` }));
+  for (const p of on.filter(e => e.kind === 'pages')) put(`${p.address}index.html`, layout({ title: p.title, description: p.excerpt, address: p.address, active: p.address, index: p.listed, entry: p, body: html`<h1>${p.title}</h1><div class="prose">${prose(p.body, p.gate).body}</div>` }));
 
   const [lead, ...rest] = [...articles].sort((a, b) => (b.featured === true) - (a.featured === true) || newest(a, b)), recent = rest.sort(newest);
   put('/index.html', layout({ description: settings.description, address: '/', wide: true, image: lead ? picture(lead) : null, body: html`<h1 class="tagline">${settings.tagline ?? name}</h1>
@@ -125,7 +147,7 @@ ${beside.length > 0 && html`<p class="by">Often with ${beside.map(([, x], i) => 
     const when = t => new Date(t ?? 0).toISOString();
     return html`${trusted('<?xml version="1.0" encoding="utf-8"?>')}
 <feed xmlns="http://www.w3.org/2005/Atom"><title>${title}</title><id>${origin + address}</id><link href="${origin + address}"/><link rel="self" href="${origin + address}feed.xml"/><updated>${when(list[0]?.at)}</updated>
-${list.slice(0, 20).map(a => html`<entry><title>${a.title}</title><id>${origin + a.address}</id><link href="${origin + a.address}"/><updated>${when(a.at)}</updated>${a.authors.map(id => html`<author><name>${personOf(id)?.title ?? id}</name></author>`)}<summary>${a.excerpt}</summary><content type="html">${String(prose(a.body).body)}</content></entry>
+${list.slice(0, 20).map(a => html`<entry><title>${a.title}</title><id>${origin + a.address}</id><link href="${origin + a.address}"/><updated>${when(a.at)}</updated>${a.authors.map(id => html`<author><name>${personOf(id)?.title ?? id}</name></author>`)}<summary>${a.excerpt}</summary><content type="html">${String(prose(a.body).body).replace(/(\b(?:src|href)=")\//g, `$1${origin}/`)}</content></entry>
 `)}</feed>`;
   }
   put('/feed.xml', feed(name, '/', articles));
@@ -133,5 +155,5 @@ ${list.slice(0, 20).map(a => html`<entry><title>${a.title}</title><id>${origin +
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${['/', '/articles/', '/tags/', '/people/', ...[...articles, ...tags, ...people, ...pages].map(e => e.address)].map(a => html`<url><loc>${origin + a}</loc></url>`)}</urlset>`);
   put('/robots.txt', `User-agent: *\nAllow: /\nSitemap: ${origin}/sitemap.xml\n`);
   put('/404.html', layout({ title: 'Page not found', address: '/404.html', index: false, body: html`<h1>Nothing at this address</h1><p class="sub">It may have moved with the tide.</p><p>Try the <a href="/articles/">list of articles</a>, or <a href="/search/">search</a>.</p>` }));
-  return { files, problems };
+  return { files, copies, problems: [...new Set(problems)] };
 }

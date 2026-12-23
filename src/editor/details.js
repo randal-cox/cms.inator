@@ -150,9 +150,10 @@ const article = w => (/^[aeiou]/i.test(w) ? 'an ' : 'a ') + w;
  * @param {string} [options.collection]  The page's own collection name (its entries are the page's siblings).
  * @param {string} [options.slug]  The page's own slug, so it isn't its own sibling.
  * @param {Array<{label, path, url?}>} [options.images]  Images an image field can offer.
+ * @param {(file: File) => string} [options.upload]  Takes a new image, adds it to `images`, and gives its path. Adds an Upload button.
  * @returns {{ show(problems: Array<{name, message}>): void, values(): object }}
  */
-export function drawDetails(host, { fields, frontMatter, change, entries = {}, collection = null, slug = null, images = [], data = false }) {
+export function drawDetails(host, { fields, frontMatter, change, entries = {}, collection = null, slug = null, images = [], upload = null, data = false }) {
   let fm = frontMatter;
   const start = (data ? readYaml : readFrontMatter)(fm);
   const had = new Set(start.order);
@@ -241,10 +242,16 @@ export function drawDetails(host, { fields, frontMatter, change, entries = {}, c
       add(choose({ noun: article(singular(f)), multiple: true, value: Array.isArray(v) ? v : v == null || v === '' ? [] : [v], options: () => listSuggestions(f, siblings), create: true }));
     } else if (f.widget === 'image' || f.widget === 'file') {
       const thumb = p => images.find(i => i.path === p)?.url || p;
-      add(choose({ noun: article(f.widget === 'image' ? 'image' : 'file'), value: v, thumbs: f.widget === 'image',
+      const chooser = v => choose({ noun: article(f.widget === 'image' ? 'image' : 'file'), value: v, thumbs: f.widget === 'image',
         options: () => images.map(i => ({ value: i.path, label: i.label, thumb: i.url || i.path })).concat(
           v && !images.some(i => i.path === v) ? [{ value: v, label: String(v), thumb: thumb(v) }] : []),
-        create: typed => (/^(\/|https?:\/\/)\S+$/.test(typed) ? typed : null) }));
+        create: typed => (/^(\/|https?:\/\/)\S+$/.test(typed) ? typed : null) });
+      let shownNow = chooser(v); add(shownNow);
+      if (upload && f.widget === 'image') {
+        const file = el('input', { type: 'file', accept: 'image/*', id: id + '-file', class: 'di-sr', 'aria-label': `Upload: ${f.label}` });
+        file.addEventListener('change', () => { if (!file.files[0]) return; const p = upload(file.files[0]); set(f.name, p); const next = chooser(p); shownNow.replaceWith(next); shownNow = next; file.value = ''; });
+        shownNow.after(el('span', { class: 'cms-upload' }, [file, el('label', { for: id + '-file', text: 'Upload one' })]));
+      }
     } else if (f.widget === 'number' && siblings.some(e => typeof e[f.name] === 'number')) {
       add(choose({ noun: 'a place', value: v,
         options: () => orderOptions(f.name, siblings).map(o => (o.value === values[f.name] && o.hint === 'free' ? { ...o, hint: 'this page' } : o)),

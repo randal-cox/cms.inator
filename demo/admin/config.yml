@@ -16,6 +16,7 @@ collections:
       - { name: published, label: Published, widget: datetime, time_format: false, required: false, hint: "A date to come schedules it. Left empty, it's the day you publish." }
       - { name: authors, label: Authors, widget: relation, collection: people, value_field: "{{slug}}", display_fields: [name], multiple: true, required: true }
       - { name: tags, label: Tags, widget: relation, collection: tags, value_field: "{{slug}}", display_fields: [title], multiple: true, required: false }
+      - { name: image, label: Cover, label_singular: cover, widget: image, required: false, hint: "Left empty, one is drawn for you." }
       - { name: featured, label: Feature on the front page, widget: boolean, required: false }
       - { name: visibility, label: Who can read it, widget: string, required: false }
       - { name: editors, label: Also edited by, widget: list, required: false }

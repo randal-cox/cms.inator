@@ -45,7 +45,7 @@ ${mail.sent.length ? html`<ul class="plain">${mail.sent.toReversed().map(m => ht
       return respond(page('Simulated GitHub', html`<p>Drafts the site has saved, newest first. Merging one here publishes it to the simulated repository.</p>
 ${hub.pulls.length ? hub.pulls.toReversed().map(pr => { const c = hub.commits.get(pr.headSha ?? hub.branches.get(pr.head)), site = hub.commits.get(hub.branches.get(pr.base)).files; return html`<h2>#${pr.number} ${pr.title}</h2>
 <p>${pr.merged_at ? 'Merged' : pr.state === 'open' ? 'Draft, open' : 'Closed'}. Branch <code>${pr.head}</code>. Last saved by ${c.author.name}.</p>
-${pr.state === 'open' && Object.entries(c.files).filter(([k, v]) => site[k] !== v).map(([k, v]) => html`<details><summary>${k}</summary><pre>${v}</pre></details>`)}
+${pr.state === 'open' && Object.entries(c.files).filter(([k, v]) => site[k] !== v).map(([k, v]) => html`<details><summary>${k}</summary><pre>${typeof v === 'string' ? v : `A picture or other file, ${Math.ceil(v.length / 1024)} KB`}</pre></details>`)}
 ${pr.state === 'open' && html`<div class="row">${['merge', 'close'].map(d => html`<form method="post">${html`<input type="hidden" name="number" value="${pr.number}"><input type="hidden" name="do" value="${d}">`}<button aria-label="${d} number ${pr.number}">${d === 'merge' ? 'Merge' : 'Close without merging'}</button></form>`)}</div>`}`; }) : html`<p>Nothing yet.</p>`}`));
     }
     const p = providers.find(x => url.pathname === `/sim/${x.id}`);

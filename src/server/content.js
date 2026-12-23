@@ -5,10 +5,12 @@ import { addressOf } from '../content/access.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { standing } from '../site/build.js';
+import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
+import { figuresIn } from '../content/figure.js';
 import { PublishRefused, SaveConflict } from './github.js';
 import { Refused } from './people.js';
 
-export const MAX_BYTES = 1024 * 1024;
+export const MAX_BYTES = 1024 * 1024, MAX_PICTURES = 10;
 
 /**
  * @param {{ site: object, groups: object, repository: object, index: () => Promise<{ collection, slug, text }[]>, authorEmail: (personId: string) => string }} o
@@ -22,7 +24,8 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { collection: collection.name, slug, path, of: collection };
   }
   // Judged by the published entry, and by the draft as well, so an unreviewed draft can't widen who may see or edit.
-  const versions = (at, now) => [now.published, now.draft ? now.text : null].filter(t => t !== null).map(text => ({ site, collection: at.of, slug: at.slug, entry: readEntry(at.of, text) }));
+  const versions = (at, now) => [now.published, now.draft ? now.text : null].filter(t => t !== null).map(text => ({ site, collection: at.of, slug: at.slug, entry: readEntry(at.of, text), pictures: picturesOf(text) }));
+  const picturesOf = text => (site.media ? picturesIn(text, site.media.address) : []);
 
   async function open(me, name, slug) {
     const at = locate(name, slug), now = await repository.load(at), all = versions(at, now);
@@ -76,7 +79,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
         const changes = action === 'unpublish' ? { draft: true } : { ...(values.draft === true && { draft: undefined }), ...(at.of.fields.some(f => f.name === 'published') && !values.published && { published: today }) };
         let last = sha;
         if (Object.keys(changes).length) last = (await save(me, name, slug, { text: withFields(at.of, seen.text, changes), sha })).sha;
-        await repository.publish({ ...at, sha: last });
+        await repository.publish({ ...at, sha: last, media: site.media?.folder });
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
     return open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
@@ -97,7 +100,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { ...found, text };
   }
 
-  async function save(me, name, slug, { text, sha, restore }) {
+  async function save(me, name, slug, { text, sha, restore, pictures = [] }) {
     const at = locate(name, slug);
     if (restore !== undefined) {
       if (text !== undefined || typeof restore !== 'string') throw new Refused('Send either a text or a version to restore.');
@@ -125,10 +128,84 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (at.of.folder === site.groupsFolder) {
       try { createGroups({ ...groups.definitions, [slug]: parseGroup(slug, text) }); } catch (e) { throw new Refused(e.message); }
     }
-    const saved = await repository.save({ ...at, text, sha, message: `${restore ? 'Restore' : now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`, trailer: restore ? `Restored-from: ${restore}` : '',
+    const added = await take(text, pictures); text = added.text;
+    if (restore === undefined) await mayUse(me, picturesOf(text).filter(p => !added.files.some(f => f.address === p) && !before.some(v => v.pictures.includes(p))));
+    const saved = await repository.save({ ...at, text, pictures: added.files, sha, message: `${restore ? 'Restore' : now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`, trailer: restore ? `Restored-from: ${restore}` : '',
       author: { name: me.person.name, email: authorEmail(me.person.id) }, body: `Saved on the site by ${me.person.name.replace(/[@#<>[\]()*_`]/g, '')}.` });
-    return { sha: saved.sha, pr: saved.pr, created: saved.created, actions: (await open(me, name, slug).catch(() => null))?.actions ?? [] };
+    return { sha: saved.sha, pr: saved.pr, created: saved.created, ...(added.files.length && { text, renamed: added.renamed }), actions: (await open(me, name, slug).catch(() => null))?.actions ?? [] };
   }
+  /**
+   * Pictures sent with a save: [{ path, data }], `path` being what the text calls each one for now, and `data` base64.
+   * Each is checked, cleaned, and given its lasting name, in the text too. One the text doesn't use is left out.
+   */
+  async function take(text, sent) {
+    if (!Array.isArray(sent) || !sent.every(p => typeof p?.path === 'string' && typeof p.data === 'string')) throw new Refused('Send each picture\'s path and its data.');
+    const used = picturesOf(text), files = [], renamed = {};
+    sent = sent.filter(p => used.includes(p.path));
+    if (sent.length > MAX_PICTURES) throw new Refused(`Save ${MAX_PICTURES} new pictures at a time.`, 413);
+    for (const { path, data } of sent) {
+      let bytes; try { bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0)); } catch { throw new Refused('A picture didn\'t arrive whole. Try again.'); }
+      try {
+        const clean = cleanPicture(bytes), name = await pictureName(path, clean);
+        renamed[path] = `${site.media.address}/${name}`;
+        files.push({ path: `${site.media.folder}/${name}`, address: renamed[path], bytes: clean.bytes });
+      } catch (e) { if (e instanceof BadPicture) throw new Refused(`${path.replace(/^.*\//, '')}: ${e.message}`); throw e; }
+    }
+    return { files, renamed, text: files.length ? text.replace(pictureLinks(site.media.address), p => (Object.hasOwn(renamed, p) ? renamed[p] : p)) : text };
+  }
+
+  /** Refuse pictures this person can't see in the library: missing ones, and ones only in entries closed to them. */
+  async function mayUse(me, paths) {
+    if (!paths.length) return;
+    const known = (await media(me)).map(p => p.address), bad = paths.find(p => !known.includes(p));
+    if (bad) throw new Refused(`The picture ${bad.replace(/^.*\//, '')} isn't in the library. Upload it again, or take it out of the text.`);
+  }
+
+  /**
+   * The site's pictures, with where each is used and what's said about it there. One used only in entries this person
+   * can't open isn't mentioned. One used nowhere is for people who may edit others' work.
+   */
+  async function media(me) {
+    if (!site.media) return [];
+    const { folder, address } = site.media, [stored, published, drafts] = await Promise.all([repository.files(folder), index(), repository.drafts()]), all = new Map();
+    const at = p => { if (!all.has(p)) all.set(p, { address: p, size: null, draft: true, uses: [], closed: 0 }); return all.get(p); };
+    for (const f of stored) Object.assign(at(address + f.path.slice(folder.length)), { size: f.size, draft: false });
+    const use = (name, slug, texts) => {
+      const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
+      const found = texts.map(text => ({ site, collection, slug, text, entry: readEntry(collection, text) })), open_ = found.every(v => mayOpen(me, v)), last = found.at(-1);
+      for (const p of new Set(found.flatMap(v => picturesOf(v.text)))) {
+        if (!open_) { at(p).closed++; continue; }
+        const f = figuresIn(last.entry.body ?? '').find(f => f.src === p);
+        at(p).uses.push({ collection: name, slug, title: String(last.entry.values.title ?? last.entry.values.name ?? slug), figure: f ? { alt: f.alt ?? '', caption: f.caption ?? '', credit: f.credit ?? '', licence: f.licence ?? '' } : null });
+      }
+    };
+    const texts = new Map(published.map(e => [`${e.collection}/${e.slug}`, { ...e, texts: [e.text] }]));
+    for (const d of drafts) {
+      const c = site.collection(d.collection), path = c && site.pathOf(c, d.slug), now = path && await repository.load({ ...d, path }), key = `${d.collection}/${d.slug}`;
+      if (now?.text != null) texts.set(key, { ...d, texts: [...(texts.get(key)?.texts ?? []), now.text] });
+    }
+    for (const e of texts.values()) use(e.collection, e.slug, e.texts);
+    return [...all.values()].filter(p => p.uses.length || (!p.closed && !p.draft && me.may.includes('edit-others'))).map(({ closed, ...p }) => {
+      const name = p.address.slice(address.length + 1), u = p.uses[0];
+      return { ...p, name, label: name.replace(/(-\d+x\d+-[0-9a-f]{16})?\.[^.]*$/, '').replace(/[-_]+/g, ' '), dimensions: sizeIn(name), url: `/cms/media/${u ? `${u.collection}/${encodeURIComponent(u.slug)}` : '-/-'}/${name}` };
+    }).sort((a, b) => a.label.localeCompare(b.label));
+  }
+
+  /** A picture's bytes, for someone who may open an entry that uses it. Drafts' pictures aren't on the site yet. */
+  async function picture(me, name, slug, file) {
+    const gone = new Refused('There\'s no such picture.', 404), address = `${site.media?.address}/${file}`;
+    if (!site.media || !picturesIn(address, site.media.address).includes(address)) throw gone;
+    let at = null;
+    if (name === '-') { if (!(await media(me)).some(p => p.address === address)) throw gone; }
+    else {
+      at = locate(name, slug); const all = versions(at, await repository.load(at));
+      if (!all.length || !all.every(v => mayOpen(me, v)) || !all.some(v => v.pictures.includes(address))) throw gone;
+    }
+    const bytes = await repository.bytes(`${site.media.folder}/${file}`, at), kind = bytes && kindOf(bytes);
+    if (!kind) throw gone;
+    return { bytes, type: TYPES[kind] };
+  }
+
   /** The entries this person may open, with their fields: the published ones, and drafts of new ones. */
   async function list(me) {
     const [published, drafts] = await Promise.all([index(), repository.drafts()]), out = [];
@@ -156,8 +233,8 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const entries = {};
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
     for (const e of await list(me)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
-    return { me: { person: me.person, may: me.may }, people: site.people, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
+    return { me: { person: me.person, may: me.may }, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
       collections: collections(me).map(({ name, label, one, kind, fields, create }) => ({ name, label, one, kind, fields, create })) };
   }
-  return { open, save, act, history, version, list, describe, collections };
+  return { open, save, act, media, picture, history, version, list, describe, collections };
 }

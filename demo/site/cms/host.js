@@ -10,5 +10,5 @@ marked.use({ gfm: true, renderer: {
     return /^(https?:|mailto:|#|\/|\.{0,2}\/)/i.test(href || '') ? `<a href="${esc(href)}"${title ? ` title="${esc(title)}"` : ''}>${inner}</a>` : inner;
   }
 } });
-export const options = { render: md => marked.parse(md), blocks: ['citation'] };
-export const scripts = ['/cms/works.js', '/cms/app/draft/blocks/citation.js'];
+export const options = { render: md => marked.parse(md), blocks: ['citation', 'figure'] };
+export const scripts = ['/cms/works.js', '/cms/app/draft/blocks/citation.js', '/cms/app/draft/blocks/figure.js'];

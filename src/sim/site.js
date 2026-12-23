@@ -12,7 +12,7 @@ import { simulateGitHub } from './github.js';
 import { simulateD1 } from './d1.js';
 import { simulateMail, simulateProvider, simulatorPages } from './outside.js';
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.xml': 'application/xml; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.txt': 'text/plain; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.xml': 'application/xml; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.txt': 'text/plain; charset=utf-8' };
 
 const ours = p => fileURLToPath(new URL('../../' + p, import.meta.url));
 /** The editor's own files, at the addresses a site serves them from. */
@@ -59,21 +59,22 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
   const index = async () => Object.keys(hub.commits.get(hub.branches.get(site.repository.base)).files).map(path => ({ path, at: site.entryAt(path) })).filter(x => x.at).map(({ path, at }) => ({ collection: at.collection.name, slug: at.slug, text: hub.file(path) }));
   const content = site && createContent({ site, groups, repository, index, now, authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
   // The public site, built from the simulated repository whenever that changes, and once a minute for what's scheduled.
-  let built = { key: null, files: new Map(), problems: [] };
+  let built = { key: null, files: new Map(), copies: new Map(), problems: [] };
   function build() {
     const head = hub.branches.get(site.repository.base), t = (now ?? Date.now)(), key = `${head} ${Math.floor(t / 60_000)}`;
     if (built.key === key) return built;
     const { files } = hub.commits.get(head), at = Object.keys(files).map(p => ({ path: p, at: site.entryAt(p) })).filter(x => x.at);
     try { current = createGroups(Object.fromEntries(at.filter(x => x.at.collection.folder === site.groupsFolder).map(x => [x.at.slug, parseGroup(x.at.slug, files[x.path])]))); }
     catch (e) { console.error('The roles have a mistake, so the last good ones still hold:', e.message); }
-    const made = buildSite({ site, groups: current, entries: at.map(x => ({ ...x.at, path: x.path, entry: readEntry(x.at.collection, files[x.path]) })), render, now: t, origin });
+    const made = buildSite({ site, groups: current, entries: at.map(x => ({ ...x.at, path: x.path, entry: readEntry(x.at.collection, files[x.path]) })), render, now: t, origin, pictures: Object.keys(files) });
     made.problems.forEach(p => console.error('Building the site:', p));
     return built = { key, ...made };
   }
   const pages = { fetch(request) {
-    const { files } = build(), url = new URL(request.url), p = decodeURIComponent(url.pathname), page = p.endsWith('/') ? p + 'index.html' : p, text = files.get(page);
+    const { files, copies } = build(), url = new URL(request.url), p = decodeURIComponent(url.pathname), page = p.endsWith('/') ? p + 'index.html' : p, text = files.get(page);
     const answer = (body, status, type) => new Response(request.method === 'HEAD' ? null : body, { status, headers: { 'content-type': type } });
     if (text !== undefined) return answer(text, 200, TYPES[path.extname(page)]);
+    if (copies.has(p)) return answer(hub.file(copies.get(p)), 200, TYPES[path.extname(p)] ?? 'application/octet-stream');
     if (files.has(p + '/index.html')) return new Response(null, { status: 307, headers: { location: encodeURI(p) + '/' } });
     return Promise.resolve(assets.fetch(request)).then(r => (r.status === 404 && !p.startsWith('/cms/') ? answer(files.get('/404.html'), 404, TYPES['.html']) : r));
   } };

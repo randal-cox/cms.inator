@@ -3,7 +3,9 @@
    before it's replaced. */
 import { createHash, createVerify, generateKeyPairSync, randomBytes } from 'node:crypto';
 
-const blobSha = text => createHash('sha1').update(`blob ${Buffer.byteLength(text)}\0${text}`).digest('hex');
+// A file is a string, or bytes if it isn't text.
+const blobSha = file => createHash('sha1').update(`blob ${Buffer.byteLength(file)}\0`).update(file).digest('hex');
+const fromBytes = b => { const text = b.toString('utf8'); return Buffer.from(text).equals(b) ? text : b; };
 const newSha = () => randomBytes(20).toString('hex');
 const json = (status, body) => new Response(status === 204 ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -61,15 +63,16 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     }
     if (method === 'PATCH' && (m = /^\/git\/refs\/heads\/(.+)$/.exec(p))) { if (!body.force) return json(422, { message: 'Update is not a fast forward' }); branches.set(m[1], body.sha); return json(200, {}); }
     if (m = /^\/contents\/(.+)$/.exec(p)) {
-      if (method === 'GET') { const text = at(q.get('ref') ?? base)?.files[m[1]]; return text === undefined ? json(404, { message: 'Not Found' }) : json(200, { path: m[1], sha: blobSha(text), encoding: 'base64', content: Buffer.from(text).toString('base64').replace(/.{60}/g, '$&\n') }); }
+      if (method === 'GET') { const text = at(q.get('ref') ?? base)?.files[m[1]]; return text === undefined ? json(404, { message: 'Not Found' }) : /raw/.test(new Headers(init.headers).get('accept')) ? new Response(text) : json(200, { path: m[1], sha: blobSha(text), encoding: 'base64', content: Buffer.from(text).toString('base64').replace(/.{60}/g, '$&\n') }); }
       if (method === 'PUT') {
-        const old = at(body.branch).files[m[1]], text = Buffer.from(body.content, 'base64').toString('utf8');
+        const old = at(body.branch).files[m[1]], text = fromBytes(Buffer.from(body.content, 'base64'));
         if (old !== undefined && !body.sha) return json(422, { message: '"sha" wasn\'t supplied.' });
         if (body.sha && (old === undefined || blobSha(old) !== body.sha)) return json(409, { message: `${m[1]} does not match ${body.sha}` });
         const sha = commit(body.branch, { [m[1]]: text }, { message: body.message, author: body.author ?? { name: 'site-app[bot]', email: 'app@example.org' } });
         return json(old === undefined ? 201 : 200, { commit: { sha }, content: { sha: blobSha(text) } });
       }
     }
+    if (method === 'GET' && (m = /^\/git\/trees\/(.+)$/.exec(p))) return json(200, { truncated: false, tree: Object.entries(at(m[1]).files).filter(([, f]) => f !== undefined).map(([path, f]) => ({ path, type: 'blob', size: Buffer.byteLength(f) })) });
     if (method === 'GET' && p === '/commits') {
       const out = [], path = q.get('path');
       for (let c = at(q.get('sha') ?? base); c;) {
@@ -90,7 +93,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
       const pr = { number: pulls.length + 1, title: body.title, body: body.body ?? '', head: body.head, base: body.base, draft: !!body.draft, state: 'open', merged_at: null, labels: [], created_at: iso() };
       pulls.push(pr); return json(201, show(pr));
     }
-    if (method === 'GET' && (m = /^\/pulls\/(\d+)\/files$/.exec(p))) return json(200, Object.keys(changes(pulls[m[1] - 1]).files).map(filename => ({ filename })));
+    if (method === 'GET' && (m = /^\/pulls\/(\d+)\/files$/.exec(p))) { const pr = pulls[m[1] - 1], now = at(pr.base).files; return json(200, Object.entries(changes(pr).files).map(([filename, f]) => ({ filename, status: f === undefined ? 'removed' : now[filename] === undefined ? 'added' : 'modified' }))); }
     if (method === 'PUT' && (m = /^\/pulls\/(\d+)\/merge$/.exec(p))) {
       const pr = pulls[m[1] - 1];
       if (pr.state !== 'open' || pr.draft || changes(pr).clash) return json(405, { message: 'Pull Request is not mergeable' });

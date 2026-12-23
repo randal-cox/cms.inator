@@ -5,7 +5,7 @@
 
 const enc = new TextEncoder(), dec = new TextDecoder();
 const binary = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return s; };
-const toBase64 = text => btoa(binary(enc.encode(text)));
+const toBase64 = content => btoa(binary(typeof content === 'string' ? enc.encode(content) : content));
 const fromBase64 = b64 => dec.decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
 const urlSafe = b64 => b64.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 
@@ -52,17 +52,17 @@ export function createAppToken({ appId, privateKey, installationId, api = 'https
  */
 export function createRepository({ token, owner, repo, base = 'main', labelPrefix = 'sveltia-cms/', api = 'https://api.github.com', fetch: f = globalThis.fetch.bind(globalThis) }) {
   const root = `${api}/repos/${owner}/${repo}`, each = s => s.split('/').map(encodeURIComponent).join('/');
-  async function call(path, { method = 'GET', body, ok404 = false, refused = null } = {}) {
+  async function call(path, { method = 'GET', body, ok404 = false, refused = null, raw = false } = {}) {
     const res = await f(root + path, {
       method,
-      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'X-GitHub-Api-Version': '2022-11-28', ...(body && { 'Content-Type': 'application/json' }) },
+      headers: { Accept: raw ? 'application/vnd.github.raw+json' : 'application/vnd.github+json', Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'X-GitHub-Api-Version': '2022-11-28', ...(body && { 'Content-Type': 'application/json' }) },
       ...(body && { body: JSON.stringify(body) })
     });
     if (ok404 && res.status === 404) return null;
     if (refused && res.status === 405) throw new PublishRefused(refused);
     if (method === 'PUT' && (res.status === 409 || res.status === 422)) throw new SaveConflict();
     if (!res.ok) { let detail = ''; try { detail = (await res.json()).message || ''; } catch { /* no reason given */ } throw new Error(`GitHub said ${res.status}${detail ? ': ' + detail : ''} (${method} ${path})`); }
-    return res.status === 204 ? null : res.json();
+    return res.status === 204 ? null : raw ? new Uint8Array(await res.arrayBuffer()) : res.json();
   }
   const file = (path, ref) => call(`/contents/${each(path)}?ref=${encodeURIComponent(ref)}`, { ok404: true });
   const head = async branch => (await call(`/git/ref/heads/${each(branch)}`, { ok404: true }))?.object.sha ?? null;
@@ -119,13 +119,15 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
 
     /**
      * Put a draft on the site by merging it. `sha` is the entry's, as the person saw it; if it has changed since,
-     * SaveConflict. A draft that changes any other file is refused: nobody was shown that.
+     * SaveConflict. A draft that changes any other file is refused: nobody was shown that. New pictures in the
+     * `media` folder are the exception; one already there can't be changed this way.
      */
-    async publish({ collection, slug, path, sha }) {
+    async publish({ collection, slug, path, sha, media = null }) {
       const { branch, tip, pr } = await openPull({ collection, slug });
       if (((await file(path, tip))?.sha ?? null) !== sha) throw new SaveConflict();
       const changed = await call(`/pulls/${pr.number}/files?per_page=100`);
-      const others = changed.filter(c => c.filename !== path || (c.previous_filename ?? path) !== path);
+      const others = changed.filter(c => (c.filename !== path || (c.previous_filename ?? path) !== path) && !(media && c.status === 'added' && c.filename.startsWith(media + '/')));
+      if (changed.length === 100) throw new PublishRefused('This draft changes too many files to publish here. Publish it on GitHub.');
       if (others.length) throw new PublishRefused(`This draft also changes ${others[0].filename}, so it has to be published on GitHub.`);
       if (pr.draft) {
         // Only GitHub's other interface can say a pull request is no longer a draft.
@@ -138,6 +140,19 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       const merged = await call(`/pulls/${pr.number}/merge`, { method: 'PUT', body: { sha: tip, merge_method: 'merge', commit_title: pr.title }, refused: 'The site\'s version changed in a way that can\'t be combined with this draft. Open the history to compare them.' });
       if (!merged.merged) throw new Error('GitHub didn\'t merge it.');
       await call(`/git/refs/heads/${each(branch)}`, { method: 'DELETE', ok404: true });
+    },
+
+    /** The files in a folder of the site, at any depth: [{ path, size }]. */
+    async files(folder) {
+      const { tree, truncated } = await call(`/git/trees/${encodeURIComponent(base)}?recursive=1`);
+      if (truncated) throw new Error('The repository is too big to list.');
+      return tree.filter(t => t.type === 'blob' && t.path.startsWith(folder + '/')).map(({ path, size }) => ({ path, size }));
+    },
+
+    /** One file's bytes, from an entry's draft if it has it there, or else from the site. Null if it's in neither. */
+    async bytes(path, at = null) {
+      const from = ref => call(`/contents/${each(path)}?ref=${encodeURIComponent(ref)}`, { ok404: true, raw: true }), d = at && await draftOf(at.collection, at.slug);
+      return (d && isDraft(d) && await from(d.branch)) || from(base);
     },
 
     /** Set a draft aside. Its pull request is closed, and keeps every version on GitHub. */
@@ -167,8 +182,9 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     /**
      * Save `text` to the entry's draft, starting one if needed. `sha` is what load() or the last save gave (null for a
      * new entry); if the entry has changed since, SaveConflict, and nothing is written. `author` is { name, email }.
+     * `pictures`, [{ path, bytes }], go first, so there's never a text without its pictures. One already there is left be.
      */
-    async save({ collection, slug, path, text, sha, author, message = `Edit ${collection} "${slug}"`, trailer = '', body = '' }) {
+    async save({ collection, slug, path, text, sha, author, message = `Edit ${collection} "${slug}"`, trailer = '', body = '', pictures = [] }) {
       if (sha === undefined) throw new TypeError('save() needs the sha that load() gave (null for a new entry).');
       const d = await draftOf(collection, slug);
       if (((isDraft(d) ? await file(path, d.branch) : await file(path, base))?.sha ?? null) !== sha) throw new SaveConflict();
@@ -177,6 +193,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
         if (d.state === 'none') await call('/git/refs', { method: 'POST', body: { ref: `refs/heads/${d.branch}`, sha: from } });
         else await call(`/git/refs/heads/${each(d.branch)}`, { method: 'PATCH', body: { sha: from, force: true } });   // its commits stay on the closed pull request
       }
+      for (const p of pictures) if (!await file(p.path, d.branch)) await call(`/contents/${each(p.path)}`, { method: 'PUT', body: { message: `Add a picture for ${collection} "${slug}"`, content: toBase64(p.bytes), branch: d.branch, author } });
       const put = await call(`/contents/${each(path)}`, { method: 'PUT', body: { message: trailer ? `${message}\n\n${trailer}` : message, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
       let pr = d.pr;
       // Changed after someone approved it: it needs looking at again.

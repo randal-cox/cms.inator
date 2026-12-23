@@ -92,13 +92,28 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     keeps its own pages.
 43. **Private areas have front pages listing what's inside,** and nothing public says those entries exist.
 
+## Pictures (23 Dec 2026)
+
+44. **A picture is uploaded inside an entry,** and saved in that entry's draft. Publishing the entry publishes it. The
+    Pictures page lists them all, with where each is used, and what lacks alt text or a credit.
+45. **JPEG, PNG, and WebP, up to 5 MB and 10 new ones a save.** No SVG, which can carry scripts. The browser shrinks
+    photos to 2,400 pixels first.
+46. **Location, camera, dates, and comments are removed on the server,** whatever the browser sent.
+47. **A stored picture never changes.** Its name has its size and a fingerprint of its contents, so an old version of an
+    entry keeps its own. A draft that changes or deletes a stored picture can't be published from the site.
+48. **The public site gets only the pictures its pages use,** and a restricted entry's go behind the same gate. In a
+    public repository, though, anyone can still see the files on GitHub, as with restricted text.
+49. **Alt text, credit, and licence stay in the text, with each figure,** not in a second record beside the picture. The
+    PRD asks for a record; this is simpler, and can become one. Covers are treated as decoration, with no alt text.
+
 ## Still open
+
+- **Deleting unused pictures,** and cropping or rotating in the CMS.
 
 - **Deleting an entry for good, and renaming its address.** Neither exists. Taking it off the site covers most cases.
 
 - **History of removed entries.** An entry taken off the site can't be opened, so its history can't either.
 
-- **Pictures.** The editor can't upload one yet, so the demo leaves out the Figure button.
 - **From draft.inator:** a signal when its text changes (we look once a second for now).
 
 - **Which service emails the codes** (question 7). Nothing needs it until there's a real site.

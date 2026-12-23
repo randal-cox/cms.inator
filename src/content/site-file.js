@@ -64,10 +64,16 @@ export function createSite(cms, config) {
   // Group files say what opens the gates, so whoever may change them may open any gate.
   const groupsFolder = String(cms.groups ?? 'content/groups').replace(/^\/+|\/+$/g, ''), inside = (a, b) => (a + '/').startsWith(b + '/');
   for (const c of collections) if ((inside(c.folder, groupsFolder) || inside(groupsFolder, c.folder)) && c.needs !== 'manage-people') say(`cms.yml: collection "${c.name}" holds the groups, so it must need manage-people.`);
+  // Where pictures are kept, and the address they're served from: Sveltia's own two settings.
+  const trim = v => String(v).replace(/^\/+|\/+$/g, ''), media = config.media_folder ? { folder: trim(config.media_folder), address: '/' + trim(config.public_folder ?? config.media_folder) } : null;
+  if (media) {
+    if (!/^[\w-]+(\/[\w-]+)*$/.test(media.folder) || !/^(\/[\w-]+)+$/.test(media.address)) say('The CMS config\'s media_folder and public_folder must be plain folder names, such as static/uploads and /uploads.');
+    for (const c of collections) if (inside(c.folder, media.folder) || inside(media.folder, c.folder)) say(`Collection "${c.name}" and the pictures (media_folder) can't share a folder.`);
+  }
   if (problems.length) throw new Error('The site\'s settings have mistakes:\n- ' + problems.join('\n- '));
 
   return {
-    repository, collections, collection, people: cms.people ?? null, groupsFolder,
+    repository, collections, collection, people: cms.people ?? null, groupsFolder, media,
     github: { owners: [].concat(cms.github?.owners ?? []), groups: cms.github?.groups ?? {}, people: cms.github?.people ?? {} },
     /** An entry's file. Null if the slug could mean any other place. */
     pathOf: (c, slug) => typeof slug === 'string' && slug.length <= 200 && SLUG.test(slug) ? `${c.folder}/${slug}.${c.extension}` : null,

@@ -49,6 +49,8 @@ const el = (tag, attrs = {}, ...kids) => {
  * @param {object} [o.draft]  draft.inator: { mountEditor, renderArticle }. Needed for entries with text.
  * @param {object} [o.editorOptions]  More options for mountEditor: render, previewClass, images, blocks, citations…
  * @param {(text: string, sha: string | null, slug: string) => Promise<{ sha, pr }>} o.save  May throw an error with `conflict: true`.
+ *   With `renamed`, { from: to }, pictures got their lasting addresses, and the text follows.
+ * @param {(file: File) => string} [o.upload]  Takes a new picture, and gives the address to write until it's saved.
  * @param {(slug: string) => void} [o.saved]  After each save.
  * @param {Storage | null} [o.storage]  Where unsaved work is kept, in this browser.
  * @returns {{ text: string, dirty: boolean, save(): Promise<boolean>, close(): void }}
@@ -103,7 +105,7 @@ export function mountEntry(root, o) {
   function draw(t) {
     parts = split(t);
     const v = values();
-    panel = drawDetails(host, { fields: fieldsFor(o.collection, o.site, v), frontMatter: parts.frontMatter, data, entries: o.site.entries, collection: o.collection.name, slug, images: o.editorOptions?.images,
+    panel = drawDetails(host, { fields: fieldsFor(o.collection, o.site, v), frontMatter: parts.frontMatter, data, entries: o.site.entries, collection: o.collection.name, slug, images: o.editorOptions?.images, upload: o.upload,
       change(fm) { parts.frontMatter = fm; if (isNew && !slugTouched && !slug) address.value = slugFrom(String(values()[leadName()] ?? '')); check(); } });
     if (data) return;
     if (!mayEdit) { const a = el('article', { class: 'di-article ' + (o.editorOptions?.previewClass ?? '') }); a.innerHTML = o.draft.renderArticle(parts.body, o.editorOptions).html; text.classList.add('di-editor', 'cms-read'); text.replaceChildren(a); return; }
@@ -140,8 +142,9 @@ export function mountEntry(root, o) {
     saving = true; saveButton.setAttribute('aria-disabled', 'true'); say('Saving…');
     try {
       const to = slug || address.value.trim(), r = await o.save(now, sha, to);
-      slug = to; sha = r.sha; pr = r.pr; base = now; conflict = false; notice.hidden = true;
+      slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; conflict = false; notice.hidden = true;
       if (address) address.readOnly = true;
+      if (r.renamed) { let t = whole(); for (const [from, to_] of Object.entries(r.renamed)) t = t.replaceAll(from, to_); draw(t); }   // and anything typed meanwhile stays
       store.set(null); actions = r.actions ?? actions; showPr(); showMoves(); say('Saved'); o.saved?.(slug);
       return true;
     } catch (e) {

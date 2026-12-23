@@ -135,6 +135,16 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     }
   }
 
+  /** A picture, for people working on an entry that uses it. The public site has its own copies. */
+  async function pictureFor(request, m) {
+    const me = await people.whoami(cookies(request)[SESSION]);
+    if (!me?.may.includes('open-drafts')) return notFound();
+    try {
+      const { bytes, type } = await content.picture(me, m[1], m[2], m[3]);
+      return new Response(bytes, { headers: { ...headers, 'cache-control': 'private, max-age=300', 'content-type': type, 'content-security-policy': "default-src 'none'" } });
+    } catch (e) { if (e instanceof Refused) return notFound(); throw e; }
+  }
+
   /** The CMS's pages: the list of entries, and the editor, which is drawn in the browser. */
   async function cms(request, path) {
     const me = await people.whoami(cookies(request)[SESSION]);
@@ -142,6 +152,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (!me.may.includes('open-drafts')) return forbidden();
     const collections = content.collections(me), url = new URL(request.url), shown = async more => ({ me, collections, groups, entries: await content.list(me), now: now(), ...more });
     if (path === '/cms' || path === '/cms/') return respond(admin.dashboard(await shown()));
+    if (path === '/cms/media') return respond(admin.mediaPage({ me, collections, groups, pictures: await content.media(me), ask: Object.fromEntries(url.searchParams) }), 200, undefined, CSP + "; img-src 'self'");
     const list = /^\/cms\/content\/([^/]+)$/.exec(path), of = list && collections.find(c => c.name === list[1]);
     if (of) return respond(admin.contentPage(await shown({ of, ask: Object.fromEntries(url.searchParams) })));
     if (path === '/cms/roles' || path === '/cms/activity') {
@@ -161,7 +172,9 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (path === null) return respond(pages.noticePage('Bad address', 'This address can\'t be read.'), 400);
     if (/^\/account(\/|$)/i.test(path)) return account(request, path);
     if (content && path.startsWith('/cms/api/')) return api(request, path);
-    if (content && /^\/cms(\/|\/(edit|new|history|content)\/.*|\/(roles|activity))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
+    if (drawn) return pictureFor(request, drawn);
+    if (content && /^\/cms(\/|\/(edit|new|history|content)\/.*|\/(roles|activity|media))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);

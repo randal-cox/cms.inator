@@ -43,7 +43,7 @@ The bus driver had heard of it. That was the first good sign.
 
 /** `drafts`: also start with some work in progress, for looking round. Tests leave it out. */
 export async function startDemo({ origin, drafts = false }) {
-  const { site: settings, groups } = readSite(here('.')), files = Object.fromEntries(listFiles(here('.')).filter(f => /^(content|admin)\/|^cms\.yml$/.test(f)).map(f => [f, fs.readFileSync(here(f), 'utf8')]));
+  const { site: settings, groups } = readSite(here('.')), files = Object.fromEntries(listFiles(here('.')).filter(f => /^(content|admin|static)\/|^cms\.yml$/.test(f)).map(f => [f, f.startsWith('static/') ? fs.readFileSync(here(f)) : fs.readFileSync(here(f), 'utf8')]));
   const site = simulateSite({ origin, groups: groups.definitions, assets: folderAssets(here('site')), site: settings, files, render: options.render }), ids = {};
   for (const [email, name, group, entry] of PEOPLE) {
     const id = await site.people.personWithEmail(email);

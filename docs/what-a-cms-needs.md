@@ -4,7 +4,7 @@ A comparison with WordPress and Joomla, from memory, to choose what to build nex
 
 | Area | Here now | Next | Later, or not at all |
 |---|---|---|---|
-| Writing | Fields, text with preview, unsaved work kept | Pictures and a media library | Page-builder blocks: no |
+| Writing | Fields, text with preview, unsaved work kept, pictures with a library | Crop and rotate, deleting unused pictures | Page-builder blocks: no |
 | Workflow | Draft, review, approve, publish, schedule, take off, put back | A note to the writer when sending back | Email notices |
 | History | Every version, comparison, restore | History of removed entries | |
 | Organizing | Tags with their own articles, featured, filters | Bulk changes, trash, renaming with a redirect | Nested categories |

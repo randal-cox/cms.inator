@@ -36,9 +36,9 @@ export function run(argv, { log = console.log } = {}) {
     if (command === 'codeowners') { const { text, notes } = codeowners({ site, groups, entries }); notes.forEach(n => log('· ' + n)); return generated('.github/CODEOWNERS', text); }
     if (command === 'leaks') {
       if (!folder) throw new Error('Say which folder the built site is in.');
-      const built = path.resolve(folder), files = listFiles(built).filter(isText).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
+      const built = path.resolve(folder), every = listFiles(built), files = every.filter(isText).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
       if (!files.length) throw new Error(`There are no pages in ${folder}, so there was nothing to check.`);
-      return finish(findLeaks({ groups, entries, files }), `No leaks found in ${files.length} files.`);
+      return finish(findLeaks({ groups, entries, files, media: site.media, others: every.map(f => '/' + f) }), `No leaks found in ${files.length} files.`);
     }
     if (command === 'build') {
       if (!folder || !origin || !renderer) throw new Error('Say which folder to build into, --origin (the site\'s address), and --render (the module whose `options.render` turns text into HTML).');
@@ -46,13 +46,15 @@ export function run(argv, { log = console.log } = {}) {
       // It empties the folder first, so only one it made itself.
       if (fs.existsSync(out) && fs.readdirSync(out).length && !fs.existsSync(mark)) throw new Error(`${folder} has files this didn't make. Choose an empty or new folder.`);
       return import(pathToFileURL(path.resolve(root, renderer)).href).then(({ options }) => {
-        const { files, problems } = buildSite({ site, groups, entries, render: options.render, now: Date.now(), origin: new URL(origin).origin });
-        problems.push(...findLeaks({ groups, entries, files: [...files].map(([p, text]) => ({ path: p, text })) }));
+        const kept = site.media && path.join(root, site.media.folder), pictures = kept ? (fs.existsSync(kept) ? listFiles(kept) : []).map(f => `${site.media.folder}/${f}`) : null;
+        const { files, copies, problems } = buildSite({ pictures, site, groups, entries, render: options.render, now: Date.now(), origin: new URL(origin).origin });
+        problems.push(...findLeaks({ groups, entries, media: site.media, others: [...copies.keys()], files: [...files].map(([p, text]) => ({ path: p, text })) }));
         if (problems.length) return finish(problems);
         fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(mark, '');
         fs.cpSync(fileURLToPath(new URL('../src/site/public', import.meta.url)), path.join(out, 'theme'), { recursive: true });
         for (const [p, text] of files) { const full = path.join(out, p); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text); }
-        return finish([], `Built ${files.size} files into ${folder}.`);
+        for (const [to, from] of copies) { const full = path.join(out, to); fs.mkdirSync(path.dirname(full), { recursive: true }); fs.copyFileSync(path.join(root, from), full); }
+        return finish([], `Built ${files.size} files and ${copies.size} pictures into ${folder}.`);
       }).catch(e => finish([e.message]));
     }
     const problems = skipped.map(p => `${p}: the file's name can't be used in an address.`), people = new Set(entries.filter(e => e.collection.name === site.people).map(e => e.slug));

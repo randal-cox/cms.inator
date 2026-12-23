@@ -15,7 +15,7 @@ export function shell({ me, collections, groups, active, title, tools, body, err
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>
 <link rel="stylesheet" href="/account/admin.css"></head><body><nav class="side" aria-label="CMS"><a class="home" href="/">View the site</a>
-<ul>${link('/cms/', 'Dashboard')}</ul>${plain.length > 0 && html`<h2>Content</h2><ul>${plain.map(c => link(`/cms/content/${c.name}`, c.label))}</ul>`}
+<ul>${link('/cms/', 'Dashboard')}</ul>${plain.length > 0 && html`<h2>Content</h2><ul>${plain.map(c => link(`/cms/content/${c.name}`, c.label))}${link('/cms/media', 'Pictures')}</ul>`}
 ${admin && html`<h2>Running it</h2><ul>${link('/account/people', 'People')}${collections.some(c => c.name === 'groups') && link('/cms/roles', 'Roles')}${collections.length > 0 && link('/cms/activity', 'Activity')}${collections.some(c => c.name === 'settings') && link('/cms/edit/settings/site', 'Settings')}</ul>`}
 <p class="me"><a href="/account">${me.person.name || 'Your account'}</a><span>${me.groups.length ? me.granted.map(g => groups.get(g)?.label ?? g).join(', ') : 'No role yet'}</span></p></nav>
 <main><header><h1>${title}</h1>${tools}</header>${error && html`<p class="error" role="alert">${error}</p>`}${body}</main></body></html>`;
@@ -65,6 +65,21 @@ ${shown.length > 0 && html`<div class="scroll"><table><thead><tr><th scope="col"
 ${has('tags') && html`<td>${[].concat(e.values.tags ?? []).map((t, i) => html`${i > 0 && ', '}<a href="?tag=${t}">${named('tags', String(t))}</a>`)}</td>`}${dated && html`<td class="date">${day(e.values.published)}</td>`}${of.name === 'tags' && html`<td><a href="/cms/content/articles?tag=${e.slug}">${count(e.slug)}</a></td>`}<td><a href="/cms/history/${e.collection}/${e.slug}" aria-label="History of ${titleOf(e)}">History</a></td></tr>`)}</tbody></table></div>`}` });
 }
 
+export function mediaPage({ me, collections, groups, pictures, ask }) {
+  const figures = p => p.uses.map(u => u.figure).filter(Boolean), flat = s => s.toLowerCase();
+  const SHOW = { unused: ['Not used anywhere', p => !p.uses.length], alt: ['Missing alt text', p => figures(p).some(f => !f.alt)], credit: ['Missing a credit', p => figures(p).some(f => !f.credit)], draft: ['Only in a draft', p => p.draft] };
+  const test = Object.hasOwn(SHOW, ask.show ?? '') ? SHOW[ask.show][1] : () => true, q = flat(ask.q ?? '').trim();
+  const shown = pictures.filter(p => test(p) && (!q || flat([p.label, p.name, ...p.uses.map(u => u.title), ...figures(p).flatMap(f => Object.values(f))].join(' ')).includes(q)));
+  return shell({ me, collections, groups, active: '/cms/media', title: 'Pictures', body: html`
+<p>Every picture in the entries you can open. To add one, use <strong>Figure</strong> in an entry's text, or its <strong>Cover</strong> field. Where a photo was taken is removed.</p>
+<form class="filter" role="search"><label>Find <input type="search" name="q" value="${ask.q ?? ''}"></label><label>Show <select name="show"><option value="">All</option>${Object.entries(SHOW).map(([k, [l]]) => html`<option value="${k}"${ask.show === k && html` selected`}>${l}</option>`)}</select></label><button>Show</button>${(q || ask.show) && html` <a href="/cms/media">Clear</a>`}</form>
+<p class="note" role="status">${shown.length === pictures.length ? `${pictures.length} in all` : `${shown.length} of ${pictures.length}`}</p>
+<ul class="pictures">${shown.map(p => { const f = figures(p)[0]; return html`<li><a class="shot" href="${p.url}"><img src="${p.url}" alt="${f?.alt || p.label}" loading="lazy"></a><div><h2>${p.label}</h2>
+<p class="note">${[p.dimensions && `${p.dimensions.width} × ${p.dimensions.height}`, p.size && `${Math.max(1, Math.round(p.size / 1024))} KB`, f?.credit, f?.licence].filter(Boolean).join(' · ')}</p>
+<p>${p.draft && tag(['Only in a draft', 'warm'])} ${figures(p).some(f => !f.alt) && tag(['No alt text', 'lock'])} ${figures(p).some(f => !f.credit) && tag(['No credit', 'lock'])}</p>
+<p class="note">${p.uses.length ? html`Used in ${p.uses.map((u, i) => html`${i > 0 && ', '}<a href="${at(u)}">${u.title}</a>`)}` : 'Not used anywhere, so it isn\'t on the site'}</p></div></li>`; })}</ul>` });
+}
+
 export function rolesPage({ me, collections, groups, entries, people }) {
   const can = (g, p) => (g.may.includes(p) ? 'Yes' : groups.permissions([g.id]).includes(p) ? 'Included' : ''), drafts = entries.filter(e => e.collection === 'groups' && e.draft);
   return shell({ me, collections, groups, active: '/cms/roles', title: 'Roles', tools: html`<a class="main" href="/cms/new/groups">New role</a>`, body: html`
@@ -103,5 +118,6 @@ button,input,select{font:inherit;color:inherit;background:var(--panel);border:1p
 .filter{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center}.filter label{color:var(--soft);font-size:.85rem}.filter select,.filter input{font-size:.95rem;color:var(--ink);margin-left:.25rem;max-width:12rem}
 .scroll{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;margin:0 0 1.5rem}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.65rem .9rem;vertical-align:top;border-top:1px solid var(--line)}thead th{border:0;font-size:.78rem;color:var(--soft);vertical-align:bottom}tbody th{font-weight:600;min-width:13rem}tbody th a{text-decoration:none}tbody th a:hover{text-decoration:underline}.date{white-space:nowrap;color:var(--soft)}.matrix td:is(.yes,.included){color:light-dark(#17512a,#bfeccb);font-weight:700}.matrix .included{opacity:.75}
 .people{list-style:none;padding:0;display:grid;gap:1rem}.row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}.row form{margin:0}.people .row{margin:.5rem 0}.add{margin-bottom:1rem}.add summary{cursor:pointer;font-weight:600}.add form{margin-top:.8rem}
+.pictures{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:1rem}.pictures li{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.pictures img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--line)}.pictures li>div{padding:.8rem 1rem}.pictures h2{margin:0}.pictures h2::first-letter{text-transform:uppercase}.pictures p{margin:.3rem 0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 @media(max-width:48rem){body{grid-template-columns:1fr;grid-template-rows:auto 1fr}.side ul{display:flex;flex-wrap:wrap}.side a{padding:.35rem 1rem}.side h2{margin:.5rem 0 0;padding:0 1rem}.side .me{padding-top:.5rem}main{padding:1.25rem 1rem 3rem}}`;

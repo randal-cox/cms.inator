@@ -6,6 +6,8 @@
 import { mountEditor, renderArticle } from '../draft/editor/editor.js';
 import { mountEntry, newEntry } from './entry.js';
 import { ask } from './ask.js';
+import { readyPicture } from './pictures.js';
+import { picturesIn } from '../content/pictures.js';
 
 const root = document.querySelector('#cms'), { collection: name, slug } = root.dataset;
 const stop = message => { const p = document.createElement('p'), a = document.createElement('a'); p.setAttribute('role', 'alert'); p.textContent = message + ' '; a.href = '/cms/'; a.textContent = 'All content'; p.append(a); p.className = 'cms-stop'; root.replaceChildren(p); };
@@ -24,10 +26,31 @@ try {
   const host = await fetch('/cms/host.js', { method: 'HEAD' }).then(r => r.ok) ? await import('/cms/host.js') : {};
   for (const src of host.scripts ?? []) await load(src);
   root.replaceChildren();
-  mountEntry(root, { ...entry, collection, slug, site, draft: { mountEditor, renderArticle }, editorOptions: { openFiles: true, ...host.options }, storage: localStorage,
-    save: (text, sha, to) => ask(at(to), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, sha }) }),
+
+  // New pictures wait here, under the names the text has for them, until a save sends the ones the text uses.
+  const forms = window.DraftForms, waiting = new Map(), images = [...(site.media?.pictures ?? []), ...(host.options?.images ?? [])], folder = site.media?.address;
+  const arrived = (path, file) => { waiting.set(path, file); if (!images.some(i => i.path === path)) images.push({ label: file.name, path, url: forms.assets[path] }); };
+  const upload = folder && (file => {
+    const clean = file.name.replace(/[^\w.-]+/g, '-').replace(/^[.-]+/, '') || 'picture', path = `${folder}/${waiting.has(`${folder}/${clean}`) ? `${waiting.size}-${clean}` : clean}`;
+    forms.assets[path] = URL.createObjectURL(file); forms.imageSources.push({ label: file.name, path }); arrived(path, file);
+    return path;
+  });
+  async function save(text, sha, to) {
+    const mine = folder ? picturesIn(text, folder).filter(p => waiting.has(p)) : [], pictures = [];
+    for (const path of mine) pictures.push({ path, data: await readyPicture(waiting.get(path)) });
+    const r = await ask(at(to), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, sha, ...(pictures.length && { pictures }) }) });
+    for (const [from, lasting] of Object.entries(r.renamed ?? {})) {
+      const url = forms.assets[from], named = i => i.path === from;
+      forms.assets[lasting] = url; waiting.delete(from);
+      for (const list of [images, forms.imageSources]) { const i = list.find(named); if (i) Object.assign(i, { path: lasting }, 'url' in i && { url }); }
+    }
+    return r;
+  }
+  mountEntry(root, { ...entry, collection, slug, site, draft: { mountEditor, renderArticle }, editorOptions: { openFiles: true, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload,
     act: (action, sha) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, sha }) }),
     moved: (action, r) => { if (r.gone) location.href = `/cms/content/${name}`; else location.reload(); },
     saved: to => { if (!slug) history.replaceState(null, '', `/cms/edit/${name}/${encodeURIComponent(to)}`); } });
+  // The editor sets this for itself as it opens, so ours goes on after it, and passes the news along.
+  const theirs = forms.onUpload; forms.onUpload = (path, file) => { arrived(path, file); theirs?.(path, file); };
   document.title = `${slug || 'New ' + collection.one.toLowerCase()} · Editing`;
 } catch (e) { stop(e.message); }

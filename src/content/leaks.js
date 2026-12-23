@@ -3,6 +3,7 @@
    Links to a gate's own front page (/members/) are fine: that's how people get in. */
 import { addressOf } from './access.js';
 import { visibilityOf } from './entries.js';
+import { picturesIn } from './pictures.js';
 
 const RUN = 8;   // this many words in a row, the same as a restricted entry's, count as its text
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -19,9 +20,10 @@ export const isText = path => TEXT.test(path);
 /**
  * @param {{ groups: object, entries: { collection, slug, path, entry }[], files: { path: string, text: string }[] }} o
  *   `files`: the built site's text files, with paths from its root ("/essays/masks/index.html").
+ *   `media`: the site's picture settings. `others`: the paths of its other files, to find a restricted picture.
  * @returns {string[]} what's wrong, in words. Empty when nothing was found.
  */
-export function findLeaks({ groups, entries, files }) {
+export function findLeaks({ groups, entries, files, media = null, others = [] }) {
   const problems = new Set(), open = files.filter(f => !groups.gatesFor(f.path).length);
   const restricted = [], unlisted = [], shared = new Set();
   for (const e of entries) {
@@ -40,6 +42,16 @@ export function findLeaks({ groups, entries, files }) {
   }
   const mentions = (text, address) => new RegExp(`${escape(address.replace(/\/$/, ''))}(?![\\w-])`).test(text);
   const gates = groups.list.filter(g => g.gate).map(g => ({ gate: g.gate, inside: new RegExp(`(?:["'(=\\s>]|https?:\\/\\/[^/\\s"'<>]+)(${escape(g.gate)}[\\p{L}\\p{N}][^"'\\s<>)#?]*)`, 'u') }));
+
+  // Pictures only restricted entries use.
+  if (media) {
+    const of = e => picturesIn([e.entry.body, ...Object.values(e.entry.values).flat().filter(v => typeof v === 'string')].join('\n'), media.address);
+    const fine = new Set(entries.filter(e => visibilityOf(e.entry).kind !== 'groups').flatMap(of)), served = new Set(others);
+    for (const e of restricted) for (const p of of(e)) if (!fine.has(p)) {
+      if (served.has(p)) problems.add(`${p}: this picture is only in ${e.name}, which is restricted, but it's public`);
+      for (const f of open) if (mentions(f.text, p)) problems.add(`${f.path}: a public file points to a picture from ${e.name}, which is restricted`);
+    }
+  }
 
   for (const f of open) {
     const plain = decode(f.text).replaceAll('\\/', '/'), page = f.path.replace(/index\.html$/, '');

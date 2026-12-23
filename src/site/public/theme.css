@@ -45,3 +45,8 @@ article .prose > p:first-child::first-letter { float: left; font-size: 3.5em; li
 footer { max-width: 78rem; margin: 0 auto; padding: 2rem 1.5rem 3rem; border-top: 1px solid var(--line); color: var(--soft); font-size: .9rem; } footer p { margin: .3rem 0; } footer a { margin-right: .8rem; }
 @media (max-width: 68rem) { .cols { grid-template-columns: minmax(0, 40rem); } .toc { position: static; border-bottom: 1px solid var(--line); padding-bottom: 1rem; } }
 @media (max-width: 48rem) { .lead { grid-template-columns: 1fr; gap: 1.25rem; } main { padding-top: 2rem; } .cover { aspect-ratio: 16/10; } .tools { margin-left: 0; } section { margin-top: 3rem; } }
+.figure { margin: 2em 0; } .figure img { border-radius: 4px; } .figure figcaption { font: .92rem/1.5 var(--sans); color: var(--soft); margin-top: .6rem; } .figure small { display: block; opacity: .85; font-size: .85em; }
+.figure.width-third { width: 34%; } .figure.width-half { width: 50%; } .figure.width-two-thirds { width: 67%; } .figure.align-right { margin-left: auto; } .figure.align-centre { margin-inline: auto; }
+.figure.wrap.align-left { float: left; margin: .4em 1.6em 1em 0; } .figure.wrap.align-right { float: right; margin: .4em 0 1em 1.6em; } .prose h2 { clear: both; }
+@media (min-width: 68rem) { .figure.align-wide { margin-inline: -5rem; } .figure.align-full { margin-inline: -13rem; } }
+@media (max-width: 40rem) { .figure.figure { float: none; width: auto; margin: 1.6em 0; } }
