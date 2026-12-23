@@ -17,6 +17,7 @@ import { calendarPage, monthOf } from './calendar.js';
 import { contentPage } from './list-page.js';
 import { askOf } from './listing.js';
 import { createViews } from './views.js';
+import { createKept } from './kept.js';
 import * as pages from './pages.js';
 import * as admin from './admin.js';
 import { canGet, KINDS } from './notices.js';
@@ -40,7 +41,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   const secure = site.protocol === 'https:', SESSION = secure ? '__Host-session' : 'session', FLOW = secure ? '__Host-flow' : 'flow';
   const cookie = (name, value, ms) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ms / 1000)}${secure ? '; Secure' : ''}`;
 
-  const people = createPeople({ db, groups, now }), activity = createActivity({ db, now }), views = createViews({ db, now });
+  const people = createPeople({ db, groups, now }), activity = createActivity({ db, now }), views = createViews({ db, now }), kept = createKept({ db, now });
   const signIn = createSignIn({ db, people, mailer, providers, now, redirectUri: id => `${origin}/account/back/${id}` });
 
   const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${providers.map(p => p.origin).join(' ')}`.trim();
@@ -81,7 +82,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       return redirect(to, cookie(SESSION, await people.startSession(person), SESSION_MS), cookie(FLOW, '', 0));
     };
     // A form's own address isn't a page, so come back to the one it's on.
-    const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(request.method !== 'POST' ? path : path.startsWith('/account/people') ? '/account/people' : ({ '/account/name': '/you/', '/account/emails': '/you/emails/', '/account/withdraw': '/you/suggestions/' }[path] ?? '/you/access/')));
+    const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(request.method !== 'POST' ? path : path.startsWith('/account/people') ? '/account/people' : ({ '/account/name': '/you/', '/account/emails': '/you/emails/', '/account/forget-versions': '/you/access/', '/account/withdraw': '/you/suggestions/' }[path] ?? '/you/access/')));
 
     if (request.method === 'POST') {
       // Browsers always say where a form was sent from. Another site's form, or no answer, is refused.
@@ -115,6 +116,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
         if (path === '/account/name') { await people.rename(me.person.id, form.get('name')); return redirect('/you/'); }
         if (path === '/account/remove-method') { await people.unlink(me.person.id, String(form.get('provider')), String(form.get('subject')), token); return redirect('/you/access/'); }
       } catch (e) { if (!(e instanceof Refused)) throw e; return you({ me, token, tab: path === '/account/name' ? '' : 'access', error: e.message, status: e.status }); }
+      if (path === '/account/forget-versions') { if (form.get('sure')) await kept.clear(me.person.id); return redirect('/you/access/'); }
       if (path === '/account/withdraw') { await content?.withdraw(me, Number(form.get('id'))); return redirect('/you/suggestions/'); }
       if (path === '/account/emails') {
         // Only the ones the page showed: a box that wasn't there isn't one they cleared.
@@ -176,7 +178,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (me && tab === 'contributing') o.mine = content && me.may.includes('open-drafts') ? (await content.list(me)).filter(e => e.mine && !e.trashed && !['roles', 'settings'].includes(content.collections(me).find(c => c.name === e.collection)?.part)) : [];
     if (me && tab === 'suggestions') o.suggested = content ? await content.suggested(me) : [];
     if (me && tab === 'emails') Object.assign(o, { saved, off: await people.noticesOff(me.person.id), emails: (await people.get(me.person.id)).emails });
-    if (me && tab === 'access') Object.assign(o, { methods: await people.methods(me.person.id), sessions: await people.sessions(me.person.id, token) });
+    if (me && tab === 'access') Object.assign(o, { methods: await people.methods(me.person.id), sessions: await people.sessions(me.person.id, token), kept: await kept.count(me.person.id) });
     return respond(youPage(o), status);
   }
   async function youAt(request, path) {
@@ -193,10 +195,18 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const json = (body, status = 200) => respond(JSON.stringify(body), status, 'application/json; charset=utf-8');
     if (path !== '/cms/api/site' && !path.startsWith('/cms/api/entry/')) return json({ error: 'There\'s nothing at this address.' }, 404);
     const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|credit|check|act|note|suggest|decline|version\/([0-9a-f]{40})))?$/.exec(path);
-    if (!m && path !== '/cms/api/site') return json({ error: 'There\'s nothing at this address.' }, 404);
+    const own = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)\/kept(?:\/([0-9a-f-]{36}))?$/.exec(path);
+    if (!m && !own && path !== '/cms/api/site') return json({ error: 'There\'s nothing at this address.' }, 404);
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return json({ error: 'Sign in first.' }, 401);
     try {
+      if (own) {
+        const [, name, slug, id] = own;
+        if (request.method === 'GET') { const asked = new URL(request.url).searchParams; return json(id ? await content.ownVersion(me, name, slug, id) : await content.ownList(me, name, slug, { before: asked.get('before'), limit: asked.get('limit') ?? 50 })); }
+        if (request.method !== 'POST') return json({ error: 'Not allowed.' }, 405);
+        if (request.headers.get('origin') !== origin) return json({ error: 'That request didn\'t come from this site.' }, 403);
+        const sent = await request.json().catch(() => null) ?? {}; return json(id ? await content.ownChange(me, name, slug, id, sent) : await content.ownAdd(me, name, slug, sent));
+      }
       if (!m) return request.method === 'GET' ? json(await content.describe(me)) : json({ error: 'Not allowed.' }, 405);
       if (m[3] && !['act', 'note', 'suggest', 'decline'].includes(m[3])) return request.method !== 'GET' ? json({ error: 'Not allowed.' }, 405) : json(m[4] ? await content.version(me, m[1], m[2], m[4]) : await content[m[3]](me, m[1], m[2]));
       if (request.method === 'GET' && !m[3]) return json(await content.open(me, m[1], m[2]));
@@ -205,7 +215,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       let sent; try { sent = await request.json(); } catch { sent = null; }
       return json(await content[m[3] ?? 'save'](me, m[1], m[2], sent ?? {}));
     } catch (e) {
-      if (e instanceof Refused) return json({ error: e.message }, e.status);
+      if (e instanceof Refused) return json({ error: e.message, ...(e.code && { code: e.code }) }, e.status);
       if (e instanceof SaveConflict) return json({ error: e.message, conflict: true }, 409);
       throw e;
     }

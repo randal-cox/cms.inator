@@ -4,6 +4,7 @@
 import { html } from '../html.js';
 import { page, problem, hidden } from './pages.js';
 import { canGet, KINDS } from './notices.js';
+import { KEEP } from './kept.js';
 import { MAY, standingOf } from './admin.js';
 import { titleOf } from './listing.js';
 import { longDate as when } from '../content/words.js';
@@ -64,11 +65,13 @@ ${s.state === 'waiting' && html`<form method="post" action="/account/withdraw">$
 <p class="note">They have a draft's title and who did what, never its text. If only some people may read it, they leave out the title too.</p>`;
   },
 
-  access: ({ methods, providers, sessions }) => html`<h2>Ways to sign in</h2><ul class="plain">${methods.map(m => html`<li class="row"><span>${m.provider === 'email' ? 'Email' : providers.find(p => p.id === m.provider)?.label ?? m.provider}: ${m.label}</span>
+  access: ({ methods, providers, sessions, kept = 0 }) => html`<h2>Ways to sign in</h2><ul class="plain">${methods.map(m => html`<li class="row"><span>${m.provider === 'email' ? 'Email' : providers.find(p => p.id === m.provider)?.label ?? m.provider}: ${m.label}</span>
 ${m.provider === 'email' && methods.filter(x => x.provider === 'email').length === 1 ? html`<span class="note">Your way back in, so it stays</span>` : html`<form method="post" action="/account/remove-method">${hidden('provider', m.provider)}${hidden('subject', m.subject)}<button aria-label="Remove ${m.label}">Remove</button></form>`}</li>`)}</ul>
 <form method="post" action="/account/email">${hidden('link', '1')}${hidden('to', '/you/access/')}<label for="email">Add an email address</label><input id="email" name="email" type="email" required> <button>Send a code</button></form>
 <div class="row">${providers.map(p => html`<form method="post" action="/account/with/${p.id}">${hidden('link', '1')}${hidden('to', '/you/access/')}<button>Add ${p.label}</button></form>`)}</div>
 <h2>Where you're signed in</h2><ul class="plain">${sessions.map(s => html`<li>${s.here ? html`<strong>This browser</strong>` : 'Another browser'}, since ${when(s.created_at)}. <span class="note">Ends ${when(s.expires_at)}.</span></li>`)}</ul>
 <div class="row"><form method="post" action="/account/sign-out"><button>Sign out</button></form><form method="post" action="/account/sign-out">${hidden('everywhere', '1')}<button>Sign out everywhere</button></form></div>
-<h2>What we keep about you</h2><p>Your name, the ways you sign in, your roles and when they changed, where you're signed in, the notes you've written on drafts, the changes you've suggested, which emails you've turned off, and what you've published or changed here. <a href="/you/data.json" download="about-me.json">Download it all</a>, or <a href="/account/close">close your account</a>.</p>`
+<h2>What we keep about you</h2><p>Your name, the ways you sign in, your roles and when they changed, where you're signed in, the notes you've written on drafts, the changes you've suggested, which emails you've turned off, and what you've published or changed here. <a href="/you/data.json" download="about-me.json">Download it all</a>, or <a href="/account/close">close your account</a>.</p>
+<h2>Versions of what you write</h2><p>While you work on an article, versions of its text are kept on this site, even before you save. In the CMS, only you can see them, under File, then Versions. The automatic ones go after ${KEEP.auto} days, and the ones made when you save after ${KEEP.other}. One you've named stays until you delete it.${kept > 0 && html` You have ${kept} now; the download lists them, without their text.`}</p>
+${kept > 0 && html`<form method="post" action="/account/forget-versions"><label><input type="checkbox" name="sure" value="1" required> Delete all of them, for good. What you've saved to an article isn't touched.</label> <button>Delete my versions</button></form>`}`
 };

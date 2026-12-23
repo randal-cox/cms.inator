@@ -71,8 +71,8 @@ test('names are shown as text, never as HTML', async () => {
 
 test('the simulator can\'t be reached from a deployed site', async () => {
   // Nothing the app loads, however indirectly, comes from the simulator or from Node.
-  // Words in quotes, such as a form field called "from", aren't imports. Every way of writing one is still caught:
-  const LOADS = /(?<!['"])\b(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g, loads = s => [...s.matchAll(LOADS)].map(m => m[1]);
+  // Words in quotes, such as a form field called "from", aren't imports, and no string runs over a line. Every way of writing one is still caught:
+  const LOADS = /(?<!['"])\b(?:from|import)\s*\(?\s*['"]([^'"\n]+)['"]/g, loads = s => [...s.matchAll(LOADS)].map(m => m[1]);
   for (const s of ["import a from './x.js'", 'import {a}from"./x.js"', "import './x.js'", "await import('./x.js')", "export * from './x.js'", "import {\n  a\n} from\n './x.js'"]) assert.deepEqual(loads(s), ['./x.js'], s);
   const seen = new Set(), walk = f => {
     if (seen.has(f)) return; seen.add(f);

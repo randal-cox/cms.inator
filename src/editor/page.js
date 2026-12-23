@@ -5,6 +5,7 @@
      export const scripts = ['/cms/app/draft/blocks/citation.js']      loaded first, in this order
      export const works = [{ id, note, title, reference, url }]        what public pages show for a citation */
 import { mountEditor, renderArticle } from '../draft/editor/editor.js';
+import { ownVersions } from './own-versions.js';
 import { copyOf, mountEntry, newEntry } from './entry.js';
 import { ask } from './ask.js';
 import { asStored, readyPicture } from './pictures.js';
@@ -72,14 +73,16 @@ try {
   const titlePage = () => { document.title = `${editor.title || 'New ' + collection.one.toLowerCase()} · Editing`; };
   // Each editor takes the news of an upload for itself as it opens. The page's own way of hearing it has to stay.
   const mountOne = (at, options) => { const was = forms.onUpload, e = mountEditor(at, options); if (was) forms.onUpload = was; return e; };
-  const editor = mountEntry(root, { ...entry, did, collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { file: { export: false, print: false }, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
+  let there = slug;   // its address, once it has one
+  const versions = site.versions && collection.kind !== 'data' ? ownVersions({ ask, at: () => (there ? `${at(there)}/kept` : null) }) : null;
+  const editor = mountEntry(root, { versions, ...entry, did, collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { file: { export: false, print: false }, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
     note: site.notes && (text => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })),
     decline: (id, reply) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/decline`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, reply }) }),
     check: async () => (await ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/check`)).found,
     preview: entry.preview ?? collection.preview,
     act: (action, sha, note) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, sha, note }) }),
     moved: (action, r) => { if (r.gone) location.href = `/cms/content/${name}`; else { sessionStorage.setItem(DID, action); location.reload(); } },
-    saved: to => { titlePage(); if (!slug) history.replaceState(null, '', `/cms/edit/${name}/${encodeURIComponent(to)}`); } });
+    saved: to => { there = to; titlePage(); if (!slug) history.replaceState(null, '', `/cms/edit/${name}/${encodeURIComponent(to)}`); } });
   // The editor sets this for itself as it opens, so ours goes on after it, and passes the news along.
   const theirs = forms.onUpload; forms.onUpload = (path, file) => { arrived(path, file); theirs?.(path, file); };
   titlePage();

@@ -48,12 +48,12 @@ test('nothing a deployed site runs can reach the simulator, or needs Node', () =
   (function follow(file) {
     if (seen.has(file)) return; seen.add(file);
     const text = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
-    for (const [, a, b] of text.matchAll(/(?:^|[;\s])(?:import|export)\s[^;'"]*?from\s*['"]([^'"]+)['"]|import\s*\(?\s*['"]([^'"]+)['"]/g)) {
+    for (const [, a, b] of text.matchAll(/(?:^|[;\s])(?:import|export)\s[^;'"]*?from\s*['"]([^'"]+)['"]|(?<!['"])\bimport\s*\(?\s*['"]([^'"\n]+)['"]/g)) {
       const to = a ?? b; if (to === './.cms-inator/site.js' || to.startsWith('cms-inator/')) continue;
       assert.match(to, /^\.\.?\//, `${file} imports ${to}`); follow(path.resolve(path.dirname(file), to));
     }
   })(path.join(root, 'demo/worker.js'));
-  const names = [...seen].map(f => path.relative(root, f)); assert.ok(names.includes('src/server/sign-in.js') && names.length > 15, names.join());
+  const names = [...seen].map(f => path.relative(root, f)); assert.ok(names.includes('src/server/sign-in.js') && names.includes('vendor/draft-inator/editor/versions.js') && names.length > 15, names.join());
   assert.deepEqual(names.filter(n => n.startsWith('src/sim/') || n.startsWith('test/') || n.startsWith('tools/')), []);
   assert.ok(!listFiles(out).some(f => /(^|\/)sim(\/|\.)/.test(f)), 'and it isn\'t published either');
 });

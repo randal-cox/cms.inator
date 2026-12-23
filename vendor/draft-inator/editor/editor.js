@@ -405,7 +405,9 @@ export function mountEditor(root, options = {}) {
   // Reset (a host's "start again", such as the demo's sample) is in the File menu, not the head: the head keeps Save.
   const resetButton = null;
   const doneButton = o.done && el('button', { type: 'button', class: 'di-quiet', text: 'Done' });
-  const saveButton = (o.save || VERS.on) && el('button', { type: 'button', class: 'di-primary', text: 'Save' });
+  // The head's Save follows File → Save: a host with its own Save (covering its fields too) passes file: { save: false },
+  // and gets neither the button nor the menu item nor ⌘S; it can call editor.saveVersion() after its own save.
+  const saveButton = FILE.save && el('button', { type: 'button', class: 'di-primary', text: 'Save' });
   head.append(...[resetButton, doneButton, saveButton].filter(Boolean));
 
   // The tooltip (title) may say more; the spoken name is the visible text, except for one-letter buttons (`name`).

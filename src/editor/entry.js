@@ -82,6 +82,7 @@ const el = (tag, attrs = {}, ...kids) => {
  * @param {(slug: string) => void} [o.saved]  After each save.
  * @param {string} [o.did]  What was just done to it, if that's why the page opened again: 'publish', 'approve'…
  * @param {Storage | null} [o.storage]  Where unsaved work is kept, in this browser.
+ * @param {object} [o.versions]  Keeps the writer's own versions of the text (own-versions.js). draft.inator's Versions panel shows them.
  * @returns {{ text: string, title: string, dirty: boolean, save(): Promise<boolean>, close(): void }}
  */
 export function mountEntry(root, o) {
@@ -286,7 +287,7 @@ export function mountEntry(root, o) {
     if (data) return;
     if (!mayEdit) { const a = el('article', { class: 'di-article ' + (o.editorOptions?.previewClass ?? '') }); a.innerHTML = o.draft.renderArticle(parts.body, o.editorOptions).html; text.classList.add('di-editor', 'cms-read'); text.replaceChildren(a); return; }
     if (article) { article.text = parts.body; return; }
-    article = o.draft.mountEditor(text, { ...o.editorOptions, file: { ...o.editorOptions?.file, versions: openHistory }, label: 'Text', text: parts.body, bodyOnly: true, storageKey: null });
+    article = o.draft.mountEditor(text, { ...o.editorOptions, file: { ...o.editorOptions?.file, save: false, ...(!o.versions && { versions: openHistory }) }, ...(o.versions && { versions: o.versions }), label: 'Text', text: parts.body, bodyOnly: true, storageKey: null });
     arrivals.changed(parts.body);
     article.on?.('change', ({ text: now }) => { arrivals.changed(now); check(); }); article.on?.('provenance', p => { arrivals.add(p); seen = null; check(); });   // it comes after its change, so keep the text again with this
   }
@@ -326,6 +327,7 @@ export function mountEntry(root, o) {
       if (address) address.readOnly = true;
       if (r.renamed) { let t = whole(); for (const [from, to_] of Object.entries(r.renamed)) t = t.replaceAll(from, to_); draw(t); }   // and anything typed meanwhile stays
       store.set(null); actions = r.actions ?? actions; if (o.note) { o.mayNote = true; showNotes(r.created ? [] : noted, true); } showPr(); showMoves(); showHeading(); say('Saved'); o.saved?.(slug);
+      if (o.versions && article?.saveVersion && (r.text ?? now) === whole()) article.saveVersion().catch(() => {});   // the save itself is done, and the text's own status line says if this wasn't
       return true;
     } catch (e) {
       say('Not saved', 'cms-bad');
@@ -334,6 +336,15 @@ export function mountEntry(root, o) {
       else ask(e.message);
       return false;
     } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || !notice.hidden) say('Not saved', 'cms-bad'); }
+  }
+
+  /** Writing of theirs that never got saved, from another computer perhaps: point to it, once, and leave the choice to them. */
+  async function later() {
+    const seenKey = key() + ':later'; let top, v;
+    try { top = (await o.versions.list({ limit: 1 })).items[0]; if (!top || (top.kind === 'saved' && !top.name) || storage?.getItem(seenKey) === top.id) return; v = await o.versions.read(top.id); } catch { return; }
+    if (v.text === parts.body || whole() !== base || !notice.hidden) return;
+    const done = () => { try { storage?.setItem(seenKey, top.id); } catch { /* it's offered again next time */ } notice.hidden = true; };
+    ask(`You wrote something here on ${new Date(top.at).toLocaleString()} that isn't what's saved now. It's kept in Versions.`, ['Look at it', () => { done(); article.openVersions(); }], ['Leave it', () => { done(); heading.focus(); }]);
   }
 
   const onKey = e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
@@ -355,6 +366,7 @@ export function mountEntry(root, o) {
       ask(kept.sha === sha ? `You have unsaved work here from ${when}.` : `You have unsaved work here from ${when}, and this entry has been saved since. Restoring yours and saving will replace what's here now.`,
         ['Restore it', () => { answer(); arrivals.load(kept.arrived); for (const s of suggested) if (Array.isArray(kept.used) && kept.used.includes(s.id)) used.set(s.id, null); draw(kept.text); showSuggested(); check(); }], ['Discard it', () => { answer(); store.set(null); check(); }]);
     }
+    if (!offered && o.versions && article?.openVersions) later();
   } else say(o.trashed ? 'In the trash. Take it out to change it.' : 'You can read this, but not change it.');
   // The page opened again after a move: say how it went, and start the keyboard at the top, which reads it out.
   if (Object.hasOwn(DONE, o.did ?? '')) {

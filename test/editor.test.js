@@ -224,3 +224,16 @@ test('Versions, in the text\'s own File menu, opens the entry\'s history, and le
   given.file.versions(); assert.deepEqual(e.page.opened.map(w => w.location), ['/cms/history/articles/fog']); assert.deepEqual(e.page.went, []); e.api.close();
   const fresh = open(t, { slug: '', text: '', sha: null, draft: look }); given.file.versions(); assert.equal(fresh.page.opened.length, 0); assert.match(fresh.status(), /Save it first/);
 });
+
+test('with versions kept: the editor saves once, marks its version, and points to later writing that never got saved', async t => {
+  const calls = [], later = { id: 'v9', kind: 'auto', at: '2026-12-20T10:00:00Z' }; let items = [later], given, opened = 0;
+  const versions = { list: async () => ({ items, more: false }), read: async id => ({ ...later, id, text: 'Written on the train.\n' }), add: async () => {} }, storage = newStorage();
+  const draft = { mountEditor: (host, x) => { given = x; return { text: x.text, saveVersion: async () => { calls.push('version'); }, openVersions: () => { opened++; } }; }, renderArticle: b => ({ html: b }) };
+  const e = open(t, { draft, versions, storage, save: async () => { calls.push('save'); return { sha: 's1', pr: null }; } }); await tick(); await tick();
+  assert.equal(given.versions, versions); assert.equal(given.file.save, false, 'one Save button, ours'); assert.equal(given.file.versions, undefined);
+  assert.match(e.notice(), /isn't what's saved now/); await e.press('Look at it'); assert.equal(opened, 1); assert.equal(e.notice(), null); e.api.close();
+  const again = open(t, { draft, versions, storage }); await tick(); await tick(); assert.equal(again.notice(), null, 'said once'); again.api.close();
+  items = [{ ...later, id: 'v10', kind: 'saved' }]; const saved = open(t, { draft, versions, storage, save: async () => { calls.push('save'); return { sha: 's1', pr: null }; } }); await tick(); await tick(); assert.equal(saved.notice(), null);
+  items = [{ ...later, id: 'v11', kind: 'saved', name: 'Night train' }]; const named = open(t, { draft, versions, storage }); await tick(); await tick(); assert.match(named.notice(), /isn't what's saved now/, 'naming a version doesn\'t save the article'); named.api.close();
+  saved.type('.di-lead', 'Fog, again'); await saved.press('Save'); assert.deepEqual(calls, ['save', 'version']); assert.equal(saved.status(), 'Saved');
+});

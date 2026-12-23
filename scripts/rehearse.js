@@ -89,6 +89,10 @@ try {
   const lit = (await ada('uses it', e + 'small-lights', 200, { method: 'PUT', json: { text: `${lights.text}\n${long}\n`, sha: lights.sha, used: lights.suggestions.map(s => s.id), arrived: [{ kind: 'paste', text: long }] } })).json;
   check('what was pasted is noted', (await ada('sees who added what', e + 'small-lights/credit', 200)).json.paragraphs.flat().some(p => p.arrived?.kind === 'paste'));
   await ada('publishes that', e + 'small-lights/act', 200, { json: { action: 'publish', sha: lit.sha } }); check('and the suggestion says so', /On the site/.test((await ada('looks at their suggestions', '/you/suggestions/', 200)).text));
+  // A writer's own versions, before any save: compressed in D1, read back whole, and gone when they're old.
+  const words = 'Unsaved — “naïve” words. '.repeat(400), own = (await ada('a version is kept', e + 'night-ferry/kept', 200, { json: { text: words, kind: 'auto', key: 'k' } })).json.version;
+  check('and comes back as it was', (await ada('reads it', `${e}night-ferry/kept/${own.id}`, 200)).json.text === words); await out('nobody else gets it', `${e}night-ferry/kept/${own.id}`, 401);
+  await db.prepare('UPDATE kept_versions SET at = at - 31 * 86400000').run(); await (await cloud.getWorker()).scheduled({ cron: settings.triggers.crons[0] }); check('and an old one is deleted by the clock', await db.prepare('SELECT count(*) AS n FROM kept_versions').first('n') === 0);
   await ada('a save over a newer version is refused', e + 'night-ferry', 409, { method: 'PUT', json: { text: 'x', sha: ferry.sha } });
   for (let i = 1; i <= 6; i++) await out(i < 6 ? `a visitor's code ${i}` : 'and no sixth in a minute', '/account/email', i < 6 ? 303 : 429, { form: { email: `p${i}@example.org` }, headers: { 'cf-connecting-ip': '192.0.2.7' } });
   const marks = async () => (await db.prepare('SELECT count(*) AS n FROM flows WHERE visitor IS NOT NULL').first('n'));

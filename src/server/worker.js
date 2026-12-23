@@ -35,6 +35,7 @@ import { createPeople } from './people.js';
 import { github, google } from './providers.js';
 import { askForBuild, wantsBuild } from './due.js';
 import { tidy } from './sign-in.js';
+import { createKept, tidyKept } from './kept.js';
 
 /** One visitor, for counting. An IPv6 visitor has a whole /64 to themselves, so that's what's counted. */
 export function visitorOf(address) {
@@ -64,7 +65,7 @@ export function createWorker({ site: built, render = null, works, cite, mailer =
     const db = env.DB, origin = env.ORIGIN, post = mailer ? mailer(env) : cloudflareMail({ binding: mail[0], from: mail[1], site: title });
     const later = context?.waitUntil ? p => { context.waitUntil(p); } : undefined;
     const repository = app && createRepository({ ...site.repository, fetch: f, token: createAppToken({ appId: app[0], installationId: app[1], privateKey: app[2], fetch: f, now, cache: token }) });
-    const content = repository && createContent({ site, groups, repository, index, builtAt, render, works, cite, origin, now, notes: createNotes({ db, now }), suggestions: createSuggestions({ db, now }), activity: createActivity({ db, now }), later, notices: createNotices({ db, people: createPeople({ db, groups, now }), mailer: post, origin, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
+    const content = repository && createContent({ site, groups, repository, index, builtAt, render, works, cite, origin, now, notes: createNotes({ db, now }), suggestions: createSuggestions({ db, now }), kept: createKept({ db, now }), activity: createActivity({ db, now }), later, notices: createNotices({ db, people: createPeople({ db, groups, now }), mailer: post, origin, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
     return createApp({ origin, groups, db, content, now, publicPolicy, assets: env.ASSETS, mailer: post,
       providers: [withGoogle && google({ clientId: withGoogle[0], clientSecret: withGoogle[1], fetch: f, now }), withGitHub && github({ clientId: withGitHub[0], clientSecret: withGitHub[1], fetch: f })].filter(Boolean),
       visitorOf: (request, email) => keyed(env.VISITOR_KEY, visitorOf(request.headers.get('cf-connecting-ip')) + ' ' + email),
@@ -81,7 +82,7 @@ export function createWorker({ site: built, render = null, works, cite, mailer =
     },
     async scheduled(event, env) {
       // Each does its work whatever becomes of the other. The time is when the clock meant to run, so running late skips nothing.
-      const t = event?.scheduledTime ? Number(event.scheduledTime) : now(), jobs = [(async () => tidy(env.DB, now()))()];
+      const t = event?.scheduledTime ? Number(event.scheduledTime) : now(), jobs = [(async () => tidy(env.DB, now()))(), (async () => tidyKept(env.DB, now()))()];
       if (env.BUILD_HOOK && wantsBuild({ site, entries: built.entries, builtAt, now: t })) jobs.push(askForBuild(env.BUILD_HOOK, f));
       const failed = (await Promise.allSettled(jobs)).find(j => j.status === 'rejected'); if (failed) throw failed.reason;
     }

@@ -457,11 +457,19 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 184. **The dashboard lists what's due and not on the site yet,** so a build that failed doesn't go unnoticed.
 185. **A new site comes with `build.sh`,** which fetches cms.inator where it's missing, checks, builds, and looks for leaks. Any problem stops
     it, so an unready site isn't deployed. It fetches cms.inator's `main` until there are releases to name.
-186. **The newest draft.inator is in, with its own versions turned off.** Turned on, they'd add a second Save button beside ours, and keep
+186. **The newest draft.inator is in, with its own versions turned off** (since changed: 188). Turned on, they'd add a second Save button beside ours, and keep
     unsaved writing in the browser after signing out. In the text's File menu, "Versions…" opens the entry's History page in a new tab.
 187. **When two people's edits are merged, words mustn't change audience without someone deciding.** draft.inator is designing the merge, and
     `zonesOf` in `src/content/passages.js` tells it which words are for whom. Nothing uses it yet: a second save is still refused, as before.
     A text whose markers are broken counts as "unclear", so mending it while someone else adds to it asks too.
+188. **Writers' automatic versions are kept on the server** (Randal, 23 Dec 2026: "Yes, keep them"). In the CMS only the writer sees them, and only
+    while they may still change the article; not even an admin can. Whoever runs the database could read them there. They're never in the repository,
+    a log, or an email. Deleting one really deletes it. All of them can be deleted on the You page, and they go with the account.
+189. **How long they last** (a guess): automatic ones 30 days, and after a day only the last from each stretch of work; those made by saving 90
+    days; ones with a name until their writer deletes them. The most is 5 MB an article and 25 MB a person, compressed.
+190. **They hold the text, not the fields** such as the title or tags, because draft.inator edits only the text. Saving still keeps everything in
+    the article's History. A new article's versions wait in the tab until its first save.
+191. **Later writing that was never saved is pointed out** when the article is opened, on any computer, once. It's never put in by itself.
 
 ## Still open
 

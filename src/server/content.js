@@ -36,7 +36,7 @@ const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
  *   a draft in the site's design; `origin` is the site's address.
  *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
  */
-export function createContent({ site, groups, repository, index, builtAt = null, authorEmail, now: clock = Date.now, notes = null, suggestions = null, activity = null, notices = null, later = p => p, render = null, works, cite, origin = '' }) {
+export function createContent({ site, groups, repository, index, builtAt = null, authorEmail, now: clock = Date.now, notes = null, suggestions = null, kept = null, activity = null, notices = null, later = p => p, render = null, works, cite, origin = '' }) {
   function locate(name, slug) {
     const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
     if (!path) throw new Refused('There\'s no such entry.', 404);
@@ -117,6 +117,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
     // It's done by now, so nothing that goes wrong here may say it wasn't.
+    if (kept && action === 'rename') await kept.moved(at, slug).catch(e => console.error('cms.inator: kept versions weren\'t moved to the new address:', e?.message));
     if (suggestions && ['publish', 'discard', 'rename'].includes(action)) await (action === 'publish' ? suggestions.published(at) : action === 'discard' ? suggestions.discarded(at) : suggestions.moved(at, slug)).catch(e => console.error('cms.inator: suggestions weren\'t brought up to date:', action, e?.message));
     await noted(me, action, name, slug, action === 'rename' ? from : '', ['approve', 'return', 'publish'].includes(action) ? decided : null);
     const after = await open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
@@ -462,6 +463,32 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     return { ...found, text };
   }
 
+  /** The entry a person's own versions belong to, if they may still change it. Whoever can't has no use for them, and may have lost sight of what's in it. */
+  async function ownVersions(me, name, slug) {
+    if (!kept) throw new Refused('Versions aren\'t kept here.', 404);
+    const { seen } = await look(me, name, slug); if (!seen.mayEdit) throw new Refused('You can\'t change this entry now, so its versions are closed to you.', 403);
+    const at = locate(name, slug); if (at.of.kind === 'data') throw new Refused('This has no text to keep versions of.', 404);
+    return { at, front: splitFrontMatter(seen.text).frontMatter };
+  }
+  /** One of a person's own versions. As with a saved one, what it says may be for a group they've left since. */
+  async function ownVersion(me, name, slug, id) {
+    const { at } = await ownVersions(me, name, slug), { front, ...v } = await kept.read(me.person.id, at, id);
+    if (!mayOpen(me, { site, collection: at.of, slug, entry: readEntry(at.of, joinFrontMatter({ frontMatter: front, body: v.text })) })) throw new Refused('This version has a part for a group you\'re not in, or there\'s no telling who it\'s for.', 403);
+    return v;
+  }
+  const ownList = async (me, name, slug, asked) => kept.list(me.person.id, (await ownVersions(me, name, slug)).at, asked);
+  async function ownAdd(me, name, slug, sent) {
+    if (typeof sent.text === 'string' && new TextEncoder().encode(sent.text).length > MAX_BYTES) throw Object.assign(new Refused('It\'s too long to keep (over 1 MB).', 413), { code: 'full' });
+    const { at, front } = await ownVersions(me, name, slug); return kept.add(me.person.id, at, sent, front);
+  }
+  /** Name one, or delete it for good. */
+  async function ownChange(me, name, slug, id, sent) {
+    const { at } = await ownVersions(me, name, slug);
+    if (sent.remove === true) { await kept.remove(me.person.id, at, id); return {}; }
+    if (typeof sent.name !== 'string') throw new Refused('Send a name, or say it\'s to be deleted.');
+    return kept.rename(me.person.id, at, id, sent.name);
+  }
+
   /** Who an entry's page could be exported for, as { id, label }: the ones who read the least first. `chosen`: which version, or null for the latest. */
   async function exporting(me, name, slug, chosen = null) {
     const { of } = locate(name, slug); if (!render || !of.address || of.kind === 'data') throw new Refused('This has no text of its own to export.', 404);
@@ -697,8 +724,8 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     const entries = {}, work = waiting();
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
     for (const e of (await list(me, work)).filter(e => !e.trashed)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
-    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft, ...told(p) })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
+    return { me: { person: me.person, may: me.may }, notes: !!notes, versions: !!kept, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft, ...told(p) })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address, part, dates }) => ({ name, label, one, kind, fields, create, address, part, dates, preview: !!render && previewable({ name, address }) })) };
   }
-  return { suggest, decline, suggested, withdraw, open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, list, reach, describe, collections };
+  return { suggest, decline, suggested, withdraw, open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, ownList, ownVersion, ownAdd, ownChange, list, reach, describe, collections };
 }

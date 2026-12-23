@@ -142,7 +142,7 @@ export function createPeople({ db, groups, now = Date.now }) {
     const steps = await db.batch([
       q(`DELETE FROM grants WHERE person_id = ?1 AND (NOT EXISTS (SELECT 1 FROM grants WHERE person_id = ?1 AND group_id IN (${of})) OR EXISTS (SELECT 1 FROM grants WHERE person_id <> ?1 AND group_id IN (${of}) AND ${HERE}))`, person, ...admin),
       q(`DELETE FROM flows WHERE (link_person = ?1 OR email IN (SELECT subject FROM methods WHERE person_id = ?1 AND provider = 'email')) AND ${free}`, person),
-      ...['methods', 'sessions', 'notes', 'suggestions', 'notices_off', 'notices_sent', 'views'].map(t => q(`DELETE FROM ${t} WHERE person_id = ?1 AND ${free}`, person)),
+      ...['methods', 'sessions', 'notes', 'suggestions', 'notices_off', 'notices_sent', 'views', 'kept_versions'].map(t => q(`DELETE FROM ${t} WHERE person_id = ?1 AND ${free}`, person)),
       q(`UPDATE grants SET granted_by = NULL WHERE granted_by = ?1 AND ${free}`, person),
       q(`UPDATE suggestions SET decided_by = NULL WHERE decided_by = ?1 AND ${free}`, person),
       q(`UPDATE access_log SET detail = '' WHERE person_id = ?1 AND action = 'set-entry' AND ${free}`, person),   // a byline is as good as a name
@@ -197,17 +197,20 @@ export function createPeople({ db, groups, now = Date.now }) {
 
   /** Everything kept about one person, for them. Who else did something is left out: that's about someone else. */
   async function about(person, token) {
-    const at = t => new Date(t).toISOString(), [p, ways, grants, log, notes, work, suggested] = await Promise.all([
+    const at = t => new Date(t).toISOString(), [p, ways, grants, log, notes, work, suggested, versions] = await Promise.all([
       q('SELECT name, entry, created_at FROM people WHERE id = ?', person).first(),
       q('SELECT provider, label, added_at FROM methods WHERE person_id = ? ORDER BY added_at', person).all(),
       q('SELECT group_id, granted_at FROM grants WHERE person_id = ? ORDER BY granted_at', person).all(),
       q('SELECT at, action, detail FROM access_log WHERE person_id = ? ORDER BY id', person).all(),
       q('SELECT at, collection, slug, text FROM notes WHERE person_id = ? ORDER BY id', person).all(),
       q('SELECT at, action, collection, slug, detail FROM content_log WHERE actor = ? ORDER BY id', person).all(),
-      q('SELECT at, collection, slug, quote, text, why, state, reply FROM suggestions WHERE person_id = ? AND state <> \'withdrawn\' ORDER BY id', person).all()]);
+      q('SELECT at, collection, slug, quote, text, why, state, reply FROM suggestions WHERE person_id = ? AND state <> \'withdrawn\' ORDER BY id', person).all(),
+      q('SELECT at, collection, slug, kind, name, about FROM kept_versions WHERE person_id = ? ORDER BY at, n', person).all()]);
     return { name: p.name, page: p.entry, since: at(p.created_at), waysToSignIn: ways.results.map(m => ({ with: m.provider, as: m.label, since: at(m.added_at) })), emailsTurnedOff: await noticesOff(person), roles: grants.results.map(g => ({ role: g.group_id, since: at(g.granted_at) })),
       signedIn: (await sessions(person, token)).map(s => ({ since: at(s.created_at), until: at(s.expires_at), thisBrowser: s.here })), changes: log.results.map(l => ({ at: at(l.at), what: l.action, detail: l.detail })), notes: notes.results.map(n => ({ at: at(n.at), on: `${n.collection}/${n.slug}`, text: n.text })),
       suggestions: suggested.results.map(({ at: t, collection, slug, ...s }) => ({ at: at(t), on: `${collection}/${slug}`, ...s })),
+      // Each one's text is in its article, for as long as they may open that.
+      versions: versions.results.map(v => ({ at: at(v.at), on: `${v.collection}/${v.slug}`, kind: v.kind, name: v.name, words: JSON.parse(v.about).words })),
       work: work.results.map(w => ({ at: at(w.at), what: w.action, on: w.collection ? `${w.collection}/${w.slug}` : w.slug, detail: w.detail })) };
   }
 
