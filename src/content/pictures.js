@@ -97,7 +97,9 @@ export const sizeIn = path => { const m = /-(\d+)x(\d+)-[0-9a-f]{16}\.[a-z]+$/.e
 
 /** A pattern for the site's own picture addresses in any text. `address` is where they're served, such as "/uploads". */
 export const pictureLinks = address => new RegExp(`(?<![\\p{L}\\p{N}_/.:-])${address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/((?:[\\p{L}\\p{N}_-][\\p{L}\\p{N}_.%-]*/)*[\\p{L}\\p{N}_-][\\p{L}\\p{N}_.%-]*[\\p{L}\\p{N}_])`, 'gu');
+/** An address in a text as the name it stands for: caf%C3%A9.png is café.png. */
+export const plainAddress = p => { try { return decodeURI(p); } catch { return p; } };
 /** A text with one of the site's own pictures changed for another, wherever it's used. */
-export const swapPicture = (text, address, from, to) => text.replace(pictureLinks(address), p => (p === from ? to : p));
+export const swapPicture = (text, address, from, to) => text.replace(pictureLinks(address), p => (plainAddress(p) === plainAddress(from) ? to : p));
 /** The site's own pictures that a text uses, each once. */
-export const picturesIn = (text, address) => [...new Set([...text.matchAll(pictureLinks(address))].map(m => m[0]))];
+export const picturesIn = (text, address) => [...new Set([...text.matchAll(pictureLinks(address))].map(m => plainAddress(m[0])))];

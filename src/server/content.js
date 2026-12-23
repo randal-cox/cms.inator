@@ -7,7 +7,7 @@ import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../conte
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { buildSite, inTrash, standing } from '../site/build.js';
 import { BUILT_IN, menuItem } from '../content/menu.js';
-import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
+import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddress, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { figuresIn } from '../content/figure.js';
 import { acceptText, creditText } from '../content/credit.js';
 import { findUnfinished, placesIn } from '../content/check.js';
@@ -47,7 +47,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const editable = all.every(v => mayEdit(me, v)), site_ = now.published === null ? null : standing(all[0].entry, clock()), trashed = now.published !== null && inTrash(all[0].entry);
     const { address } = now.published === null ? { address: null } : addressOf(groups, at.of, slug, all[0].entry);
     const seen = { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)),
-      notes: notes && now.draft ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, preview: !!render && previewable(at.of) };
+      notes: notes && now.draft && editable ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, preview: !!render && previewable(at.of) };
     return { seen, all };
   }
 
@@ -91,13 +91,17 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const said = notes?.check(note); if (said) named(me);
     const stage = { submit: 'review', approve: 'ready', return: 'draft' }[action]; let decided = seen.sha;
     try {
-      if (stage) { await repository.setStage(at, stage); if (said) await notes.add(at, { person: me.person.id, text: said, action }); }
+      if (stage) {
+        await repository.setStage(at, stage);
+        // Someone may have saved in that moment. An approval is for the text that was read, so it doesn't stand for theirs.
+        if (action === 'approve' && (await repository.load(at)).sha !== sha) { await repository.setStage(at, 'review'); throw new SaveConflict(); }
+        if (said) await notes.add(at, { person: me.person.id, text: said, action }); }
       else if (action === 'discard') await repository.discard(at);
       else if (action === 'rename') { await rename(me, at, seen, to); slug = to; }
       else {
         // Published without a date: it's today's. Taken off, or put back: a small change of its own, in the history like any other.
         const today = new Date(clock()).toISOString().slice(0, 10), values = fieldsOf(at.of, seen.text);
-        const changes = { unpublish: { draft: true }, trash: { draft: true, trashed: today }, untrash: { trashed: undefined } }[action] ?? { ...(values.draft === true && { draft: undefined }), ...(at.of.fields.some(f => f.name === 'published') && !values.published && { published: today }) };
+        const changes = { unpublish: { draft: true }, trash: { draft: true, trashed: today }, untrash: { trashed: undefined } }[action] ?? { ...Object.fromEntries(Object.keys(values).filter(k => k.toLowerCase() === 'draft' && values[k] !== false).map(k => [k, undefined])), ...(at.of.fields.some(f => f.name === 'published') && !values.published && { published: today }) };
         decided = await publishWith(me, at, seen, changes);
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
@@ -373,23 +377,33 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   async function credit(me, name, slug) {
     const at = locate(name, slug), now = await open(me, name, slug);
     if (at.of.kind === 'data') throw new Refused('This kind of entry has only fields, so there\'s no text to mark.', 409);
-    const saves = (await repository.history(at)).reverse(), texts = await repository.texts(saves.map(v => ({ path: v.path, ref: v.id }))), body = t => (t === null ? '' : splitFrontMatter(t).body);
+    const found = await savesOf(me, at, true), saves = found.saves.reverse(), texts = found.texts.reverse(), body = t => (t === null ? '' : splitFrontMatter(t).body);
     if (texts.at(-1) !== now.text) { saves.push({ by: 'Unknown', at: null }); texts.push(now.text); }   // saved while we looked, say
     const bodies = texts.map(body), decisions = await activity?.decisions({ collection: name, slug }) ?? [];
     return { versions: saves.map(({ by, at }) => ({ by, at })), all: saves.length < 100,
       ...acceptText(creditText(bodies), { decisions, bodies, revisions: await Promise.all(texts.map(t => t !== null && blobSha(t))), times: saves.map(v => Date.parse(v.at)) }) };
   }
 
+  /**
+   * An entry's saves, newest first, with their texts when they had to be read. An address may have belonged to another entry, deleted or moved
+   * away since. What that one said is for people who may edit others' work, so for anyone else it stops where the file wasn't there.
+   */
+  async function savesOf(me, at, read = false) {
+    const saves = await repository.history(at), all = me.may.includes('edit-others'), texts = all && !read ? null : await repository.texts(saves.map(v => ({ path: v.path, ref: v.id })));
+    const gone = all ? -1 : texts.indexOf(null), end = gone < 0 ? saves.length : gone;
+    return { saves: saves.slice(0, end), texts: texts?.slice(0, end) };
+  }
+
   /** An entry's versions, for someone who may open it as it is now. */
   async function history(me, name, slug) {
-    const now = await past(me, name, slug);
-    return { sha: now.sha, mayEdit: now.mayEdit, draft: now.draft, deleted: now.deleted ?? null, versions: (await repository.history(locate(name, slug))).map(({ path, ...v }) => v) };
+    const now = await past(me, name, slug), { saves } = await savesOf(me, locate(name, slug));
+    return { sha: now.sha, mayEdit: now.mayEdit, draft: now.draft, deleted: now.deleted ?? null, versions: saves.map(({ path, ...v }) => v) };
   }
 
   /** One version's text. It has to be this entry's, and an older version's own limits still hold. */
   async function version(me, name, slug, id) {
     const at = locate(name, slug); await past(me, name, slug);
-    const { path, ...found } = (await repository.history(at)).find(v => v.id === id) ?? {};
+    const { path, ...found } = (await savesOf(me, at)).saves.find(v => v.id === id) ?? {};
     if (!path) throw new Refused('There\'s no such version.', 404);
     const text = await repository.version({ path }, id);
     if (text !== null && !mayOpen(me, { site, collection: at.of, slug, entry: readEntry(at.of, text) })) throw new Refused('This version was only for a group you\'re not in.', 403);
@@ -420,6 +434,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (!before.length) {
       if (!at.of.create && restore === undefined) throw new Refused(`New entries can't be added to ${at.of.label}.`, 403);
       if (reserved(at.of, slug)) throw taken(slug);
+      if (restore === undefined && !mayStart(me, at.of) && !(site.people === at.of.name && me.person.entry === slug)) throw new Refused(`You can't add new entries to ${at.of.label}. Ask an editor.`, 403);
       if (!mayEdit(me, after)) throw new Refused('Add yourself to the authors, so you can go on editing this. If you can\'t find yourself there, ask an admin to link your account to your page.', 403);
     }
     if (!ours && now.published !== null && inTrash(before[0].entry)) throw new Refused('This is in the trash. Take it out first.', 409);
@@ -429,8 +444,8 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (v.problem) throw new Refused(`"visibility" ${v.problem}.`);
     const unknown = v.groups.filter(g => !groups.get(g));
     if (unknown.length) throw new Refused(`"visibility" names a group that doesn't exist: ${unknown.join(', ')}.`);
-    // A part for some readers that can't be told apart, or has nowhere safe to go, isn't saved: it could end up where everyone reads it.
-    const told = passagesOf(after.entry), split = (told.problem || told.passages.length) && versionsOf(groups, at.of, slug, after.entry).problem;
+    // Nor is anything saved that has nowhere safe to go, or a part for some readers that can't be told apart. The whole site would wait for it to be put right.
+    const split = versionsOf(groups, at.of, slug, after.entry).problem;
     if (split) throw new Refused(`This can't be saved yet: ${split}.`);
     if (at.of.name === 'settings' && after.entry.values.menu !== undefined) {
       const bad = [].concat(after.entry.values.menu ?? []).find(x => !menuItem(x));
@@ -464,7 +479,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
         files.push({ path: `${site.media.folder}/${name}`, address: renamed[path], bytes: clean.bytes });
       } catch (e) { if (e instanceof BadPicture) throw new Refused(`${path.replace(/^.*\//, '')}: ${e.message}`); throw e; }
     }
-    return { files, renamed, text: files.length ? text.replace(pictureLinks(site.media.address), p => (Object.hasOwn(renamed, p) ? renamed[p] : p)) : text };
+    return { files, renamed, text: files.length ? text.replace(pictureLinks(site.media.address), p => (Object.hasOwn(renamed, plainAddress(p)) ? renamed[plainAddress(p)] : p)) : text };
   }
 
   /** Refuse pictures this person can't see in the library: missing ones, and ones only in entries closed to them. */
@@ -524,7 +539,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   /** A picture's bytes, for someone who may open an entry that uses it. Drafts' pictures aren't on the site yet. */
   async function picture(me, name, slug, file) {
     const gone = new Refused('There\'s no such picture.', 404), address = `${site.media?.address}/${file}`;
-    if (!site.media || !picturesIn(address, site.media.address).includes(address)) throw gone;
+    if (!site.media || !picturesIn(encodeURI(address), site.media.address).includes(address)) throw gone;
     let at = null;
     if (name === '-') { if (!(await media(me)).some(p => p.address === address)) throw gone; }
     else {

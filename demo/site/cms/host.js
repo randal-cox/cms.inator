@@ -6,6 +6,8 @@ const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 // Raw HTML in the Markdown is shown as text, and links go only to the web, mail, or this site.
 marked.use({ gfm: true, renderer: {
   html({ text }) { return esc(text); },
+  // marked puts a picture's description in as it's written, so quotes in it could add attributes and tags. A site's own renderer has to escape it too.
+  image({ href, title, text }) { return /^(https?:|blob:|(?![a-z][a-z0-9+.-]*:))/i.test(href || '') ? `<img src="${esc(href)}" alt="${esc(text)}"${title ? ` title="${esc(title)}"` : ''}>` : esc(text); },
   link({ href, title, tokens }) {
     const inner = this.parser.parseInline(tokens);
     return /^(https?:|mailto:|#|\/|\.{0,2}\/)/i.test(href || '') ? `<a href="${esc(href)}"${title ? ` title="${esc(title)}"` : ''}>${inner}</a>` : inner;

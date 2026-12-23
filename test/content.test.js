@@ -6,7 +6,7 @@ import { createAppToken } from '../src/server/github.js';
 import { newBrowser, newSite } from './browser.js';
 
 const CONFIG = { backend: { name: 'github', repo: 'o/r' }, collections: [
-  { name: 'essays', label_singular: 'Essay', folder: 'content/essays', create: true },
+  { name: 'essays', label_singular: 'Essay', folder: 'content/essays', create: true, fields: [{ name: 'authors', widget: 'relation', collection: 'people', multiple: true }] },
   { name: 'people', folder: 'content/people', extension: 'yml', format: 'yaml' },
   { name: 'fixed', folder: 'content/fixed', create: false },
   { name: 'groups', folder: 'content/groups', extension: 'yml', format: 'yaml' }] };

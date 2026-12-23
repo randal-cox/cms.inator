@@ -16,15 +16,30 @@ function nearly(a, b) {
   return row[b.length] <= 2;
 }
 
+const bare = l => l.replace(/\p{Cf}/gu, '').trim();
+/**
+ * A line that sets who may see the entry where YAML doesn't take it as a field: indented under another one, or above the text because
+ * the `---` lines are damaged or in the wrong place. Someone meant it, so the entry can't be taken for public.
+ */
+function astray(frontMatter, body) {
+  const key = l => /^(?:-\s+)?["']?([\p{L}_-]+)["']?\s*[:：]/u.exec(bare(l))?.[1].toLowerCase(), sets = l => { const k = key(l); return !!k && nearly(k, 'visibility'); };
+  const inside = frontMatter.split(/\r\n|\r|\n/).find(l => /^[^\p{L}"'#]/u.test(l) && sets(l)); if (inside) return bare(inside);
+  const top = body.replace(/^\s+/, '').split(/\r\n|\r|\n/), end = top.findIndex(l => /^\s*(-{3,}|\.{3})\s*$/.test(l) && l !== top[0]), gap = top.findIndex(l => !l.trim());
+  const first = top.slice(0, Math.max(gap < 0 ? top.length : gap, frontMatter ? 0 : end));
+  // Under sound front matter it's only a slip if it reads like a field: "Visibility: ten miles, and falling" is a sentence.
+  const l = first.find(l => sets(l) && (!frontMatter || /^visibility:\s*["'[]*[a-z][a-z0-9-]*(?:["'\],\s]+[a-z][a-z0-9-]*)*["'\]\s]*$/.test(bare(l)) && bare(l).split(/\s+/).length < 5)); return l ? bare(l) : null;
+}
+
 /** An entry's fields and text. `unreadable` lists fields that are there but too complex to read. */
 export function readEntry(collection, text) {
   const { frontMatter, body } = collection.kind === 'data' ? { frontMatter: text, body: '' } : splitFrontMatter(text);
   const { values, editable, order, stray } = collection.kind === 'data' ? readYaml(text) : readFrontMatter(frontMatter);
   const twice = order.filter((k, i) => order.indexOf(k) !== i);
   const misspelt = order.find(k => k !== 'visibility' && nearly(k.toLowerCase(), 'visibility'));
+  const lost = collection.kind === 'data' ? astray(text, '') : astray(frontMatter, body);
   // Who may see it could be in a line we can't read, or in front matter that wasn't written as front matter at all.
-  const unsure = stray !== null || misspelt || (collection.kind !== 'data' && !frontMatter && /^\s*(---|\+\+\+)[ \t]*\r?\n/.test(text));
-  return { values, body, stray: stray ?? (misspelt ? `${misspelt}:` : null), unreadable: order.filter(k => !editable[k]).concat(twice, unsure ? 'visibility' : []) };
+  const unsure = stray !== null || misspelt || lost || (collection.kind !== 'data' && !frontMatter && /^[\s\p{Cf}]*(---|\+\+\+|—[-—]*[ \t]*[\r\n])/u.test(text));
+  return { values, body, stray: stray ?? (misspelt ? `${misspelt}:` : lost), unreadable: order.filter(k => !editable[k]).concat(twice, unsure ? 'visibility' : []) };
 }
 
 const names = v => [].concat(v ?? []).map(String);

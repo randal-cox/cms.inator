@@ -10,7 +10,10 @@
    can't read is never in the page they're sent. Whoever can open the file reads all of it, so opening it in the CMS takes
    every group it names. Anything that looks like a marker and isn't quite one is a problem, never plain text: a slip
    must not put a private part where everyone can read it. No file or network access here; runs anywhere. */
-const NEARLY = /[{｛]\s*\/?\s*(?:only\b|end[\s_-]*only\b|otherwise\b)/i;
+const NEARLY = /\{\s*(?:\/\s*)?(?:only\b|end[\s_-]*only\b|otherwise\b)/i;
+// As a reader would see it: without the characters that don't show, which come along when text is pasted.
+const HIDDEN = '\\p{Cf}\\p{Co}\\p{Cn}\\p{Mn}\\u034f\\u115f\\u1160\\u3164', UNSEEN = new RegExp(`[${HIDDEN}]`, 'u'), ALL_UNSEEN = new RegExp(`[${HIDDEN}]`, 'gu');
+const looksLikeOne = s => NEARLY.test(s.replace(ALL_UNSEEN, '').normalize('NFKC'));
 const START = /^ {0,3}\{only ([a-z][a-z0-9-]*(?:, *[a-z][a-z0-9-]*)*)\}[ \t]*$/, OTHER = /^ {0,3}\{otherwise\}[ \t]*$/, END = /^ {0,3}\{end only\}[ \t]*$/;
 
 /**
@@ -18,22 +21,23 @@ const START = /^ {0,3}\{only ([a-z][a-z0-9-]*(?:, *[a-z][a-z0-9-]*)*)\}[ \t]*$/,
  *   With a problem, `parts` is empty: there's no telling what's for whom.
  */
 export function readPassages(body) {
-  if (!NEARLY.test(body)) return { parts: [{ text: body }], problem: null };
+  if (!looksLikeOne(body)) return { parts: [{ text: body }], problem: null };
   const parts = [{ text: '' }], stop = problem => ({ parts: [], problem }); let open = null, line = 0;
   for (const l of body.split(/(?<=\n)/)) {
     const at = l.replace(/\r?\n$/, ''), start = START.exec(at); line++;
     if (start) { if (open) return stop(`has a part for some readers inside another, at line ${line} of its text`); parts.push(open = { groups: [...new Set(start[1].split(/, */))], text: '', otherwise: null }); }
     else if (OTHER.test(at)) { if (!open || open.otherwise !== null) return stop(`has {otherwise} where it doesn't belong, at line ${line} of its text`); open.otherwise = ''; }
     else if (END.test(at)) { if (!open) return stop(`has {end only} with nothing to end, at line ${line} of its text`); open = null; parts.push({ text: '' }); }
-    else if (NEARLY.test(at)) return stop(`has a line that isn't quite a marker, at line ${line} of its text: "${at.trim().slice(0, 60)}". Write {only members}, {otherwise}, or {end only}, on a line of its own`);
+    else if (looksLikeOne(at)) return stop(`has a line that isn't quite a marker, at line ${line} of its text: "${at.trim().slice(0, 60)}". Write {only members}, {otherwise}, or {end only}, on a line of its own${NEARLY.test(at) && !UNSEEN.test(at) ? '' : '. It has a character that doesn\'t show, so type it again rather than pasting it'}`);
     else if (open?.otherwise != null) open.otherwise += l; else parts.at(-1).text += l;
   }
+  if (parts.some(p => looksLikeOne(p.text) || looksLikeOne(p.otherwise ?? ''))) return stop('has a marker spread over more than one line. Write it on a line of its own');
   return open ? stop('has a part for some readers that never ends. Add {end only} after it') : { parts, problem: null };
 }
 
 /** An entry's parts for some readers: { passages, problem }. A marker in a field is a problem: fields go everywhere. */
 export function passagesOf(entry) {
-  const { parts, problem } = readPassages(entry.body ?? ''), field = Object.entries(entry.values).find(([, v]) => NEARLY.test(typeof v === 'string' ? v : JSON.stringify(v) ?? ''));
+  const { parts, problem } = readPassages(entry.body ?? ''), field = Object.entries(entry.values).find(([, v]) => looksLikeOne(typeof v === 'string' ? v : JSON.stringify(v) ?? ''));
   return { passages: parts.filter(p => p.groups), problem: problem ?? (field ? `has a marker for some readers in "${field[0]}". Only the text can have those` : null) };
 }
 

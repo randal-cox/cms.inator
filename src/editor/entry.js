@@ -24,7 +24,7 @@ export function fieldsFor(collection, { groups, people, entries, collections = [
   return collection.fields.map(f => {
     if (f.name === 'visibility') return { ...f, widget: 'select', label_singular: 'audience', multiple: Array.isArray(values.visibility),
       hint: f.hint ?? 'Everyone, unless you choose otherwise.',
-      options: [{ value: 'public', label: 'Everyone' }, { value: 'unlisted', label: 'Anyone with the address (not listed)' }, ...groups.map(g => ({ value: g.slug, label: `Only ${g.label}` }))] };
+      options: [{ value: 'public', label: 'Everyone' }, { value: 'unlisted', label: 'Anyone with the address (not listed)' }, ...groups.filter(g => g.gate !== null || [].concat(values.visibility ?? []).includes(g.slug)).map(g => ({ value: g.slug, label: `Only ${g.label}` }))] };
     if (f.name === 'editors') return { ...f, widget: 'select', label_singular: 'person or group', multiple: true,
       options: [...(entries[people] ?? []).map(p => ({ value: p.slug, label: String(p.name ?? p.title ?? p.slug) })), ...groups.map(g => ({ value: g.slug, label: `Everyone in ${g.label}` }))] };
     if (f.name === 'menu' && collection.name === 'settings') return { ...f, label_singular: 'menu item', ordered: true, options: [...BUILT_IN.map(([value, label]) => ({ value, label, hint: value })),

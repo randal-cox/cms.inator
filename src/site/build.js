@@ -25,8 +25,9 @@ export const inTrash = entry => entry.values.trashed != null || entry.unreadable
 
 /** Is this entry on the site at this time? 'published', 'scheduled', or 'off'. */
 export function standing(entry, now) {
-  if (inTrash(entry) || entry.values.draft === true || entry.unreadable.includes('draft')) return 'off';
-  if (entry.unreadable.includes('published')) return 'off';
+  // Held back in any way of writing it: `draft: yes`, `Draft: true`. Only `draft: false`, or no draft at all, lets it out.
+  const says = k => k.toLowerCase() !== k && ['draft', 'published', 'trashed'].includes(k.toLowerCase());
+  if (inTrash(entry) || (entry.values.draft != null && String(entry.values.draft) !== 'false') || entry.unreadable.some(k => ['draft', 'published'].includes(k) || says(k)) || Object.keys(entry.values).some(says)) return 'off';
   const v = entry.values.published, at = day(v);
   if (v != null && v !== '' && at === null) return 'off';   // a date we can't read might be one to come
   return at !== null && at > now ? 'scheduled' : 'published';
@@ -54,7 +55,7 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
   /** Where a page can show a picture of the site's own. */
   function shown(written, gate) {
     let src = written; try { src = decodeURI(written); } catch { /* not an address */ }   // Markdown writes é as %C3%A9; the file has é
-    if (!media || src.replace(pictureLinks(media.address), '') !== '') return written;
+    if (!media || [written, src].every(s => s.replace(pictureLinks(media.address), '') !== '')) return written;
     const early = preview?.pictureAt(src); if (early) return early;
     const from = media.folder + src.slice(media.address.length), to = gate ? gate.gate + src.slice(1) : src;
     if (pictures && !pictures.includes(from)) problems.push(`${from} is used, but isn't there.`);

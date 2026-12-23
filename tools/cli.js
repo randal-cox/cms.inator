@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { accessFile, versionsOf } from '../src/content/access.js';
 import { codeowners } from '../src/content/codeowners.js';
-import { findLeaks, isText } from '../src/content/leaks.js';
+import { findLeaks, isText, unread } from '../src/content/leaks.js';
 import { listFiles, readSite } from './read-site.js';
 import { firstAdmin } from './first-admin.js';
 import { checkSettings } from './ready.js';
@@ -38,6 +38,7 @@ export function run(argv, { log = console.log } = {}) {
     fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text);
     return finish([], `Wrote ${file}.`);
   };
+  const looked = paths => { const not = unread(paths); if (not.length) log(`· The leak check can't look inside ${not.length === 1 ? 'this file' : `these ${not.length} files`}, so check by hand: ${not.slice(0, 10).join(', ')}${not.length > 10 ? ', and more' : ''}`); };
   if (!['check', 'access', 'codeowners', 'leaks', 'build', 'ready', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
     if (command === 'ready') return finish([...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
@@ -49,6 +50,7 @@ export function run(argv, { log = console.log } = {}) {
       if (!folder) throw new Error('Say which folder the built site is in.');
       const built = path.resolve(folder), every = listFiles(built), files = every.filter(isText).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
       if (!files.length) throw new Error(`There are no pages in ${folder}, so there was nothing to check.`);
+      looked(every);
       return finish(findLeaks({ groups, entries, files, media: site.media, others: every.map(f => '/' + f) }), `No leaks found in ${files.length} files.`);
     }
     if (command === 'build') {
@@ -62,6 +64,7 @@ export function run(argv, { log = console.log } = {}) {
       return import(pathToFileURL(path.resolve(root, renderer)).href).then(({ options, works, cite }) => {
         const kept = site.media && path.join(root, site.media.folder), pictures = kept ? (fs.existsSync(kept) ? listFiles(kept) : []).map(f => `${site.media.folder}/${f}`) : null;
         const { files, copies, problems } = buildSite({ pictures, site, groups, entries, render: options.render, works, cite, now: Date.now(), origin: new URL(origin).origin });
+        looked(more.map(([f]) => f));
         problems.push(...findLeaks({ groups, entries, media: site.media, others: [...copies.keys(), ...more.map(([f]) => '/' + f)], files: [...[...files].map(([p, text]) => ({ path: p, text })), ...more.filter(([f]) => isText(f)).map(([f, from]) => ({ path: '/' + f, text: fs.readFileSync(from, 'utf8') }))] }));
         for (const [f] of more) if (files.has('/' + f) || copies.has('/' + f) || /^(theme|cms\/app)\//.test(f)) problems.push(`${extra}/${f} has the same address as something the build makes.`);
         if (problems.length) return finish(problems);

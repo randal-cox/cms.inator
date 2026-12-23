@@ -9,16 +9,32 @@ import { passagesOf, textFor } from './passages.js';
 import { picturesIn } from './pictures.js';
 
 const RUN = 8;   // this many words in a row, the same as a restricted entry's, count as its text
-const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-const decode = s => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, x, d, n) => x || d ? String.fromCodePoint(Math.min(parseInt(x ?? d, x ? 16 : 10) || 32, 0x10ffff)) : ENTITIES[n] ?? all);
-const words = s => s.normalize('NFKC').toLowerCase().replace(/['’]/g, '').match(/[\p{L}\p{N}]+/gu) ?? [];
+// Written without spaces between words, so each character is taken by itself, as half a word.
+const JOINED = '\\p{sc=Han}\\p{sc=Hiragana}\\p{sc=Katakana}\\p{sc=Thai}\\p{sc=Lao}\\p{sc=Khmer}\\p{sc=Myanmar}', ONE = new RegExp(`^[${JOINED}]`, 'u'), WORD = new RegExp(`[${JOINED}]|(?:(?![${JOINED}])[\\p{L}\\p{N}])+`, 'gu');
+const size = list => list.reduce((n, w) => n + (ONE.test(w) ? 0.5 : 1), 0);
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", lsquo: "'", rsquo: "'", shy: '' };
+const ACCENTS = { grave: '\u0300', acute: '\u0301', circ: '\u0302', tilde: '\u0303', uml: '\u0308', ring: '\u030a', cedil: '\u0327', caron: '\u030c' };
+const named = w => { const m = /^([a-z])(grave|acute|circ|tilde|uml|ring|cedil|caron)$/i.exec(w); return ENTITIES[w] ?? (m ? m[1] + ACCENTS[m[2].toLowerCase()] : ' '); };
+const decode = s => s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, x, d, n) => x || d ? String.fromCodePoint(Math.min(parseInt(x ?? d, x ? 16 : 10) || 32, 0x10ffff)) : named(n));
+const words = s => s.normalize('NFKC').toLowerCase().replace(/['’\p{Cf}]/gu, '').match(WORD) ?? [];
 const htmlWords = s => words(decode(s.replace(/<(\/?)(?:b|i|em|strong|a|span|sup|sub|code|mark|abbr)\b[^>]*>/gi, '').replace(/<[^>]*>/g, ' ')));
+// What a page says out of sight: in attributes (a description, alt text) and comments.
+const hidden = s => [...s.matchAll(/=\s*(?:"([^"]*)"|'([^']*)')|<!--([\s\S]*?)-->/g)].map(m => htmlWords(decode(m[1] ?? m[2] ?? m[3])));
+// Text in a script or data file, with its escapes read.
+const unescaped = s => s.replace(/\\u([0-9a-f]{4})/gi, (_, x) => String.fromCharCode(parseInt(x, 16))).replace(/\\[nrt]/g, ' ');
 const markdownWords = s => words(s.replace(/\{[a-z][^}]*\}/g, ' ').replace(/\]\([^)]*\)/g, ' ').replace(/<[^>]*>/g, ' '));
-const runs = list => { const out = []; for (let i = 0; i + RUN <= list.length; i++) out.push(list.slice(i, i + RUN).join(' ')); return out; };
-const TEXT = /\.(html?|xml|rss|atom|json|webmanifest|txt|js|mjs|css|csv|md|svg|map)$/i, LISTS = /\.(xml|rss|atom|json|txt)$/i;
+const runs = list => {
+  const out = [];
+  for (let i = 0; i < list.length; i++) { let n = 0, j = i; while (j < list.length && n < RUN) n += ONE.test(list[j++]) ? 0.5 : 1; if (n < RUN) break; out.push(list.slice(i, j).join(' ')); }
+  return out;
+};
+const TEXT = /\.(x?html?|xml|xslt?|rss|atom|json|jsonld|geojson|ndjson|webmanifest|txt|text|js|mjs|cjs|css|csv|tsv|md|markdown|svg|map|ya?ml|toml|ini|vtt|srt|ics|vcf|bib|ris|tex|rtf|log)$|(^|\/)\.?[^./]+$/i, LISTS = /\.(xml|rss|atom|json|txt)$/i;
+const MARKUP = /\.(x?html?|xml|rss|atom|svg)$/i, NO_TEXT = /\.(png|jpe?g|gif|webp|avif|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp3|m4a|ogg|oga|opus|wav|flac|mp4|m4v|webm|mov|ogv|wasm)$/i;
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const isText = path => TEXT.test(path);
+/** The files the check can't look into that could hold text, such as a PDF. Someone has to look at those. */
+export const unread = paths => paths.filter(p => !isText(p) && !NO_TEXT.test(p));
 
 /**
  * @param {{ groups: object, entries: { collection, slug, path, entry }[], files: { path: string, text: string }[] }} o
@@ -51,7 +67,7 @@ export function findLeaks({ groups, entries, files, media = null, others = [] })
   const passages = new Map(), phrases = [];
   for (const p of pieces) {
     for (const t of p.texts) for (const r of runs(markdownWords(t))) { if (!passages.has(r)) passages.set(r, []); passages.get(r).push(p); }
-    const short = [p.title, ...(p.whole ? p.texts.filter(t => markdownWords(t).length < RUN) : [])].map(t => words(t)).filter(w => w.length >= 3);
+    const short = [p.title, ...(p.whole ? p.texts.filter(t => size(markdownWords(t)) < RUN) : [])].map(t => words(t)).filter(w => size(w) >= 3);
     if (p.gate !== null) for (const w of short) phrases.push({ piece: p, text: ` ${w.join(' ')} ` });
   }
   const said = phrases.length ? pieces.map(p => ({ ...p, all: ` ${p.texts.flatMap(t => markdownWords(t)).join(' ')} ` })) : [];
@@ -67,7 +83,7 @@ export function findLeaks({ groups, entries, files, media = null, others = [] })
     for (const [src, list] of users) {
       if (served.has(src) && list.every(p => !may(src, p.gate))) problems.add(`${src}: this picture is only in ${list[0].what}, but it's public`);
       // Its copy behind a gate has the same name after the gate's address, and links to that are looked at below.
-      const at = new RegExp(`${escape(src)}(?![\\w-])`, 'g'), copy = (text, i) => gates.some(g => text.endsWith(g.gate.slice(0, -1), i));
+      const at = new RegExp(`(?:${escape(src)}|${escape(encodeURI(src))})(?![\\w-])`, 'g'), copy = (text, i) => gates.some(g => text.endsWith(g.gate.slice(0, -1), i));
       for (const f of files) if (list.every(p => !may(f.path, p.gate)) && [...f.text.matchAll(at)].some(m => !copy(f.text, m.index))) problems.add(`${f.path}: ${where(f.path)} points to a picture from ${list[0].what}`);
     }
   }
@@ -77,15 +93,15 @@ export function findLeaks({ groups, entries, files, media = null, others = [] })
     if (open) for (const e of pages) if (e.open && (page === e.open || page === e.open.replace(/\/$/, '.html'))) problems.add(`${e.name}: it's restricted, but its page is public at ${page}`);
     const told = new Set();
     for (const g of gates) if (!may(f.path, g.id)) for (const [, to] of plain.matchAll(g.inside)) { told.add(to); problems.add(`${f.path}: ${where(f.path)} points to a gated page, ${to}`); break; }
-    if (/\.html?$/i.test(f.path)) for (const [, , link] of plain.matchAll(/\b(?:href|src|action)\s*=\s*(["']?)([^"'\s>]+)\1/gi)) {
+    if (/\.x?html?$/i.test(f.path)) for (const [, , link] of plain.matchAll(/\b(?:href|src|action)\s*=\s*(["']?)([^"'\s>]+)\1/gi)) {
       let to; try { to = decodeURIComponent(new URL(link, 'http://site' + f.path).pathname); } catch { continue; }   // "../members/x" as well
       const g = groups.gatesFor(to).find(g => !may(f.path, g.id) && to.toLowerCase() !== g.gate && to.toLowerCase() + '/' !== g.gate);
       if (g && !told.size) problems.add(`${f.path}: ${where(f.path)} points to a gated page, ${to}`);
     }
     if (open && LISTS.test(f.path)) for (const u of unlisted) if (mentions(plain, u.address)) problems.add(`${f.path}: lists ${u.name}, which is unlisted`);
-    const list = /\.(html?|xml|rss|atom|svg)$/i.test(f.path) ? htmlWords(f.text) : words(plain), found = new Set();
-    for (const r of new Set(runs(list))) { const from = passages.get(r); if (from && from.every(p => !may(f.path, p.gate))) found.add(from[0].what); }
-    const all = phrases.length ? ` ${list.join(' ')} ` : '';
+    const markup = MARKUP.test(f.path), lists = markup ? [htmlWords(f.text), ...hidden(f.text)] : [words(unescaped(plain))], found = new Set();
+    for (const r of new Set(lists.flatMap(runs))) { const from = passages.get(r); if (from && from.every(p => !may(f.path, p.gate))) found.add(from[0].what); }
+    const all = phrases.length ? ` ${lists.map(l => l.join(' ')).join(' | ')} ` : '';
     for (const t of phrases) if (!may(f.path, t.piece.gate) && all.includes(t.text) && !said.some(p => may(f.path, p.gate) && p.all.includes(t.text))) found.add(t.piece.what);
     for (const what of found) problems.add(`${f.path}: ${where(f.path)} contains text from ${what}`);
   }

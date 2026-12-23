@@ -318,9 +318,28 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     - Removing a way to sign in signs out the person's other browsers.
     - Someone can be taken out of a role whose file is gone, so they aren't back in it if it's made again.
     - Starting a Google or GitHub sign-in counts towards the visitor's limit.
+134. **An outside review of who can read and change content** found no way for someone signed in to open or change an entry they shouldn't
+    through the editor. It did find slips that would have published private text with every check passing. All are fixed, each with a
+    test (`test/private-text.test.js`):
+    - A `visibility` line that's indented by mistake, or under damaged `---` lines, now makes the entry private until it's put right, and
+      the message names the line. So "visibility: poor", indented in a longer field, is refused too. That's the safer mistake.
+    - A `{only members}` marker with a character in it that doesn't show is refused, and the message says so.
+    - `draft: yes`, `Draft: true`, and the like hold an entry back. Only `draft: false`, or no draft at all, lets it out.
+    - The leak check also reads descriptions, alt text, comments, more kinds of file, and Chinese, Japanese, and Thai. It names files it
+      can't look inside, such as PDFs, for someone to check by hand.
+135. **A site's own renderer has to escape pictures' descriptions.** The `marked` library puts them in as written, so one could add tags to the
+    page. The demo's now escapes them. KR's should be checked before it uses this.
+136. **An address's history stops where its file was deleted or moved away**, except for people who may edit others' work. Otherwise a new
+    entry at an old address would show what used to be there.
+137. **The server also decides who may start an entry**, by the rule the editor already used: people who may edit others' work, or an author, in a
+    collection with authors or editors. So a staff writer can't make a new tag or byline.
+138. **An entry that would stop the site from building isn't saved**, such as one for a role with no private area. The editor no longer offers those.
+139. **An approval is for the text that was read.** If someone saves in that moment, the draft goes back to review.
 
 ## Still open
 
+- **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the
+  simulator builds at once. Making it private here doesn't have this gap in the editor, but the public page still waits for the build.
 - **Stopping someone from blocking another person's codes.** Five codes in 15 minutes to one address, whoever asks, is the limit. So anyone
   who knows an address can use them up, and keep that person from getting a code. Being signed in already, or using Google or GitHub, still
   works. Counting by visitor as well would fix most of it, but means keeping a scrambled form of each visitor's address for 15 minutes,
