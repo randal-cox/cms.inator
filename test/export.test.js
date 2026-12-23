@@ -43,3 +43,28 @@ test('a draft says so, an older version is that version, and one that was opener
   const old = (await cleo.copy(P, '&v=' + was.id)).text; assert.match(old, /First words/); assert.ok(!/Second/.test(old)); assert.match(old, /Now only for .*, though this version wasn&#39;t/); assert.notEqual(now.id, was.id);
   assert.match((await cleo.get(`/cms/export/${P}?v=${was.id}`)).text, /> Everyone/);
 });
+
+const publish = async (b, p) => { const r = await b.post(`/cms/api/entry/${p}/act`, null, { json: { action: 'publish', sha: (await b.open(p)).sha } }); assert.equal(r.status, 200, r.text); };
+
+test('an old copy says when part of it has since been kept for some readers', async () => {
+  const { as: { cleo } } = await start('cleo'), p = 'articles/night-ferry', { text } = await cleo.open(p);
+  await cleo.save(p, text + '\nThe third lamp is broken.\n\n![a](/cms-copy/99)\n'); await publish(cleo, p); const [was] = await cleo.versions(p);
+  assert.ok(!/Some of this is now/.test((await cleo.copy(p)).text), 'nothing to say about the latest');
+  await cleo.save(p, text + '\n{only members}\nThe third lamp is broken.\n{end only}\n'); await publish(cleo, p);
+  const old = await cleo.copy(p, `&v=${was.id}`); assert.equal(old.status, 200, old.text); assert.match(old.text, /third lamp/); assert.match(old.text, /Some of this is now only for some readers/);
+  for (const q of ['', '&as=members']) assert.ok(!/Some of this is now/.test((await cleo.copy(p, q)).text), q); assert.ok(!/Some of this/.test((await cleo.copy(p, `&v=${(await cleo.versions(p)).at(-1).id}`)).text), 'an older one without it');
+});
+
+test('a private part with its note outside can\'t be saved, and the writer is told where to put it', async () => {
+  const { as: { cleo } } = await start('cleo'), p = 'articles/night-ferry', { text, sha } = await cleo.open(p);
+  const r = await cleo.put('/cms/api/entry/' + p, { text: text + '\n{only members}\nInner[^s].\n{end only}\n\n[^s]: SECRET note.\n', sha });
+  assert.ok(r.status >= 400, String(r.status)); assert.match(r.text, /Move the note inside the part/); assert.equal((await cleo.open(p)).sha, sha);
+});
+
+test('a copy names nobody whose page is hidden, even if the person making it can\'t see that page', async () => {
+  const { as: { ada, colin } } = await start('ada', 'colin'), { text } = await ada.open('people/tomas');
+  await ada.save('people/tomas', text.trimEnd() + '\nvisibility: curators\n'); await publish(ada, 'people/tomas');
+  assert.equal((await colin.get('/cms/api/entry/people/tomas')).status, 404);
+  for (const b of [ada, colin]) { const c = await b.copy('articles/night-ferry'); assert.equal(c.status, 200); assert.ok(!/tomas/i.test(c.text)); }
+  assert.ok(!/tomas/i.test((await colin.get('/cms/preview/articles/night-ferry')).text));
+});

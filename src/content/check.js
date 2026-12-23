@@ -3,7 +3,7 @@
    other sites aren't followed. */
 import { CITE, readCite } from './cite.js';
 import { FIGURE, readFigure } from './figure.js';
-import { readNotes, usesIn } from './footnotes.js';
+import { prose, readNotes, usesIn } from './footnotes.js';
 import { readPassages, textFor } from './passages.js';
 
 const LEFT = /\b(?:TODO|TKTK|TK|FIXME|XXX)\b|\blorem ipsum\b|\[citation needed\]/iu, SHOUTED = /^(?:tk|todo|xxx)$/i;
@@ -34,10 +34,20 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
     // An alt that's there but empty says the picture is only for show.
     for (const f of figures) if (f.alt === undefined) say(`The picture "${called(f.src)}" has no description, for people who can't see it.`);
     if (works?.length) for (const m of body.matchAll(CITE)) if (!/^(?:endnote|evidence|credit|list|nocite|tags)\b/.test(m[1])) for (const c of readCite(m[1])) if (!works.some(w => w.id === c.id)) say(`The source "${c.note || c.id}" isn't in the site's list of works.`);
-    const { body: said, notes, used } = readNotes(body);
-    for (const n of [...usesIn(said), ...[...used.values()].flatMap(usesIn)]) if (!notes.has(n)) say(`The footnote [^${n}] has no note. Add one on a line of its own: [^${n}]: …`);
-    for (const n of notes.keys()) if (!used.has(n)) say(`The note [^${n}] isn't used in the text, so readers won't see it.`);
-    if (!readPassages(body).problem) { const all = readNotes(textFor(body, () => false)); for (const n of usesIn(all.body)) if (notes.has(n) && !all.notes.has(n)) say(`The footnote [^${n}] has its note in a part that's only for some readers. Put the note outside it, or others see only [^${n}].`); }
+    // Each part for some readers has its own notes, and so does the text around them.
+    const { parts, problem } = readPassages(body), others = parts.filter(p => p.groups), inside = new Set(others.flatMap(p => [...readNotes(p.text).notes.keys()]));
+    for (const text of problem ? [body] : [textFor(body, () => false), ...others.map(p => p.text)]) {
+      const { body: said, notes, used } = readNotes(text), around = !problem && !others.some(p => p.text === text), names = new Map();
+      for (const n of [...usesIn(said), ...[...used.values()].flatMap(usesIn)]) if (!notes.has(n)) say(around && inside.has(n) ? `The footnote [^${n}] has its note in a part that's only for some readers. Put a note outside it too, or others see only [^${n}].` : `The footnote [^${n}] has no note. Add one on a line of its own: [^${n}]: …`);
+      for (const [n, note] of notes) {
+        if (!used.has(n)) say(`The note [^${n}] isn't used in the text, so readers won't see it.`);
+        if (/\{figure\b/.test(note)) say(`The note [^${n}] has a picture in it, which won't be shown. Put the picture in the text.`);
+        const id = n.replace(/[^\w-]/g, '-'); if (names.has(id)) say(`The notes [^${names.get(id)}] and [^${n}] would be mixed up. Name them with numbers, or letters from a to z.`); names.set(id, n);
+      }
+      for (const [, n] of prose(said).matchAll(/\[\^([^\][\n]{1,60})\]:/g)) say(`The note [^${n}] isn't read as one, so it's shown in the text. Start a line with it, and give it a name with no spaces.`);
+      for (const [, n] of prose(text).matchAll(/^ {0,3}\[\^([^\]\s[]+)\]:.*\n(?! {4}|\t|[ \t]*(?:\n|$)| {0,3}(?:\[\^|[{`~]))/gm)) say(`The note [^${n}] goes on to another line, which is shown in the text instead. Start that line with four spaces.`);
+    }
+    for (const f of figures) if (/\[\^/.test(f.caption ?? '')) say(`The picture "${called(f.src)}" has a footnote in its caption, which won't work there. Put it in the text.`);
     if (render) {
       const html = String(render(body.replace(FIGURE, (_, inside) => `\n\n${readFigure(inside).caption ?? ''}\n\n`).replace(CITE, ''))).replace(/<(code|pre)\b[\s\S]*?<\/\1>/g, ' ');
       for (const [tag] of html.matchAll(/<img\b[^>]*>/g)) if (!attr(tag, 'alt')?.trim()) say(`The picture "${called(attr(tag, 'src') ?? '')}" has no description, for people who can't see it.`);

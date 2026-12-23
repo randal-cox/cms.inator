@@ -348,9 +348,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     article. The copy doesn't say where it came from.
 143. **Footnotes, tables, superscript, and subscript,** written as draft.inator writes them, on the site, in the preview, and in search. KR's
     renderer needs the same, which draft.inator's `docs/data-contract.md` describes.
-144. **A footnote is shown only to people who can read the text that uses it,** wherever the note is written. A part for some readers lists its own
-    notes, numbered from 1, inside its box. A note nothing uses isn't on the page, and the writer is told. The writer is also told when public
-    text uses a note that's inside a private part, since other readers would see only its marker.
+144. **A footnote's note is as private as the place it's written.** A part for some readers has its own notes, written inside it, listed in its box, and
+    numbered from 1. If such a part uses a note written outside it, the entry can't be saved or published, and the message says to move the note.
+    It was "wherever the note is written" until a review on 23 December found several ways of writing one that made it public. A note nothing uses
+    isn't on the page, and the writer is told. The writer is also told about a note that isn't read as one, and about public text that uses a note
+    inside a private part.
 145. **draft.inator is copied at f456cd3, without Tidy view for now.** Tidy view (citations and figures as chips) needs CodeMirror, 280 KB that would
     be copied in here too. A new dependency is Randal's call. The plain text box works as before.
 146. **A series is its own entry, which lists its articles in order.** Whoever may edit others' work can start one, as with tags. An article's page says
@@ -361,14 +363,18 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     series there, even if they can't open the part.
 148. **"Download a copy" makes one file of one version, for one set of readers** (PRD, section 6). It holds its own pictures and has what those
     readers may read, no more. At the end it says which version it is, when that was saved, and who it's for. It names the authors, not who saved it.
-    Whoever may open the entry in the CMS can make one. If the readers chosen don't fit that version, it's refused.
-149. **A copy can't be called back.** A restricted one says so at the top, and so does an old version that was open to more people than the entry is now.
+    Whoever may open the entry in the CMS can make one. If the readers chosen don't fit that version, it's refused. It leaves out of the byline
+    anyone whose own page is restricted, as the site does.
+149. **A copy can't be called back.** A restricted one says so at the top, and so does an old version that was open to more people than the entry is now,
+    or that has words from a part since kept for some readers.
     Downloads aren't in the activity log, since reading isn't either. Randal may want them there.
 150. **Limits on a copy:** 25 pictures, and 15 MB of them. Pictures from other sites stay there, so they need a connection.
     Large pictures take more processor time than Cloudflare's free plan allows, about 15 ms for each MB on this Mac, so that needs the paid plan.
 
 ## Still open
 
+- **Text made to be hard to read can stall or crash the Markdown renderer** (marked), such as 50,000 `>` in a row. Only someone who may edit can save it. Its
+  own preview fails, and if it were published, the site's next build would too. A limit when saving would stop it. Not done yet.
 - **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the
   simulator builds at once. Making it private here doesn't have this gap in the editor, but the public page still waits for the build.
 - **How long to keep old notes.**

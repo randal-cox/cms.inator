@@ -49,9 +49,10 @@ class Lazy extends Map {
  *   `lazy`: make each page only when it's asked for, for someone who wants one of them. `copies` and `problems` are then incomplete.
  * @returns {{ files: Map<string, string>, copies: Map<string, string>, problems: string[], alone: (address: string) => object | null }}  `files`: by address, such as
  *   "/articles/x/index.html". `copies`: pictures to copy, by address, from their files. Only ones a page uses are
- *   there, and one a restricted page uses is behind the same gate as the page.
+ *   there, and one a restricted page uses is behind the same gate as the page. `unnamed`: people left out of `entries` because
+ *   their page is restricted, so that no byline names them.
  */
-export function buildSite({ site, groups, entries, render, now, origin, works = [], cite = null, pictures = null, preview = null, lazy = false }) {
+export function buildSite({ site, groups, entries, render, now, origin, works = [], cite = null, pictures = null, preview = null, lazy = false, unnamed = [] }) {
   const files = lazy ? new Lazy() : new Map(), copies = new Map(), problems = [], { media } = site, citing = cite ?? createCite(works);
   /** Where a page can show a picture of the site's own. */
   function shown(written, gate) {
@@ -74,7 +75,7 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
     const { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), v = visibilityOf(e.entry), x = e.entry.values;
     if (problem) { problems.push(`${e.collection.name}/${e.slug}: ${problem}.`); continue; }
     // What goes in lists comes from the version with the least in it, since a list may have more readers than the page.
-    const words = sees => plain(wordsOf(textFor(e.entry.body, sees)).trim().replace(CITE, m => citing(m).text)), least = versions.length ? words(versions[0].sees) : '';
+    const words = sees => plain(wordsOf(textFor(e.entry.body, sees, (_, t) => wordsOf(t))).trim().replace(CITE, m => citing(m).text)), least = versions.length ? words(versions[0].sees) : '';
     for (const { address, gate, sees } of versions) {
     const fuller = address === versions[0].address ? null : versions[0].address;
     // Each part for some readers only is set off by a pair of marks, for prose() to turn into a box. None of the text can have them.
@@ -124,7 +125,7 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
 <footer><p><strong>${name}</strong> ${settings.tagline}</p><p>${settings.footer}</p><p>${pages.map(p => html`<a href="${p.address}">${p.title}</a> `)}${cited.size > 0 && html`<a href="/sources/">Sources</a> `}<a href="/feed.xml">Feed</a> <a href="/you/appearance/">Appearance</a></p></footer></body></html>`;
 
   // Someone whose page isn't for everyone isn't named where everyone can see.
-  const quiet = new Set(entries.filter(e => e.collection.name === 'people' && visibilityOf(e.entry).kind !== 'public').map(e => e.slug)), credits = a => a.authors.filter(id => personOf(id) || !quiet.has(id));
+  const quiet = new Set([...unnamed, ...entries.filter(e => e.collection.name === 'people' && visibilityOf(e.entry).kind !== 'public').map(e => e.slug)]), credits = a => a.authors.filter(id => personOf(id) || !quiet.has(id));
   const picture = a => (typeof a.image === 'string' && /^(\/(?!\/)|https:\/\/)/.test(a.image) ? shown(a.image, a.gate) : `${a.address}cover.svg`);
   const chips = (a, max = 9) => { const mine = a.tags.map(tagOf).filter(Boolean).slice(0, max); return mine.length > 0 && html`<ul class="chips" aria-label="Tags">${mine.map(t => html`<li><a href="${t.address}">${t.title}</a></li>`)}</ul>`; };
   const byline = a => html`<p class="by">${credits(a).length > 0 && html`By ${credits(a).map((id, i, all) => { const p = personOf(id); return html`${i > 0 && (i === all.length - 1 ? ' and ' : ', ')}${p ? html`<a href="${p.address}">${p.title}</a>` : id}`; })} · `}${a.at !== null && html`<time datetime="${new Date(a.at).toISOString().slice(0, 10)}">${said(a.at)}</time> · `}${a.minutes} min</p>`;
@@ -150,12 +151,12 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
   function prose(text, gate = null) {
     const heads = [], used = new Set(['its-sources']), cites = new Map();
     // Each part for some readers is rendered by itself, so nothing around it, such as a list or a code block left open, can swallow where it ends.
-    // Its footnotes too: each part lists the notes it uses, under names no other part has.
-    const parts = text.split(/(\uE000[^\uE001]*\uE001)/).filter(part => part.trim()), { notes } = readNotes(text.replace(/\uE000[^\uE002]*\uE002|\uE001/g, '\n'));
-    const noted = (md, i) => (parts.length < 2 || !notes.size ? one(md) : one(withNotes(md, notes)).replace(/( id="| href="#)(fn(?:ref\d*)?:)/g, `$1$2${i + 1}-`));
+    // Its footnotes too: each part has only its own notes, under names no other part has. The text around them shares its notes.
+    const parts = text.split(/(\uE000[^\uE001]*\uE001)/).filter(part => part.trim()), { notes } = readNotes(text.replace(/\uE000[^\uE001]*\uE001/g, '\n'));
+    const noted = (md, i, from = notes) => (parts.length < 2 ? one(md) : one(withNotes(md, from)).replace(/( id="| href="#)(fn(?:ref\d*)?:)/g, `$1$2${i + 1}-`));
     const out = parts.map((part, i) => {
       const own = /^\uE000([^\uE002]*)\uE002([\s\S]*)\uE001$/.exec(part); if (!own) return noted(part, i);
-      return String(html`<div class="only"><p class="badge">Only for ${own[1].split(' ').map(g => groups.get(g).label).join(' and ')}</p>${trusted(noted(own[2].trim(), i))}</div>`);
+      return String(html`<div class="only"><p class="badge">Only for ${own[1].split(' ').map(g => groups.get(g).label).join(' and ')}</p>${trusted(noted(own[2].trim(), i, readNotes(own[2]).notes))}</div>`);
     }).join('\n');
     return { body: trusted(out), heads, works: [...cites.values()] };
     function one(md) {

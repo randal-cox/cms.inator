@@ -9,18 +9,31 @@
    Several groups go with commas: {only members, studio}. A part is chosen before anything is rendered, so what someone
    can't read is never in the page they're sent. Whoever can open the file reads all of it, so opening it in the CMS takes
    every group it names. Anything that looks like a marker and isn't quite one is a problem, never plain text: a slip
-   must not put a private part where everyone can read it. No file or network access here; runs anywhere. */
+   must not put a private part where everyone can read it. The same goes for a footnote: a note is as private as the place it's
+   written, so a part that uses one written outside it is a problem too. No file or network access here; runs anywhere. */
 const NEARLY = /\{\s*(?:\/\s*)?(?:only\b|end[\s_-]*only\b|otherwise\b)/i;
 // As a reader would see it: without the characters that don't show, which come along when text is pasted.
 const HIDDEN = '\\p{Cf}\\p{Co}\\p{Cn}\\p{Mn}\\u034f\\u115f\\u1160\\u3164', UNSEEN = new RegExp(`[${HIDDEN}]`, 'u'), ALL_UNSEEN = new RegExp(`[${HIDDEN}]`, 'gu');
 const looksLikeOne = s => NEARLY.test(s.replace(ALL_UNSEEN, '').normalize('NFKC'));
 const START = /^ {0,3}\{only ([a-z][a-z0-9-]*(?:, *[a-z][a-z0-9-]*)*)\}[ \t]*$/, OTHER = /^ {0,3}\{otherwise\}[ \t]*$/, END = /^ {0,3}\{end only\}[ \t]*$/;
 
+// Footnotes, read more loosely than the page does, so that nothing about how one is written can hide it from this.
+const loose = s => s.replace(ALL_UNSEEN, '').normalize('NFKC').toLowerCase(), LABEL = /\[\^((?:(?!\[\^)[^\]])*)\](\s*:)?/g;
+const labels = (s, noted) => new Set([...loose(s).matchAll(LABEL)].filter(m => !noted || m[2]).map(m => m[1].replace(/\s/g, '')));
+/** A footnote that a part for some readers uses, whose note is somewhere else in the text. */
+function strayNote(parts) {
+  const all = parts.flatMap(p => [p, ...(p.otherwise ? [{ text: p.otherwise }] : [])]).map(p => ({ p, notes: labels(p.text, true) })), times = new Map();
+  for (const { notes } of all) for (const n of notes) times.set(n, (times.get(n) ?? 0) + 1);
+  for (const { p, notes } of all) if (p.groups) for (const n of labels(p.text)) if (!notes.has(n) && times.has(n)) return n;
+  return null;
+}
+
 /**
  * @returns {{ parts: Array<{ text: string } | { groups: string[], text: string, otherwise: string | null }>, problem: string | null }}
  *   With a problem, `parts` is empty: there's no telling what's for whom.
  */
-export function readPassages(body) {
+export function readPassages(written) {
+  const body = written.replace(/\r\n?/g, '\n').replace(/[\u2028\u2029]/g, ' ');   // line endings as the page reads them
   if (!looksLikeOne(body)) return { parts: [{ text: body }], problem: null };
   const parts = [{ text: '' }], stop = problem => ({ parts: [], problem }); let open = null, line = 0;
   for (const l of body.split(/(?<=\n)/)) {
@@ -32,7 +45,9 @@ export function readPassages(body) {
     else if (open?.otherwise != null) open.otherwise += l; else parts.at(-1).text += l;
   }
   if (parts.some(p => looksLikeOne(p.text) || looksLikeOne(p.otherwise ?? ''))) return stop('has a marker spread over more than one line. Write it on a line of its own');
-  return open ? stop('has a part for some readers that never ends. Add {end only} after it') : { parts, problem: null };
+  if (open) return stop('has a part for some readers that never ends. Add {end only} after it');
+  const stray = strayNote(parts); if (stray !== null) return stop(`uses the footnote [^${stray.slice(0, 40)}] in a part for some readers, but its note is outside that part, where others can read it. Move the note inside the part`);
+  return { parts, problem: null };
 }
 
 /** An entry's parts for some readers: { passages, problem }. A marker in a field is a problem: fields go everywhere. */

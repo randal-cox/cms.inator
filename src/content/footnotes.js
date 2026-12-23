@@ -1,8 +1,15 @@
 /* cms.inator: footnotes, "[^1]" in the text and "[^1]: The note." on a line of its own. draft.inator's own reading of them is used,
-   so the editor's preview and the site agree. This adds what parts for some readers need: a note is shown only with the text that uses it. */
+   so the editor's preview and the site agree. A note belongs to the part of the text it's written in: passages.js refuses a private part that uses one from outside. */
 import { liftFootnotes } from '../../vendor/draft-inator/editor/markdown-extras.js';
 
-const USE = /\[\^([^\]\s]+)\]/g, prose = text => text.replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, ' ').replace(/(`+)[^`][\s\S]*?\1/g, ' ');
+/** Without its code spans: from a run of backticks to the next run just as long. In one go, so no text can make it slow. */
+function noSpans(text) {
+  const runs = [...text.matchAll(/`+/g)], next = new Map(), ends = []; let out = '', at = 0;
+  for (let i = runs.length - 1; i >= 0; i--) { ends[i] = next.get(runs[i][0].length); next.set(runs[i][0].length, i); }
+  for (let i = 0; i < runs.length; i++) if (ends[i] !== undefined) { out += text.slice(at, runs[i].index) + ' '; i = ends[i]; at = runs[i].index + runs[i][0].length; }
+  return out + text.slice(at);
+}
+const USE = /\[\^([^\]\s[]+)\]/g; export const prose = text => noSpans( text.replace(/^ {0,3}(`{3,}(?!`)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, ' '));
 export const usesIn = text => [...new Set([...prose(text).matchAll(USE)].map(m => m[1]))];
 
 /** A text without its notes, and the ones it uses, straight away or through another note: { body, used: Map, notes: Map }. */

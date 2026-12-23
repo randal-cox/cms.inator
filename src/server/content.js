@@ -9,6 +9,7 @@ import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { buildSite, inTrash, standing } from '../site/build.js';
 import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddress, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
+import { hasWordsOf } from '../content/leaks.js';
 import { figuresIn } from '../content/figure.js';
 import { acceptText, creditText } from '../content/credit.js';
 import { findUnfinished, placesIn } from '../content/check.js';
@@ -145,6 +146,8 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { notes: await notes.on(at) };
   }
 
+  /** People whose own page isn't for everyone. A page made for someone who can't open it mustn't name them either. */
+  const hiddenPeople = list => list.filter(e => e.collection.name === 'people' && visibilityOf(e.entry).kind !== 'public').map(e => e.slug);
   const previewable = of => !!of.address || of.name === 'settings';
   /**
    * An entry's page as it would be if it were published now, for someone who may open it. The rest of the page is the
@@ -153,12 +156,12 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   async function preview(me, name, slug, { as = null } = {}) {
     const at = locate(name, slug), seen = await open(me, name, slug);
     if (!render || !previewable(at.of)) throw new Refused('This has no page of its own to preview.', 404);
-    const entries = (await index()).map(e => ({ collection: site.collection(e.collection), slug: e.slug, text: e.text })).filter(e => e.collection && !(e.collection === at.of && e.slug === slug))
-      .map(e => ({ ...e, entry: readEntry(e.collection, e.text) })).filter(e => visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }));
+    const rest = (await index()).map(e => ({ collection: site.collection(e.collection), slug: e.slug, text: e.text })).filter(e => e.collection && !(e.collection === at.of && e.slug === slug)).map(e => ({ ...e, entry: readEntry(e.collection, e.text) }));
+    const entries = rest.filter(e => visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }));
     const entry = readEntry(at.of, seen.text), mine = picturesOf(seen.text), { versions, problem } = at.of.address ? versionsOf(groups, at.of, slug, entry) : { versions: [{ address: '/', gate: null }] };
     const now = versions.find(v => (v.gate?.id ?? '') === as) ?? versions[0], address = now?.address;
     if (problem) throw new Refused(`This can't be shown: ${problem}.`);
-    const { files } = buildSite({ site, groups, entries: [...entries, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin, lazy: true,
+    const { files } = buildSite({ site, groups, entries: [...entries, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin, lazy: true, unnamed: hiddenPeople(rest),
       preview: { collection: at.of.name, slug, versions: versions.map((v, i) => ({ label: v.gate?.label ?? 'Everyone', href: `?as=${i ? v.gate.id : ''}`, now: v === now })), back: `/cms/edit/${name}/${encodeURIComponent(slug)}`, pictureAt: p => (mine.includes(p) ? `/cms/media/${name}/${encodeURIComponent(slug)}/${p.slice(site.media.address.length + 1)}` : null) } });
     const html = files.get(`${address}index.html`), cover = files.get(`${address}cover.svg`);
     if (!html) throw new Refused('This has no page of its own to preview.', 404);
@@ -430,9 +433,9 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const saved = await version(me, name, slug, id); if (saved.text === null) throw new Refused('The entry wasn\'t there in that version.', 409);
     const entry = readEntry(at.of, saved.text), { versions, problem } = versionsOf(groups, at.of, slug, entry); if (problem) throw new Refused(`This version can't be exported: ${problem}.`);
     const mine = versions.find(v => (v.gate?.id ?? '') === as); if (!mine) throw new Refused('This version has no page for those readers. Choose again.');
-    const others = (await onSite()).filter(e => !(e.collection === at.of && e.slug === slug) && (visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }))), pictures = picturesOf(saved.text);
-    const built = buildSite({ site, groups, entries: [...others, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin, lazy: true, preview: { collection: name, slug, back: '', pictureAt: p => (pictures.includes(p) ? `/cms-copy/${pictures.indexOf(p)}` : null) } });
-    const page = built.alone(mine.address), used = [...new Set([...String(page.body).matchAll(/ src="\/cms-copy\/(\d+)"/g)].map(m => Number(m[1])))];
+    const rest = (await onSite()).filter(e => !(e.collection === at.of && e.slug === slug)), others = rest.filter(e => (visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }))), pictures = picturesOf(saved.text), mark = `/cms-copy-${crypto.randomUUID()}/`, marked = new RegExp(` src="${mark}(\\d+)"`, 'g');
+    const built = buildSite({ site, groups, entries: [...others, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin, lazy: true, unnamed: hiddenPeople(rest), preview: { collection: name, slug, back: '', pictureAt: p => (pictures.includes(p) ? `${mark}${pictures.indexOf(p)}` : null) } });
+    const page = built.alone(mine.address), used = [...new Set([...String(page.body).matchAll(marked)].map(m => Number(m[1])))];
     if (used.length > MAX_COPY_PICTURES) throw new Refused(`It has more than ${MAX_COPY_PICTURES} pictures, too many for one file.`);
     const data = new Map(); let size = 0;
     for (const n of used) {
@@ -441,9 +444,11 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       data.set(n, kind ? `data:${TYPES[kind]};base64,${toBase64(bytes)}` : '');
     }
     // Since then, it may have been kept for fewer readers. Whoever gets the copy should know.
-    const now = await past(me, name, slug), today = now.text && versionsOf(groups, at.of, slug, readEntry(at.of, now.text)).versions[0]?.gate, isNow = today && today.id !== mine.gate?.id ? `Now only for ${today.label}, though this version wasn't.` : null;
+    const now = await past(me, name, slug), then = now.text ? readEntry(at.of, now.text) : null, are = then ? versionsOf(groups, at.of, slug, then).versions : [], today = are[0]?.gate, sees = are.find(v => (v.gate?.id ?? '') === as)?.sees ?? (() => false);
+    const closed = then && now.text !== saved.text && passagesOf(then).passages.some(p => !sees(p.groups) && hasWordsOf(textFor(entry.body, mine.sees), p.text));
+    const isNow = today && today.id !== mine.gate?.id ? `Now only for ${today.label}, though this version wasn't.` : closed ? 'Some of this is now only for some readers, though it wasn\'t in this version.' : null;
     const site_ = (await index()).find(e => e.collection === 'settings' && e.slug === 'site'), siteName = String((site_ && readEntry(site.collection('settings'), site_.text).values.title) ?? site.repository.repo);
-    const body = copyFile({ ...page, body: trusted(String(page.body).replace(/ src="\/cms-copy\/(\d+)"/g, (_, n) => ` src="${data.get(Number(n))}"`)), from: { site: siteName, address: saved.where !== 'draft' && now.address && !now.draft ? origin + now.address : null, id: saved.id.slice(0, 12), at: saved.at, now: clock(),
+    const body = copyFile({ ...page, body: trusted(String(page.body).replace(marked, (_, n) => ` src="${data.get(Number(n))}"`)), from: { site: siteName, address: saved.where !== 'draft' && now.address && !now.draft ? origin + now.address : null, id: saved.id.slice(0, 12), at: saved.at, now: clock(),
       state: saved.where === 'draft' ? 'This version is a draft, and isn\'t on the site.' : '', readers: `It has what ${mine.gate ? `${mine.gate.label} can` : 'everyone can'} read.`, only: [mine.gate && `Only for ${mine.gate.label}. Please don't pass it on.`, isNow].filter(Boolean).join(' ') || null } });
     return { name: `${slug}-${saved.id.slice(0, 7)}${mine.gate ? `-${mine.gate.id}` : ''}.html`, body };
   }
