@@ -13,7 +13,7 @@ input{width:100%;max-width:24rem;background:Canvas;color:CanvasText}button{curso
 ul.plain{list-style:none;padding:0}ul.plain>li{padding:.6rem 0;border-top:1px solid var(--line)}.note{color:light-dark(#555,#bbb)}
 .error{border-left:4px solid var(--bad);padding:.5rem .75rem;background:var(--soft)}button[aria-pressed=true]{background:var(--accent);color:Canvas}
 :root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}:root[data-size=large]{font-size:112.5%}:root[data-size=largest]{font-size:131.25%}
-a.button{display:inline-block;text-decoration:none;padding:.55rem .75rem;border-radius:.4rem}a.main{background:var(--accent);color:Canvas}fieldset{border:0;padding:0;margin:0 0 1.5rem}legend{font-weight:600;padding:0;margin-bottom:.3rem}label.choice{font-weight:400;margin:0;padding:.3rem 0}label.choice input{width:auto;margin:0 .4rem 0 0}
+a.button{display:inline-block;text-decoration:none;padding:.55rem .75rem;border-radius:.4rem}a.main{background:var(--accent);color:Canvas}fieldset{border:0;padding:0;margin:0 0 1.5rem}legend{font-weight:600;padding:0;margin-bottom:.3rem}label.choice{font-weight:400;margin:0;padding:.3rem 0}label.choice input{width:auto;display:inline-block;margin:0 .4rem 0 0}
 .you{max-width:60rem}.you main{display:grid;grid-template-columns:12rem minmax(0,1fr);gap:3rem}.tabs ul{list-style:none;margin:0 0 1.5rem;padding:0}.tabs p{margin:0 0 .8rem}.tabs li a{display:block;padding:.45rem .75rem;border-left:3px solid transparent;text-decoration:none;color:inherit}.tabs li a:hover{background:var(--soft)}.tabs li [aria-current]{border-color:var(--accent);background:var(--soft);font-weight:600}.tab li.row{justify-content:space-between}
 @media(max-width:44rem){.you main{grid-template-columns:1fr;gap:1.25rem}.tabs{border-bottom:1px solid var(--line)}.tabs ul{display:flex;flex-wrap:wrap;margin-bottom:.6rem}.tabs li a{border-left:0;border-bottom:3px solid transparent;padding:.4rem .6rem}}`;
 
@@ -40,6 +40,12 @@ export const codePage = ({ error }) => page('Enter your code', html`${problem(er
 <form method="post" action="/account/code"><label for="code">Code</label>
 <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required>
 <p><button class="main">Continue</button></p></form><p><a href="/account/sign-in">Start again</a></p>`);
+
+export const closePage = ({ me, error }) => page('Close your account', html`${problem(error)}
+<p>This removes your name here, the ways you sign in, your roles, and the notes you've written on drafts. It can't be undone. You could make a new account later, but it would start with nothing.</p>
+<p>What you wrote for the site stays, with your name in its history, and so does your public page if you have one. Ask someone who runs the site about those.</p>
+${me.person.entry && html`<p>Drafts of yours that aren't published stay for others to finish or discard.</p>`}
+<form method="post" action="/account/close"><label class="choice"><input type="checkbox" name="sure" value="1" required> Close my account</label><p><button class="main">Close it</button> <a href="/you/access/">Keep it</a></p></form>`);
 
 export const editorPage = ({ collection, slug }) => html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Editing</title>

@@ -112,6 +112,33 @@ export function createPeople({ db, groups, now = Date.now }) {
     if (r.meta.changes) await log(actor, on ? 'grant' : 'revoke', person, group).run();
   }
 
+  /** One person as whoami() gives them, with their emails, for an admin looking at what they can do. Null if there's nobody. */
+  async function get(person) {
+    const p = await q('SELECT id, name, entry FROM people WHERE id = ?', person).first(); if (!p) return null;
+    const granted = await grantsOf(p.id);
+    return { person: p, granted, groups: groups.expand(granted), may: groups.permissions(granted), emails: (await methods(p.id)).filter(m => m.provider === 'email').map(m => m.label) };
+  }
+
+  /**
+   * Remove a person, and everything kept about them: how they sign in, where they're signed in, their roles, and their
+   * notes. The log keeps that it happened, under an id that no longer leads to a name. `actor` may be the person.
+   * The last admin can't go. That's asked in the same step as the removal, so two leaving at once can't leave nobody.
+   */
+  async function remove({ actor, person }) {
+    if (!await q('SELECT 1 AS yes FROM people WHERE id = ?', person).first()) throw new Refused('There\'s no such person.', 404);
+    const admin = groups.groupsThatMay('manage-people'), of = admin.map((_, i) => '?' + (i + 2)).join(', ') || 'NULL';
+    const free = 'NOT EXISTS (SELECT 1 FROM grants WHERE person_id = ?1)';   // true once the first step has gone through
+    const steps = await db.batch([
+      q(`DELETE FROM grants WHERE person_id = ?1 AND (NOT EXISTS (SELECT 1 FROM grants WHERE person_id = ?1 AND group_id IN (${of})) OR EXISTS (SELECT 1 FROM grants WHERE person_id <> ?1 AND group_id IN (${of})))`, person, ...admin),
+      q(`DELETE FROM flows WHERE (link_person = ?1 OR email IN (SELECT subject FROM methods WHERE person_id = ?1 AND provider = 'email')) AND ${free}`, person),
+      ...['methods', 'sessions', 'notes'].map(t => q(`DELETE FROM ${t} WHERE person_id = ?1 AND ${free}`, person)),
+      q(`UPDATE grants SET granted_by = NULL WHERE granted_by = ?1 AND ${free}`, person),
+      q(`DELETE FROM people WHERE id = ?1 AND ${free}`, person)
+    ]);
+    if (!steps.at(-1).meta.changes) throw new Refused(actor === person ? 'You\'re the only one who can manage people. Make someone else an admin first.' : 'That would leave nobody able to manage people. Add another admin first.', 409);
+    await log(actor, actor === person ? 'close-account' : 'remove-person', person, '').run();
+  }
+
   /** Everyone, for the people page: their name, emails, and the groups they were put in. */
   async function list() {
     const [people, emails, grants] = await Promise.all([
@@ -137,7 +164,7 @@ export function createPeople({ db, groups, now = Date.now }) {
   }
 
   /** What was changed about who may do what, newest first. */
-  const activity = async (limit = 100) => (await q(`SELECT l.at, l.action, l.detail, a.name AS actor, p.name AS person FROM access_log l
+  const activity = async (limit = 100) => (await q(`SELECT l.at, l.action, l.detail, l.actor IS NULL AS setup, a.name AS actor, p.name AS person FROM access_log l
     LEFT JOIN people a ON a.id = l.actor LEFT JOIN people p ON p.id = l.person_id ORDER BY l.at DESC, l.rowid DESC LIMIT ?`, limit).all()).results;
 
   /** Where someone is signed in. `token` is this browser's, so it can be pointed out. */
@@ -158,5 +185,5 @@ export function createPeople({ db, groups, now = Date.now }) {
       signedIn: (await sessions(person, token)).map(s => ({ since: at(s.created_at), until: at(s.expires_at), thisBrowser: s.here })), changes: log.results.map(l => ({ at: at(l.at), what: l.action, detail: l.detail })), notes: notes.results.map(n => ({ at: at(n.at), on: `${n.collection}/${n.slug}`, text: n.text })) };
   }
 
-  return { sessions, about, add, activity, personFor, link, personWithEmail, methods, unlink, startSession, endSession, endAllSessions, whoami, rename, setEntry, setGrant, list };
+  return { get, remove, sessions, about, add, activity, personFor, link, personWithEmail, methods, unlink, startSession, endSession, endAllSessions, whoami, rename, setEntry, setGrant, list };
 }

@@ -146,13 +146,23 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     working only on GitHub won't see them. Old ones are hidden when a draft ends, and are kept for now.
 66. **No emails yet,** so a writer learns of a note from the dashboard.
 
+## Removing people, and seeing what they can see (23 Dec 2026)
+
+67. **Each person has a page for admins,** listing their roles, the private areas open to them, what they can change, and
+    every restricted entry, with why. The same rules decide it as when they ask for themselves.
+68. **Removing a person deletes what we keep about them:** name, emails and other ways to sign in, sessions, roles, and
+    notes. The activity log keeps that it happened, without a name. It can't be undone.
+69. **What they wrote stays,** and so do their byline, their public page, and their name in the site's history. An
+    unfinished draft stays for others to finish.
+70. **Anyone can close their own account,** without asking. The last person who can manage people can't leave or be
+    removed.
+71. **Removing isn't banning.** They can make a new account, which starts with no roles.
+
 ## Still open
 
 - **How long to keep old notes.**
 
 - **Moving an entry that others name,** changing them all in one step.
-
-- **Closing an account,** and an admin removing a person.
 
 - **Deleting unused pictures,** and cropping or rotating in the CMS.
 

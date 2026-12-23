@@ -360,6 +360,23 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return out;
   }
 
+  /**
+   * What someone can reach, for an admin: each entry that isn't simply public, and each they may change, with whether
+   * they can read it on the site and open it in the CMS. The same rules decide as when they ask for themselves.
+   */
+  async function reach(me, who) {
+    if (!me.may.includes('manage-people')) throw new Refused('Only people who manage people can see this.', 403);
+    const out = [];
+    for (const e of (await list(me)).filter(e => !e.trashed)) {
+      const of = site.collection(e.collection), at = { site, collection: of, slug: e.slug, entry: readEntry(of, e.text) };
+      // A draft may be stricter than what's on the site, so where there's one, ask as they would.
+      const seen = e.draft ? await open(who, e.collection, e.slug).catch(x => { if (x instanceof Refused) return null; throw x; }) : { mayEdit: mayEdit(who, at) };
+      const { address } = addressOf(groups, of, e.slug, at.entry), read = e.onSite === 'published' && address ? groups.mayRead(address, who.granted) : null;
+      out.push({ collection: e.collection, slug: e.slug, values: e.values, visibility: e.visibility, groups: e.groups, onSite: e.onSite, draft: e.draft, read, open: e.draft ? !!seen : mayOpen(who, at), edit: !!seen?.mayEdit });
+    }
+    return out;
+  }
+
   // Offer a new entry only where saving it could succeed: a contributor has to be able to be its author. save() still decides.
   const mayStart = (me, c) => c.create && (me.may.includes('edit-others') || (!!me.person.entry && c.fields.some(f => ['authors', 'author', 'editors'].includes(f.name))));
   const collections = me => site.collections.filter(c => !c.needs || me.may.includes(c.needs)).map(c => ({ ...c, create: mayStart(me, c) }));
@@ -373,5 +390,5 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
   }
-  return { open, byline, note, preview, save, act, several, media, picture, history, version, list, describe, collections };
+  return { open, byline, note, preview, save, act, several, media, picture, history, version, list, reach, describe, collections };
 }

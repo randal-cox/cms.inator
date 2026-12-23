@@ -51,6 +51,10 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const me = await people.whoami(token);
     const signInPage = (error, to, status) => respond(pages.signInPage({ providers, to: returnTo(to), error }), status);
     const peoplePage = async (error, status) => respond(admin.peoplePage({ me, collections: content?.collections(me) ?? [], people: await people.list(), groups, error }), status);
+    const personPage = async (id, error, status) => {
+      const who = await people.get(id); if (!who) return notFound();
+      return respond(admin.personPage({ me, collections: content?.collections(me) ?? [], groups, who, entries: content ? await content.reach(me, who) : [], error }), status);
+    };
     // A new session for every sign-in; the one this browser had is ended, not left behind.
     const enter = async ({ person, returnTo: to }) => {
       if (token) await people.endSession(token);
@@ -88,6 +92,23 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
         if (path === '/account/name') { await people.rename(me.person.id, form.get('name')); return redirect('/you/'); }
         if (path === '/account/remove-method') { await people.unlink(me.person.id, String(form.get('provider')), String(form.get('subject'))); return redirect('/you/access/'); }
       } catch (e) { if (!(e instanceof Refused)) throw e; return you({ me, token, tab: path === '/account/name' ? '' : 'access', error: e.message, status: e.status }); }
+      if (path === '/account/close') {
+        try {
+          if (!form.get('sure')) throw new Refused('Tick the box to say you\'re sure.');
+          await people.remove({ actor: me.person.id, person: me.person.id });
+          return redirect('/account/closed', cookie(SESSION, '', 0));
+        } catch (e) { if (!(e instanceof Refused)) throw e; return respond(pages.closePage({ me, error: e.message }), e.status); }
+      }
+      const gone = /^\/account\/people\/(p_[0-9a-f]+)$/.exec(path);
+      if (gone) {
+        if (!me.may.includes('manage-people')) return forbidden();
+        try {
+          if (gone[1] === me.person.id) throw new Refused('Close your own account from your You page.');
+          if (!form.get('sure')) throw new Refused('Tick the box to say you\'re sure.');
+          await people.remove({ actor: me.person.id, person: gone[1] });
+          return redirect('/account/people');
+        } catch (e) { if (!(e instanceof Refused)) throw e; return e.status === 404 ? notFound() : personPage(gone[1], e.message, e.status); }
+      }
       if (path === '/account/people') {
         if (!me.may.includes('manage-people')) return forbidden();
         try {
@@ -110,6 +131,10 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       return r.flow ? redirect('/account/code', cookie(FLOW, r.flow, FLOW_MS)) : enter(r);
     }
     if (route === 'GET /account' || route === 'GET /account/') return redirect('/you/');
+    if (route === 'GET /account/closed') return respond(pages.noticePage('Your account is closed', 'What we kept about you has been removed. You can still read everything that\'s public.', { href: '/', text: 'Go to the front page' }));
+    if (route === 'GET /account/close') return me ? respond(pages.closePage({ me })) : needSignIn();
+    const one = /^GET \/account\/people\/(p_[0-9a-f]+)$/.exec(route);
+    if (one) return !me ? needSignIn() : me.may.includes('manage-people') ? personPage(one[1]) : forbidden();
     if (route === 'GET /account/people') return !me ? needSignIn() : me.may.includes('manage-people') ? peoplePage() : forbidden();
     return notFound();
   }
