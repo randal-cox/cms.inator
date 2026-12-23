@@ -104,7 +104,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 48. **The public site gets only the pictures its pages use,** and a restricted entry's go behind the same gate. In a
     public repository, though, anyone can still see the files on GitHub, as with restricted text.
 49. **Alt text, credit, and licence stay in the text, with each figure,** not in a second record beside the picture. The
-    PRD asks for a record; this is simpler, and can become one. Covers are treated as decoration, with no alt text.
+    PRD asks for a record; this is simpler, and can become one. (173 gives most of what a record would.) Covers are treated as decoration, with no alt text.
 
 ## The You page and the menu (23 Dec 2026)
 
@@ -430,6 +430,13 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     words are there, and waiting again if not.
 172. **Suggesting never lets a reader use up the site's GitHub allowance.** Whether they may read the page is asked of the site as built. GitHub is only
     asked once a suggestion is kept, to work out who to email. One that's taken back is emptied at once, and counts towards the 40 for a day.
+173. **A picture used again offers what was said about it before** (PRD 7, without a second record). Under "Pictures here", one press adds the
+    description, credit, licence, and source it's missing, from the entry that says most about it. It never changes words that are there, skips
+    captions, which belong to one text, and only offers words from entries the person can open. The Pictures page can list pictures credited in
+    more than one way. A wrong credit still has to be put right in each entry; a record beside the picture would fix that, if you want one.
+174. **After a crop, the editor is asked to check the description still fits.**
+175. **The newest draft.inator is in** (7527804). Its own Export and Print are turned off, because "Download a copy" does those with the title, the site's
+    design, and only what the chosen readers may see.
 
 ## Still open
 

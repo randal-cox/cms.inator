@@ -210,3 +210,10 @@ test('unsaved work that\'s restored still says which suggestions went into it', 
   const e = asking(t, [{ quote: 'old tide came', text: 'old tide crept' }]); await e.press('Use it'); e.api.close();
   const back = asking(t, [{ quote: 'old tide came', text: 'old tide crept' }], { storage: e.storage }); await back.press('Restore it'); await back.press('Save'); assert.deepEqual(back.sent[0][4], [1]);
 });
+
+test('a picture used before offers what was said about it, and adds only that', async t => {
+  const said = { from: 'The slip', words: { alt: 'Steps', credit: 'Ann Lee', licence: 'CC BY 4.0' } }, p = { path: '/u/a.jpg', label: 'a', url: '/a', said };
+  const text = typing(), e = open(t, { text: '---\ntitle: T\n---\n{figure /u/a.jpg | alt:"Mine"}\n', pictures: { used: x => (x.includes('/u/a.jpg') ? [p] : []) }, draft: { mountEditor: (host, x) => { text.text = x.text; return text; }, renderArticle: () => ({ html: '' }) } });
+  assert.match(e.page.root.querySelector('.cms-pictures').textContent, /Pictures here \(1\): details to add[\s\S]*As in “The slip”: Ann Lee · CC BY 4\.0/); await e.press('Add its credit and licence');
+  assert.equal(text.text, '{figure /u/a.jpg | alt:"Mine" | credit:"Ann Lee" | licence:"CC BY 4.0"}\n'); assert.equal(e.button('Add its credit and licence'), undefined); assert.equal(e.api.dirty, true);
+});

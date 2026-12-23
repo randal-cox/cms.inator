@@ -7,6 +7,7 @@ import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../conte
 import { checkDetails, drawDetails } from './details.js';
 import { BUILT_IN, SERIES } from '../content/menu.js';
 import { watchArrivals } from '../content/arrivals.js';
+import { figuresIn, lacking, withWords } from '../content/figure.js';
 import { changeFor } from '../content/quote.js';
 import { readPassages } from '../content/passages.js';
 
@@ -154,18 +155,26 @@ export function mountEntry(root, o) {
   // The pictures this entry uses, to crop or turn. Listed again only when they change, so nothing moves under the pointer.
   const pictures = el('details', { class: 'cms-pictures', hidden: true }), pictureSummary = el('summary'), pictureList = el('ul');
   pictures.append(pictureSummary, pictureList); let listed = null;
+  const listOf = all => (all.length < 3 ? all.join(' and ') : `${all.slice(0, -1).join(', ')}, and ${all.at(-1)}`);
   function showPictures() {
     if (!mayEdit || !o.pictures) return;
-    const used = o.pictures.used(whole()), now = JSON.stringify(used); if (now === listed) return;
-    listed = now; pictures.hidden = !used.length; pictureSummary.textContent = `Pictures here (${used.length})`;
-    pictureList.replaceChildren(...used.map(p => {
+    const used = o.pictures.used(whole()).map(p => ({ ...p, add: article && p.said ? lacking(article.text, p.path, p.said.words) : [] })), now = JSON.stringify(used); if (now === listed) return;
+    listed = now; pictures.hidden = !used.length; pictureSummary.textContent = `Pictures here (${used.length})${used.some(p => p.add.length) ? ': details to add' : ''}`;
+    pictureList.replaceChildren(...used.map((p, i) => {
       const crop = el('button', { type: 'button', 'data-path': p.path, 'aria-label': `Crop or turn ${p.label}` }, 'Crop or turn'), back = p.original && el('button', { type: 'button', 'aria-label': `Use the original of ${p.label}` }, 'Use the original');
       crop.addEventListener('click', async () => {
         if (saving) { say('Wait for the save to finish, then try again.'); return; }
-        try { const to = await o.pictures.edit(p.path); if (to) swap(p.path, to); else crop.focus(); } catch (e) { say(e.message, 'cms-bad'); }
+        try { const to = await o.pictures.edit(p.path); if (to) { swap(p.path, to); if (article && figuresIn(article.text).some(f => f.src === to && f.alt)) say('Cropped. Check that its description still fits.'); } else crop.focus(); } catch (e) { say(e.message, 'cms-bad'); }
       });
       if (back) back.addEventListener('click', () => { if (!saving) swap(p.path, o.pictures.original(p.path)); });
-      return el('li', {}, el('img', { src: p.url, alt: '' }), el('span', {}, p.label), crop, back);
+      const NAMES = { alt: 'description', credit: 'credit', licence: 'licence', source: 'source' };
+      const fill = p.add.length > 0 && el('button', { type: 'button', 'aria-describedby': `cms-said-${i}` }, `Add its ${listOf(p.add.map(k => NAMES[k]))}`);
+      if (fill) fill.addEventListener('click', () => {
+        if (saving) { say('Wait for the save to finish, then try again.'); return; }
+        article.text = withWords(article.text, p.path, p.said.words); arrivals.changed(article.text); check(); showPictures(); say('Added. Save to keep it');
+        [...pictureList.querySelectorAll('button')].find(b => b.getAttribute('data-path') === p.path)?.focus();
+      });
+      return el('li', {}, el('img', { src: p.url, alt: '' }), el('span', {}, p.label), crop, back, fill, fill && el('p', { class: 'cms-said', id: `cms-said-${i}` }, `As in “${p.said.from}”: ${p.add.map(k => p.said.words[k]).join(' · ')}`));
     }));
   }
   function swap(from, to) {

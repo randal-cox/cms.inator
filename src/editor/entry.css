@@ -31,6 +31,7 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 .cms-asked del, .cms-asked ins { text-decoration-thickness: 1px; } .cms-asked ins { text-decoration: none; background: color-mix(in srgb, var(--di-accent) 22%, transparent); } .cms-because { color: var(--di-muted); } .cms-answers { display: flex; flex-wrap: wrap; gap: .5rem; }
 .cms-why { flex: 1 1 100%; } .cms-why label { display: block; font-weight: 600; }
 .cms-pictures { margin-top: .6rem; font-size: .85rem; } .cms-pictures summary { cursor: pointer; color: var(--di-muted); font-weight: 600; } .cms-pictures ul { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .4rem; }
+.cms-pictures .cms-said { flex-basis: 100%; margin: 0; color: var(--di-muted); }
 .cms-pictures li { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; } .cms-pictures img { width: 4.5rem; height: 3rem; object-fit: contain; background: #8882; }
 dialog.di-editor.cms-crop { display: none; height: fit-content; min-height: 0; width: min(56rem, calc(100vw - 2rem)); max-width: none; max-height: calc(100vh - 2rem); margin: auto; padding: 1rem; box-sizing: border-box; overflow: auto; background: var(--di-surface); border: 1px solid var(--di-line); border-radius: 8px; }
 dialog.di-editor.cms-crop[open] { display: block; } .cms-crop::backdrop { background: #000a; } .cms-crop h2 { margin: 0 0 .6rem; font-size: 1.1rem; }

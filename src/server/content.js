@@ -11,7 +11,7 @@ import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddress, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { tangled } from '../content/tangled.js';
 import { hasWordsOf } from '../content/leaks.js';
-import { figuresIn } from '../content/figure.js';
+import { LASTING, figuresIn } from '../content/figure.js';
 import { acceptText, creditText } from '../content/credit.js';
 import { markArrivals, placeArrivals } from '../content/arrivals.js';
 import { findUnfinished, longTexts, placesIn } from '../content/check.js';
@@ -597,7 +597,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       for (const p of new Set(found.flatMap(v => picturesOf(v.text)))) {
         if (!open_) { at(p).closed++; continue; }
         const f = figuresIn(last.entry.body ?? '').find(f => f.src === p);
-        at(p).uses.push({ collection: name, slug, title: String(last.entry.values.title ?? last.entry.values.name ?? slug), figure: f ? { alt: f.alt ?? '', caption: f.caption ?? '', credit: f.credit ?? '', licence: f.licence ?? '' } : null });
+        at(p).uses.push({ collection: name, slug, title: String(last.entry.values.title ?? last.entry.values.name ?? slug), figure: f ? { alt: f.alt ?? '', caption: f.caption ?? '', credit: f.credit ?? '', licence: f.licence ?? '', source: f.source ?? '' } : null });
       }
     };
     const texts = new Map(published.map(e => [`${e.of.name}/${e.slug}`, { collection: e.of.name, slug: e.slug, texts: [e.text] }]));
@@ -609,6 +609,12 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       const name = p.address.slice(address.length + 1), u = p.uses[0];
       return { ...p, name, label: name.replace(/(-\d+x\d+-[0-9a-f]{16})?\.[^.]*$/, '').replace(/[-_]+/g, ' '), dimensions: sizeIn(name), url: `/cms/media/${u ? `${u.collection}/${encodeURIComponent(u.slug)}` : '-/-'}/${name}` };
     }).sort((a, b) => a.label.localeCompare(b.label));
+  }
+
+  /** What's said of a picture where it's said most fully, for using it again: { said: { from, words } }. */
+  function told(p) {
+    const full = u => LASTING.filter(k => u.figure?.[k]).length, best = p.uses.reduce((a, b) => (b.figure && (!a || full(b) > full(a)) ? b : a), null);
+    return best && full(best) ? { said: { from: best.title, words: Object.fromEntries(LASTING.filter(k => best.figure[k]).map(k => [k, best.figure[k]])) } } : {};
   }
 
   const mayTidy = me => ['edit-others', 'publish'].every(p => me.may.includes(p));
@@ -689,7 +695,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const entries = {}, work = waiting();
     const short = values => Object.fromEntries(Object.entries(values).filter(([, v]) => typeof v !== 'string' || v.length <= 200));
     for (const e of (await list(me, work)).filter(e => !e.trashed)) (entries[e.collection] ??= []).push({ slug: e.slug, ...short(e.values) });
-    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
+    return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft, ...told(p) })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address, part, dates }) => ({ name, label, one, kind, fields, create, address, part, dates, preview: !!render && previewable({ name, address }) })) };
   }
   return { suggest, decline, suggested, withdraw, open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, list, reach, describe, collections };

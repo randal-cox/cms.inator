@@ -45,7 +45,7 @@ try {
     /** The original's address. One that was only in a draft may have left it since, so that's sent again. */
     original(path) { const { from, source } = cuts.get(path); return onSite.has(from) || waiting.has(from) ? from : upload(source instanceof File ? source : asStored(source, called(from))); },
     swap: (text, from, to) => swapPicture(text, folder, from, to),
-    used: text => picturesIn(text, folder).filter(p => forms.assets[p] || found(p)?.url).map(path => ({ path, label: found(path)?.label ?? called(path), url: forms.assets[path] ?? found(path).url, original: cuts.has(path) })),
+    used: text => picturesIn(text, folder).filter(p => forms.assets[p] || found(p)?.url).map(path => ({ path, label: found(path)?.label ?? called(path), url: forms.assets[path] ?? found(path).url, original: cuts.has(path), said: found(path)?.said })),
     async edit(path) {
       const last = cuts.get(path), from = last?.from ?? path;
       const source = last?.source ?? files.get(path) ?? await fetch(found(path)?.url ?? forms.assets[path]).then(r => (r.ok ? r.blob() : null), () => null);
@@ -72,7 +72,7 @@ try {
   const titlePage = () => { document.title = `${editor.title || 'New ' + collection.one.toLowerCase()} · Editing`; };
   // Each editor takes the news of an upload for itself as it opens. The page's own way of hearing it has to stay.
   const mountOne = (at, options) => { const was = forms.onUpload, e = mountEditor(at, options); if (was) forms.onUpload = was; return e; };
-  const editor = mountEntry(root, { ...entry, did, collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { openFiles: true, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
+  const editor = mountEntry(root, { ...entry, did, collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { file: { export: false, print: false }, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
     note: site.notes && (text => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })),
     decline: (id, reply) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/decline`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, reply }) }),
     check: async () => (await ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/check`)).found,

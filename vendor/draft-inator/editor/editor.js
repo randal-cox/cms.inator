@@ -24,6 +24,7 @@ import { tidySource } from './tidy.js';
 import { createEmitter, changeFeed, inputSource, insertedRange, provenance, detailsFields } from './host.js';
 import { findTables, tableAt, TABLE_LABEL, pastedTable, tableSummary, numberTables } from './tables.js';
 import { findBreaks, breakChip, breakInsert, breakHTML, columnsOpen, COLUMNS_CLOSE, openBreak, KINDS as BREAK_KINDS } from './breaks.js';
+import { resolveFileMenu, exportName, standaloneHTML } from './file-menu.js';
 
 const LAYOUTS = [
   { id: 'split', label: 'Side by side' },
@@ -326,6 +327,9 @@ export function mountEditor(root, options = {}) {
     rule: 'M4 12h16',
     codeblock: 'M4 5h16v14H4zM9 10l-2 2 2 2M15 10l2 2-2 2',
     open: 'M4 6h6l2 2h8v11H4z',
+    save: 'M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6',
+    export: 'M12 15V4M7.5 8.5 12 4l4.5 4.5M5 14v6h14v-6',
+    print: 'M7 9V4h10v5M7 17H5v-7h14v7h-2M7 14h10v6H7z',
     break: 'M5 4v5h14V4M5 20v-5h14v5M3 12h2M8 12h2M14 12h2M19 12h2',
     'break-page': 'M5 4v5h14V4M5 20v-5h14v5M3 12h2M8 12h2M14 12h2M19 12h2',
     'break-column': 'M5 4h5v16H5zM14 4h5v16h-5zM12 3v2M12 8v2M12 14v2M12 19v2',
@@ -340,6 +344,10 @@ export function mountEditor(root, options = {}) {
   const mi = (cmd, label, { key, kind = 'menuitem', extra = {} } = {}) => el('button', { type: 'button', role: kind, 'data-cmd': cmd, ...(kind !== 'menuitem' && { 'aria-checked': 'false' }), ...extra },
     [kind === 'menuitem' && mark(cmd), el('span', { text: label }), key && el('kbd', { class: 'di-key', text: keyName(key), 'aria-hidden': 'true' })].filter(Boolean));
   const sep = () => el('div', { role: 'separator' });
+  // No separator at either end of a menu, or two together, whichever items a host turned off.
+  const tidySeparators = list => list.filter((x, i) => x.getAttribute('role') !== 'separator' ||
+    (i > 0 && list.slice(0, i).some(y => y.getAttribute('role') !== 'separator') && list[i - 1].getAttribute('role') !== 'separator' &&
+      list.slice(i + 1).some(y => y.getAttribute('role') !== 'separator')));
   const layoutItems = LAYOUTS.map(l => mi('layout', l.label, { kind: 'menuitemradio', extra: { 'data-layout': l.id } }));
   const tidyItem = o.tidy?.codemirror && mi('tidy', 'Tidy: markers as chips', { kind: 'menuitemcheckbox' });
   const toolbarItem = mi('toolbar', 'Toolbar buttons', { kind: 'menuitemcheckbox' });
@@ -359,9 +367,18 @@ export function mountEditor(root, options = {}) {
   const breakSub = submenu('Break', BREAK_KINDS.map(k => mi('break-' + k.id, k.label)), 'break');
   // Edit the block at the cursor: for the text as written; with Tidy on, a chip is clicked instead, so it hides.
   const editItem = mi('edit', 'Edit the block at the cursor', { key: 'E' });
+  // File, decided by the host (the `file` option; file-menu.js): an item turned off is absent, not greyed.
+  const FILE = resolveFileMenu(o);
+  const EXPORT_LABELS = { markdown: 'Markdown (.md)', html: 'HTML (.html)', pdf: 'PDF (by printing)…' };
+  const exportSub = FILE.export.length && submenu('Export', FILE.export.map(x => mi('export-' + x, EXPORT_LABELS[x])), 'export');
   const MENUS = [
-    ['File', [o.openFiles !== false && mi('open', 'Open a file…'),
-      (o.importer || o.showImport) && mi('import', 'Import citations…', { extra: { disabled: !o.importer } })]],
+    ['File', [FILE.new && mi('file-new', 'New'), FILE.open && mi('file-open', 'Open…'),
+      FILE.importFile && mi('open', 'Import a file…'),
+      FILE.importCitations && mi('import', 'Import citations…', { extra: { disabled: FILE.importCitations === 'disabled' } }), sep(),
+      FILE.save && mi('save', 'Save', { key: 'S' }), FILE.saveVersion && mi('save-version', 'Save a named version…'),
+      FILE.versions && mi('versions', 'Versions…'), sep(),
+      FILE.settings && mi('settings', 'Document settings…'), sep(),
+      exportSub, FILE.print && mi('print', 'Print…', { key: 'P' })]],
     ['View', [arrangeSub, sep(), tidyItem, toolbarItem, grammarlyItem, sep(), mi('plain', 'Plain: just the text'), mi('proofread', 'Proofread: just the prose')]],
     ['Insert', [cite && mi('citation', 'Citation…'), figure && mi('figure', 'Figure…'), o.math?.katex && mi('equation', 'Equation…', { key: 'M' }),
       o.math?.katex && mi('reference', 'Cross-reference…'), sep(), mi('table', 'Table'), mi('footnote', 'Footnote'), mi('rule', 'Horizontal rule'), breakSub,
@@ -369,7 +386,7 @@ export function mountEditor(root, options = {}) {
     ['Format', [mi('h1', 'Heading 1'), mi('heading', 'Heading 2'), mi('h3', 'Heading 3'), sep(),
       mi('bold', 'Bold', { key: 'B' }), mi('italic', 'Italic', { key: 'I' }), mi('strike', 'Strikethrough'), mi('sup', 'Superscript'), mi('sub', 'Subscript'), sep(),
       mi('link', 'Link', { key: 'K' }), mi('code', 'Code'), mi('codeblock', 'Code block'), mi('quote', 'Quote'), mi('ul', 'Bulleted list'), mi('ol', 'Numbered list')]]
-  ].map(([name, list]) => [name, list.filter(Boolean)]).filter(([, list]) => list.some(x => x.getAttribute('role') !== 'separator'));
+  ].map(([name, list]) => [name, tidySeparators(list.filter(Boolean))]).filter(([, list]) => list.length);
   const menubar = el('div', { class: 'di-menubar', role: 'menubar', 'aria-label': 'Editor' });
   const menus = MENUS.map(([name, list], k) => {
     const button = el('button', { type: 'button', class: 'di-menu-button', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false', tabindex: k ? '-1' : '0', text: name });
@@ -1116,10 +1133,12 @@ export function mountEditor(root, options = {}) {
   });
 
   // ---------- Save, Done, Reset ----------
-  if (saveButton) saveButton.addEventListener('click', async () => {
+  let saving = false;
+  async function doSave() {
+    if (!o.save || saving) return;
     feed.flush();   // a host hears the last typing before the save
     if (whole() === base) { saved.textContent = 'Nothing to save: no changes since it was opened or saved.'; announce(saved.textContent); return; }
-    saveButton.disabled = true; saved.textContent = 'Saving…';
+    saving = true; if (saveButton) saveButton.disabled = true; saved.textContent = 'Saving…';
     try {
       await checkTyped();
       if (typedHolds && typed.count && !typed.override) {
@@ -1139,7 +1158,85 @@ export function mountEditor(root, options = {}) {
       saved.textContent = msg || 'Saved'; announce(saved.textContent);
     }
     catch (error) { saved.textContent = 'Not saved: ' + (error?.message || error); announce(saved.textContent); }
-    finally { saveButton.disabled = false; }
+    finally { saving = false; if (saveButton) saveButton.disabled = false; }
+  }
+  if (saveButton) saveButton.addEventListener('click', doSave);
+
+  // ---------- File: Save, Export, Print, and the host's own items ----------
+  // A host's function is called with the editor (what mountEditor returns), after any typing still waiting is sent.
+  const hostItem = fn => () => { feed.flush(); fn(api); };
+  // A file to download: a Blob and a temporary link (no data: address, no new window; fine under a strict CSP).
+  function download(name, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }));
+    const a = el('a', { href: url, download: name, hidden: true });
+    root.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    saved.textContent = `Exported ${name}`; announce(saved.textContent);
+  }
+  const docTitle = () => title.textContent.trim();
+  // The preview's article for a file of its own: cite.inator's panel unwrapped, the editor's marks and busy states
+  // dropped, and images that only this page can see (uploads not yet saved, the site's sample images) put in the file.
+  async function articleForExport() {
+    if (preview.classList.contains('di-updating')) render();   // a long article's preview may be waiting for typing to pause
+    const copy = preview.cloneNode(true);
+    const inspector = copy.querySelector(':scope > citation-inspector');
+    if (inspector) inspector.replaceWith(...inspector.childNodes);
+    copy.querySelectorAll('.di-here').forEach(n => n.classList.remove('di-here'));
+    copy.querySelectorAll('[aria-busy]').forEach(n => n.removeAttribute('aria-busy'));
+    await Promise.all([...copy.querySelectorAll('img[src]')].map(async img => {
+      let url;
+      try { url = new URL(img.getAttribute('src'), document.baseURI); } catch { return; }
+      if (url.protocol !== 'blob:' && url.origin !== location.origin) { img.setAttribute('src', url.href); return; }   // left at its address
+      try {
+        const blob = await (await fetch(url.href)).blob();
+        if (!/^image\//.test(blob.type) || blob.size > 8e6) { img.setAttribute('src', url.href); return; }
+        img.setAttribute('src', await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); }));
+      } catch { img.setAttribute('src', url.href); }
+    }));
+    return copy.innerHTML;
+  }
+  const exportAs = {
+    markdown: () => { feed.flush(); download(exportName({ slug: o.slug, title: docTitle() }, 'md'), whole(), 'text/markdown;charset=utf-8'); },
+    html: async () => {
+      feed.flush();
+      const html = standaloneHTML({ title: docTitle(), article: await articleForExport(), lang: document.documentElement.lang || 'en', articleClass: o.previewClass });
+      download(exportName({ slug: o.slug, title: docTitle() }, 'html'), html, 'text/html;charset=utf-8');
+    },
+    pdf: () => printArticle()
+  };
+  function printArticle() {
+    if (typeof FILE.print === 'function') { hostItem(FILE.print)(); return; }
+    if (preview.classList.contains('di-updating')) render();
+    markPrintPath();
+    window.print();
+  }
+  Object.assign(COMMANDS, {
+    save: doSave,
+    print: printArticle,
+    ...Object.fromEntries(FILE.export.map(x => ['export-' + x, exportAs[x]])),
+    ...Object.fromEntries([['file-new', FILE.new], ['file-open', FILE.open], ['save-version', FILE.saveVersion], ['versions', FILE.versions],
+      ['settings', FILE.settings]].filter(([, fn]) => typeof fn === 'function').map(([k, fn]) => [k, hostItem(fn)]))
+  });
+  if (typeof FILE.importFile === 'function') COMMANDS.open = hostItem(FILE.importFile);
+  if (typeof FILE.importCitations === 'function') COMMANDS.import = hostItem(FILE.importCitations);
+  // Printing the page prints the article alone, as the preview draws it (even in Write only), with breaks honoured:
+  // everything on the way from <html> to the preview is marked, and in print everything beside that path is hidden
+  // (editor.css, "Print"). ⌘P stays the browser's; this works for it too, and for print previews that fire no event.
+  function markPrintPath() {
+    if (FILE.print !== true) return;
+    document.querySelectorAll('.di-print-path').forEach(n => { if (!n.contains(preview)) n.classList.remove('di-print-path'); });
+    // A site that has hidden the editor (or the part of its page holding it) prints its own page.
+    const shown = root.isConnected && !root.closest('[hidden]') && root.getClientRects().length > 0;
+    for (let n = preview.parentElement; n; n = n.parentElement) n.classList.toggle('di-print-path', shown);
+    preview.classList.add('di-print-target');
+  }
+  markPrintPath();
+  if (FILE.print === true) window.addEventListener('beforeprint', () => { if (preview.classList.contains('di-updating')) render(); markPrintPath(); });
+  // ⌘S (Ctrl+S) anywhere in the editor: Save, when File has Save; otherwise the key is left to the page and browser.
+  if (FILE.save) root.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
+    e.preventDefault();
+    doSave();
   });
   if (doneButton) doneButton.addEventListener('click', () => { feed.flush(); o.done(whole()); });
   if (resetButton) resetButton.addEventListener('click', async () => {
@@ -1492,7 +1589,7 @@ export function mountEditor(root, options = {}) {
     await checkTyped();
   })();
 
-  return {
+  const api = {
     ready,
     get text() { return whole(); },
     /** Citations still typed by hand: { count, examples }. */
@@ -1526,4 +1623,5 @@ export function mountEditor(root, options = {}) {
     /** Send typing still waiting for its pause as a 'change' now (before a host's own save). */
     flush() { feed.flush(); }
   };
+  return api;
 }

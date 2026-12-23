@@ -60,8 +60,8 @@ ${others.length > 0 && html`<p>${others.length === 1 ? 'One other entry uses it,
 
 export function mediaPage({ me, collections, groups, pictures, ask, error, removed }) {
   const tidy = ask.show === 'unused' && ['edit-others', 'publish'].every(p => me.may.includes(p));
-  const figures = p => p.uses.map(u => u.figure).filter(Boolean), flat = s => s.toLowerCase();
-  const SHOW = { unused: ['Not used anywhere', p => !p.uses.length], alt: ['Missing alt text', p => figures(p).some(f => !f.alt)], credit: ['Missing a credit', p => figures(p).some(f => !f.credit)], draft: ['Only in a draft', p => p.draft] };
+  const figures = p => p.uses.map(u => u.figure).filter(Boolean), differs = p => ['credit', 'licence', 'source'].some(k => new Set(figures(p).map(f => f[k]).filter(Boolean)).size > 1), flat = s => s.toLowerCase();
+  const SHOW = { unused: ['Not used anywhere', p => !p.uses.length], differ: ['Credited differently', differs], alt: ['Missing alt text', p => figures(p).some(f => !f.alt)], credit: ['Missing a credit', p => figures(p).some(f => !f.credit)], draft: ['Only in a draft', p => p.draft] };
   const test = Object.hasOwn(SHOW, ask.show ?? '') ? SHOW[ask.show][1] : () => true, q = flat(ask.q ?? '').trim();
   const shown = pictures.filter(p => test(p) && (!q || flat([p.label, p.name, ...p.uses.map(u => u.title), ...figures(p).flatMap(f => Object.values(f))].join(' ')).includes(q)));
   return shell({ me, collections, groups, active: '/cms/media', title: 'Pictures', error, body: html`${removed > 0 && html`<p class="result" role="status" tabindex="-1" autofocus>${removed === 1 ? 'One picture deleted' : `${removed} pictures deleted`}.</p>`}
@@ -71,7 +71,8 @@ export function mediaPage({ me, collections, groups, pictures, ask, error, remov
 ${tidy && shown.length > 0 && html`<form method="post" id="tidy" class="tidy"><p>Tick the ones to delete, up to 20 at a time. The site's history keeps them, and bringing back an old version of an entry brings back its pictures.</p><label><input type="checkbox" name="sure" value="1" required> Yes, delete the ticked ones</label> <button>Delete</button></form>`}
 <ul class="pictures">${shown.map(p => { const f = figures(p)[0]; return html`<li><a class="shot" href="${p.url}"><img src="${p.url}" alt="${f?.alt || p.label}" loading="lazy"></a><div><h2>${tidy ? html`<label><input type="checkbox" name="pick" value="${p.name}" form="tidy"> ${p.label}</label>` : p.label}</h2>
 <p class="note">${[p.dimensions && `${p.dimensions.width} × ${p.dimensions.height}`, p.size && `${Math.max(1, Math.round(p.size / 1024))} KB`, f?.credit, f?.licence].filter(Boolean).join(' · ')}</p>
-<p>${p.draft && tag(['Only in a draft', 'warm'])} ${figures(p).some(f => !f.alt) && tag(['No alt text', 'lock'])} ${figures(p).some(f => !f.credit) && tag(['No credit', 'lock'])}</p>
+<p>${p.draft && tag(['Only in a draft', 'warm'])} ${figures(p).some(f => !f.alt) && tag(['No alt text', 'lock'])} ${figures(p).some(f => !f.credit) && tag(['No credit', 'lock'])} ${differs(p) && tag(['Credited differently', 'lock'])}</p>
+${differs(p) && html`<ul class="note">${p.uses.filter(u => u.figure).map(u => html`<li>${u.title}: ${[u.figure.credit, u.figure.licence, u.figure.source].filter(Boolean).join(', ') || 'no credit'}</li>`)}</ul>`}
 <p class="note">${p.uses.length ? html`Used in ${p.uses.map((u, i) => html`${i > 0 && ', '}<a href="${at(u)}">${u.title}</a>`)}` : 'Not used anywhere, so it isn\'t on the site'}</p></div></li>`; })}</ul>` });
 }
 

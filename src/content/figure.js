@@ -52,4 +52,22 @@ export function readFigure(body) {
   }
   return out;
 }
+/** A value as a figure's line holds it. A marker or maths in it stays as it is. */
+const quoted = v => { let out = ''; for (const p of pieces(v)) out += p.raw ?? (p.esc ?? p.ch).replace(/["\\]/g, '\\$&'); return `"${out}"`; };
+
+/** What's said about a picture that holds wherever it's shown. A caption doesn't: it's about the picture's place in one text. */
+export const LASTING = ['alt', 'credit', 'licence', 'source'];
+/** Which of `words` ({ alt, credit, … }) some figure of `src` in this text says nothing about. An empty one was left empty on purpose. */
+export const lacking = (text, src, words) => LASTING.filter(k => words?.[k] && figuresIn(text).some(f => f.src === src && f[k] === undefined));
+/** The text, with what each figure of `src` doesn't say added from `words`. Nothing that's there changes. */
+export function withWords(text, src, words) {
+  return text.replace(FIGURE, (line, inside) => {
+    let now = line; const f = readFigure(inside); if (f.src !== src) return line;
+    for (const k of LASTING) if (words[k] && f[k] === undefined) {
+      const next = `${now.slice(0, -1).trimEnd()} | ${k}:${quoted(words[k])}}`, all = figuresIn(next);
+      if (all.length === 1 && all[0][k] === words[k]) now = next;   // words that wouldn't read back the same are left for a person
+    }
+    return now;
+  });
+}
 export const figuresIn = text => [...text.matchAll(FIGURE)].map(m => readFigure(m[1]));

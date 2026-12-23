@@ -2,7 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import { folderAssets, simulateSite } from '../src/sim/site.js';
-import { listFiles, readSite } from '../tools/read-site.js';
+import { sourceFiles, readSite } from '../tools/read-site.js';
 import { options, works } from './site/cms/host.js';
 
 const here = p => fileURLToPath(new URL(p, import.meta.url));
@@ -51,7 +51,7 @@ const ASKED = [['mia@example.org', 'how-to-read-a-chart-by-touch', 'worn through
 
 /** `drafts`: also start with some work in progress, for looking round. Tests leave it out. */
 export async function startDemo({ origin, drafts = false }) {
-  const { site: settings, groups } = readSite(here('.')), files = Object.fromEntries(listFiles(here('.')).filter(f => /^(content|admin|static)\/|^cms\.yml$/.test(f)).map(f => [f, f.startsWith('static/') ? fs.readFileSync(here(f)) : fs.readFileSync(here(f), 'utf8')]));
+  const { site: settings, groups } = readSite(here('.')), files = Object.fromEntries(sourceFiles(here('.')).map(f => [f, f.startsWith('static/') ? fs.readFileSync(here(f)) : fs.readFileSync(here(f), 'utf8')]));
   const site = simulateSite({ origin, groups: groups.definitions, assets: folderAssets(here('site')), site: settings, files, render: options.render, works,
     visitorOf: async () => crypto.randomUUID() }), ids = {};   // each a new visitor, so signing in over and over while testing isn't held up
   for (const [email, name, group, entry] of PEOPLE) {

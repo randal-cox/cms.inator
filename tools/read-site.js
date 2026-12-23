@@ -8,6 +8,8 @@ import { parseYaml } from '../src/content/yaml-tree.js';
 
 const listFiles = (dir, base = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap(d => d.isDirectory() ? listFiles(path.join(dir, d.name), `${base}${d.name}/`) : d.isFile() ? [base + d.name] : []).sort();
 export { listFiles };
+/** The files a site is made from. Nothing else in its folder is looked at: a build there may be changing as this runs. */
+export const sourceFiles = root => ['cms.yml', ...['admin', 'content', 'static'].flatMap(d => listFiles(path.join(root, d), `${d}/`))];
 
 export function readSite(root) {
   const read = f => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch (e) { throw new Error(e.code === 'ENOENT' ? `${f} isn't there.` : e.message); } };

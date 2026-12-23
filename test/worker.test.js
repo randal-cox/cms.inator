@@ -16,7 +16,7 @@ import { folderAssets } from '../src/sim/site.js';
 import { options } from '../demo/site/cms/host.js';
 import { run } from '../tools/cli.js';
 import { firstAdmin } from '../tools/first-admin.js';
-import { listFiles } from '../tools/read-site.js';
+import { listFiles, sourceFiles } from '../tools/read-site.js';
 
 const ORIGIN = 'https://low-water.example', dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cms-inator-')), out = path.join(dir, 'public'), server = path.join(dir, 'site.js');
 const build = async (...more) => { const said = []; return [await run(['build', out, '--root', 'demo', '--static', 'site', '--origin', ORIGIN, '--render', 'site/cms/host.js', ...more], { log: t => said.push(t) }), said.join('\n')]; };
@@ -26,7 +26,7 @@ after(() => fs.rmSync(dir, { recursive: true, force: true }));
 const quietly = async (t, f) => { const said = []; t.mock.method(console, 'error', (...a) => said.push(a.join(' '))); await f(); return said.join('\n'); };
 
 function start({ env: more = {}, ...o } = {}) {
-  const files = Object.fromEntries(listFiles('demo').filter(f => /^(content|admin|static)\/|^cms\.yml$/.test(f)).map(f => ['demo/' + f, f]).map(([from, f]) => [f, f.startsWith('static/') ? fs.readFileSync(from) : fs.readFileSync(from, 'utf8')]));
+  const files = Object.fromEntries(sourceFiles('demo').map(f => ['demo/' + f, f]).map(([from, f]) => [f, f.startsWith('static/') ? fs.readFileSync(from) : fs.readFileSync(from, 'utf8')]));
   const hub = simulateGitHub({ owner: 'example', repo: 'demo-site', files }), sent = [], db = simulateD1();
   const env = { ORIGIN, DB: db, ASSETS: folderAssets(out), EMAIL: { send: async m => { sent.push(m); return { messageId: '1' }; } }, MAIL_FROM: 'sign-in@low-water.example',
     VISITOR_KEY: 'k'.repeat(32), GITHUB_APP_ID: hub.app.appId, GITHUB_APP_INSTALLATION_ID: hub.app.installationId, GITHUB_APP_KEY: hub.app.privateKey, ...more };

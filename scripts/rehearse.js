@@ -9,7 +9,7 @@ import { createGroups } from '../src/content/groups.js';
 import { simulateGitHub } from '../src/sim/github.js';
 import { run } from '../tools/cli.js';
 import { firstAdmin } from '../tools/first-admin.js';
-import { listFiles } from '../tools/read-site.js';
+import { sourceFiles } from '../tools/read-site.js';
 import { readJsonc } from '../tools/ready.js';
 
 const where = process.env.MINIFLARE_MODULE;
@@ -20,7 +20,7 @@ const settings = readJsonc(read(at('wrangler.jsonc'))), ORIGIN = settings.vars.O
 if (await run(['build', at('.cms-inator/public'), '--server', at('.cms-inator/site.js'), '--root', demo, '--static', 'site', '--render', 'site/cms/host.js', '--origin', ORIGIN])) process.exit(1);
 const { default: site } = await import(pathToFileURL(at('.cms-inator/site.js')).href);
 
-const files = Object.fromEntries(listFiles(demo).filter(f => /^(content|admin|static)\/|^cms\.yml$/.test(f)).map(f => [f, f.startsWith('static/') ? fs.readFileSync(at(f)) : read(at(f))]));
+const files = Object.fromEntries(sourceFiles(demo).map(f => [f, f.startsWith('static/') ? fs.readFileSync(at(f)) : read(at(f))]));
 const hub = simulateGitHub({ owner: 'example', repo: 'demo-site', files }), said = []; let calls = 0, failed = 0;
 class Quiet extends Log { log(m) { said.push(m); } logWithLevel(_, m) { said.push(m); } }
 

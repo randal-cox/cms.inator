@@ -179,6 +179,21 @@
   .di-break-start-even { break-after: left; page-break-after: left; }
   .di-break-column { break-after: column; }
 }
+/* Print: the article alone, as the preview draws it, whatever the arrangement (Write only included). The editor marks
+   every element from <html> down to the preview (.di-print-path) and the preview itself (.di-print-target); everything
+   beside that path is hidden, and the editor's boxes on it lose their frames, heights, and scrolling so the article
+   flows across pages. Only when the host leaves Print on (the file option's print), and only while the editor is shown:
+   a site that hides it (the hidden attribute) prints its own page. Light colours on paper. */
+@media print {
+  html:has(.di-editor.di-print-path:not([hidden])) .di-print-path > :not(.di-print-path):not(.di-print-target) { display: none !important; }
+  .di-editor.di-print-path:not([hidden]), .di-editor:not([hidden]) .di-print-path {
+    display: block !important; position: static !important; height: auto !important; min-height: 0 !important; max-height: none !important;
+    overflow: visible !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; padding: 0 !important;
+    margin: 0 !important; background: none !important; }
+  .di-editor.di-print-path {
+    --di-bg: #fff !important; --di-surface: #fff !important; --di-ink: #000 !important; --di-muted: #444 !important; --di-line: #bbb !important;
+    --di-accent: #000 !important; --di-mark: transparent !important; color: #000 !important; color-scheme: light !important; }
+}
 :where(.di-article) :where(.endnotes h2) { font: 600 1rem/1.3 var(--di-sans); }
 :where(.di-article) :where(.endnotes li:target) { background: var(--di-mark); }
 :where(.di-article) :where(.unresolved) { color: var(--di-muted); font-style: italic; }
