@@ -39,7 +39,7 @@ test('files that aren\'t pictures, are damaged, too big, or lie on their side ar
 });
 
 test('names come from the contents, and the demo\'s own pictures follow them', async () => {
-  for (const f of stored) { const p = cleanPicture(new Uint8Array(fs.readFileSync(DIR + f))); assert.equal(await pictureName(f.replace(/-\d+x\d+-[0-9a-f]{16}/, ''), p), f); assert.deepEqual(sizeIn(f), { width: 1600, height: 1000 }); }
+  for (const f of stored) { const p = cleanPicture(new Uint8Array(fs.readFileSync(DIR + f))); assert.equal(await pictureName(f.replace(/-\d+x\d+-[0-9a-f]{16}/, ''), p), f); assert.deepEqual(sizeIn(f), f.startsWith('an-empty-beach') ? { width: 960, height: 600 } : { width: 1600, height: 1000 }); }
   assert.match(await pictureName('/uploads/../Étude <b>.JPG', cleanPicture(jpg)), /^etude-b-1600x1000-/);
   assert.deepEqual(picturesIn('{figure /uploads/a.jpg | alt:"x"} ![](/uploads/b/c.png) see /uploads/a.jpg. https://x.org/uploads/d.jpg /uploads/../e.jpg', '/uploads'), ['/uploads/a.jpg', '/uploads/b/c.png']);
 });
@@ -108,7 +108,7 @@ test('bad uploads are refused, and nothing is saved', async () => {
 
 test('the build copies the pictures it uses, and the leak check knows restricted ones', () => {
   const s = readSite('demo'), all = listFiles('demo/static/uploads').map(f => 'static/uploads/' + f), site = buildSite({ ...s, render: options.render, now: Date.UTC(2026, 11, 23), origin: 'https://example.org', pictures: all }), secret = '/uploads/' + named('harbour-at-night');
-  assert.deepEqual(site.problems, []); assert.deepEqual([...site.copies.keys()].sort(), ['/members' + secret, ...stored.filter(f => !secret.endsWith(f)).map(f => '/uploads/' + f)].sort());
+  assert.deepEqual(site.problems, []); assert.deepEqual([...site.copies.keys()].sort(), ['/members' + secret, ...stored.filter(f => !secret.endsWith(f) && f !== named('an-empty-beach')).map(f => '/uploads/' + f)].sort(), 'and not the one nothing uses');
   assert.match(site.files.get('/articles/reading-the-tide/index.html'), /<em>the third step shows<\/em>/);
   const check = (files, others) => findLeaks({ ...s, media: s.site.media, files, others });
   assert.deepEqual(check([...site.files].map(([path, text]) => ({ path, text })), [...site.copies.keys()]), []);

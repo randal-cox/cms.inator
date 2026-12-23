@@ -88,7 +88,8 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     const last = (await pulls(branch, 'closed'))[0];
     return { branch, tip, state: last?.head.sha === tip ? 'finished' : 'unsent', pr: null };
   }
-  const MOVED = /^Moved-from: (.+)$/m;
+  /** What a file was called before this commit, if the commit is where it moved. The commit may have changed others too. */
+  const movedFrom = (message, path) => { const m = /^Moved-from: (.+)\nMoved-to: (.+)$/m.exec(message); return m?.[2] === path ? m[1] : null; };
   const isDraft = d => d.state === 'open' || d.state === 'unsent';
   // Sveltia's three labels, in its words, are where a draft stands.
   const STAGES = { draft: 'draft', review: 'pending_review', ready: 'pending_publish' };
@@ -100,11 +101,39 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     return d;
   }
 
+  /** Make a draft's branch start at a commit, whether or not the branch is there. */
+  const point = (d, sha) => (d.state === 'none' ? call('/git/refs', { method: 'POST', body: { ref: `refs/heads/${d.branch}`, sha } })
+    : call(`/git/refs/heads/${each(d.branch)}`, { method: 'PATCH', body: { sha, force: true } }));   // its commits stay on the closed pull request
   /** Start a draft's branch from the site as it is now. */
-  async function startBranch(d) {
-    const from = await head(base);
-    if (d.state === 'none') await call('/git/refs', { method: 'POST', body: { ref: `refs/heads/${d.branch}`, sha: from } });
-    else await call(`/git/refs/heads/${each(d.branch)}`, { method: 'PATCH', body: { sha: from, force: true } });   // its commits stay on the closed pull request
+  const startBranch = async d => point(d, await head(base));
+
+  async function listing(ref) {
+    const { tree, truncated } = await call(`/git/trees/${encodeURIComponent(ref)}?recursive=1`);
+    if (truncated) throw new Error('The repository is too big to list.');
+    return tree.filter(t => t.type === 'blob').map(({ path, size, sha }) => ({ path, size, sha }));
+  }
+
+  /**
+   * Change several files on the site in one step: one commit, by its own pull request, merged at once. Each change is
+   * { path, sha, text }: `sha` is the file as it was seen (null if it wasn't there), and `text` is null to remove it. If
+   * any has changed since, SaveConflict. If it can't be finished, nothing is left behind.
+   */
+  async function change({ branch, state, changes, author, message, trailer = '' }) {
+    const from = await head(base), now = new Map((await listing(from)).map(f => [f.path, f.sha]));
+    if (changes.some(c => (now.get(c.path) ?? null) !== c.sha)) throw new SaveConflict();
+    const { tree: was } = await call(`/git/commits/${from}`);
+    const tree = await call('/git/trees', { method: 'POST', body: { base_tree: was.sha, tree: changes.map(({ path, text }) => ({ path, mode: '100644', type: 'blob', ...(text === null ? { sha: null } : { content: text }) })) } });
+    const commit = await call('/git/commits', { method: 'POST', body: { message: trailer ? `${message}\n\n${trailer}` : message, tree: tree.sha, parents: [from], author } });
+    let pr = null;
+    await point({ branch, state }, commit.sha);
+    try {
+      pr = await call('/pulls', { method: 'POST', body: { title: message, head: branch, base, draft: false, body: '' } });
+      await land(pr, branch, commit.sha);
+    } catch (e) {
+      if (pr) await call(`/pulls/${pr.number}`, { method: 'PATCH', body: { state: 'closed' } }).catch(() => {});
+      await call(`/git/refs/heads/${each(branch)}`, { method: 'DELETE', ok404: true }).catch(() => {});
+      throw e;
+    }
   }
 
   /** Merge a pull request as it was at `tip`, and tidy its branch away. */
@@ -139,12 +168,12 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       // GitHub's list stops where a file got its name. Our own note on that commit says what it was called before.
       const site = []; let at = path, from = base;
       for (let moves = 0; at && moves < 10; moves++) {
-        const list = await of(from, at), i = list.findIndex(c => MOVED.test(c.commit.message)), was = i < 0 ? null : MOVED.exec(list[i].commit.message)[1];
+        const list = await of(from, at), i = list.findIndex(c => movedFrom(c.commit.message, at)), was = i < 0 ? null : movedFrom(list[i].commit.message, at);
         site.push(...(i < 0 ? list : list.slice(0, i + 1)).map(c => ({ ...c, path: at })));
-        from = list[i]?.sha; at = was && was.replace(/[^/]*$/, '') === path.replace(/[^/]*$/, '') ? was : null;
+        from = list[i]?.parents[0]?.sha; at = was && was.replace(/[^/]*$/, '') === path.replace(/[^/]*$/, '') ? was : null;
       }
       const draft = isDraft(d) ? (await of(d.branch, path)).map(c => ({ ...c, path })) : [], published = new Set(site.map(c => c.sha));
-      const version = where => c => ({ id: c.sha, path: c.path, where, by: c.commit.author?.name ?? 'Unknown', at: c.commit.author?.date ?? null, moved: MOVED.test(c.commit.message), restored: /^Restored-from: ([0-9a-f]{40})$/m.exec(c.commit.message)?.[1] ?? null });
+      const version = where => c => ({ id: c.sha, path: c.path, where, by: c.commit.author?.name ?? 'Unknown', at: c.commit.author?.date ?? null, moved: !!movedFrom(c.commit.message, c.path), restored: /^Restored-from: ([0-9a-f]{40})$/m.exec(c.commit.message)?.[1] ?? null });
       return [...draft.filter(c => !published.has(c.sha)).map(version('draft')), ...site.map(version('site'))];
     },
 
@@ -170,11 +199,13 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     },
 
     /** The files in a folder of the site, at any depth: [{ path, size }]. */
-    async files(folder) {
-      const { tree, truncated } = await call(`/git/trees/${encodeURIComponent(base)}?recursive=1`);
-      if (truncated) throw new Error('The repository is too big to list.');
-      return tree.filter(t => t.type === 'blob' && t.path.startsWith(folder + '/')).map(({ path, size }) => ({ path, size }));
-    },
+    files: async folder => (await listing(base)).filter(f => f.path.startsWith(folder + '/')).map(({ path, size }) => ({ path, size })),
+
+    /** Every file on the site as it is this moment: [{ path, size, sha }]. */
+    listing: () => listing(base),
+
+    /** One file's bytes as they were in one version, or null. Ask only for an id that history() gave. */
+    bytesIn: (path, id) => call(`/contents/${each(path)}?ref=${encodeURIComponent(id)}`, { ok404: true, raw: true }),
 
     /** One file's bytes, from an entry's draft if it has it there, or else from the site. Null if it's in neither. */
     async bytes(path, at = null) {
@@ -183,25 +214,17 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     },
 
     /**
-     * Give an entry another name, on the site, in one step: a pull request that adds the new file and removes the old,
-     * merged at once. Only for an entry with no draft. If it can't be finished, nothing is left behind.
+     * Give an entry another name, on the site, in one step, with `others`, [{ path, sha, text }], that name it. Only for
+     * an entry with no draft.
      */
-    async move({ collection, slug, path, to, text, sha, author, message }) {
+    async move({ collection, slug, path, to, text, sha, others = [], author, message }) {
       const d = await draftOf(collection, slug);
-      if (isDraft(d) || (await file(path, base))?.sha !== sha) throw new SaveConflict();
-      await startBranch(d);
-      let pr = null;
-      try {
-        await call(`/contents/${each(to)}`, { method: 'PUT', body: { message: `${message}\n\nMoved-from: ${path}`, content: toBase64(text), branch: d.branch, author } });
-        const { commit } = await call(`/contents/${each(path)}`, { method: 'DELETE', body: { message, sha, branch: d.branch, author } });
-        pr = await call('/pulls', { method: 'POST', body: { title: message, head: d.branch, base, draft: false, body: '' } });
-        await land(pr, d.branch, commit.sha);
-      } catch (e) {
-        if (pr) await call(`/pulls/${pr.number}`, { method: 'PATCH', body: { state: 'closed' } }).catch(() => {});
-        await call(`/git/refs/heads/${each(d.branch)}`, { method: 'DELETE', ok404: true }).catch(() => {});
-        throw e;
-      }
+      if (isDraft(d)) throw new SaveConflict();
+      await change({ ...d, changes: [{ path, sha, text: null }, { path: to, sha: null, text }, ...others], author, message, trailer: `Moved-from: ${path}\nMoved-to: ${to}` });
     },
+
+    /** Take files off the site: [{ path, sha }], as they were seen. The site's history keeps them. */
+    remove: ({ files, name, author, message }) => change({ branch: `cms-inator/${name}`, state: 'none', changes: files.map(f => ({ ...f, text: null })), author, message }),
 
     /** Set a draft aside. Its pull request is closed, and keeps every version on GitHub. */
     async discard(at) {

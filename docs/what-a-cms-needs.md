@@ -11,6 +11,6 @@ A comparison with WordPress and Joomla, from memory, to choose what to build nex
 | People | Email, Google, or GitHub sign-in; roles; per-entry editors; a You page; removing a person, or closing your own account | | Open registration |
 | Roles | Editable, one can include another, private areas, a page showing what each person can see and change | | |
 | Public site | Front page, tags, people, search, feeds, sitemap, 404, an editable menu, a draft previewed in the site's design | | Themes to choose from |
-| Running it | Settings, activity log, leak check | Content changes in the activity log | Plugins: no; it's a small set of modules |
+| Running it | Settings, a log of who did what to people and content, leak check | | Plugins: no; it's a small set of modules |
 | Readers | Members' articles, saving for later, colours and text size | | Comments: Randal's call |
 | Safety | No passwords, no database behind public pages, edits refused when out of date | Limits per visitor | |

@@ -158,13 +158,24 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     removed.
 71. **Removing isn't banning.** They can make a new account, which starts with no roles.
 
+## Addresses in use, the activity log, and unused pictures (23 Dec 2026)
+
+72. **Changing the address of something others use,** such as a tag, changes them all in the same commit. It's refused if
+    the person may not change one of them, or if a draft uses it. People's addresses still can't change, since accounts
+    point at them.
+73. **The activity log covers content too:** who started, sent, approved, published, moved, tagged, or trashed what. On
+    GitHub every merge is by the site's app, so this is the only record of who published. It leaves out what's done on
+    GitHub, and each save (an entry's history has those).
+74. **It's kept after someone is removed,** without their name. Each person's data download has their own part of it.
+75. **Unused pictures can be deleted** by anyone who may publish others' work, up to 20 at a time. Drafts count as use.
+    A picture named only in a site's own templates would look unused, but the build here never copies such pictures.
+76. **Bringing back an old version brings back its pictures,** if they've been deleted since.
+
 ## Still open
 
 - **How long to keep old notes.**
 
-- **Moving an entry that others name,** changing them all in one step.
-
-- **Deleting unused pictures,** and cropping or rotating in the CMS.
+- **Cropping or rotating pictures** in the CMS.
 
 - **History of deleted files.** An entry whose file someone deleted on GitHub can't be opened, so its history can't
   either. The trash avoids that.

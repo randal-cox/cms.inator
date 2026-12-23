@@ -11,6 +11,7 @@ import { canonicalPath } from '../content/groups.js';
 import { blobSha, SaveConflict } from './github.js';
 import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
+import { createActivity } from './activity.js';
 import * as pages from './pages.js';
 import * as admin from './admin.js';
 import { isTab, needsAccount, youPage } from './you.js';
@@ -25,7 +26,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   const secure = site.protocol === 'https:', SESSION = secure ? '__Host-session' : 'session', FLOW = secure ? '__Host-flow' : 'flow';
   const cookie = (name, value, ms) => `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(ms / 1000)}${secure ? '; Secure' : ''}`;
 
-  const people = createPeople({ db, groups, now });
+  const people = createPeople({ db, groups, now }), activity = createActivity({ db, now });
   const signIn = createSignIn({ db, people, mailer, providers, now, redirectUri: id => `${origin}/account/back/${id}` });
 
   const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' ${providers.map(p => p.origin).join(' ')}`.trim();
@@ -196,9 +197,16 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (!me.may.includes('open-drafts')) return forbidden();
     const collections = content.collections(me), url = new URL(request.url), shown = async more => ({ me, collections, groups, entries: await content.list(me), now: now(), ...more });
     if (path === '/cms' || path === '/cms/') return respond(admin.dashboard(await shown({ entries: (await content.list(me)).filter(e => !e.trashed) })));
-    if (path === '/cms/media') return respond(admin.mediaPage({ me, collections, groups, pictures: await content.media(me), ask: Object.fromEntries(url.searchParams) }), 200, undefined, CSP + "; img-src 'self'");
     const list = /^\/cms\/content\/([^/]+)$/.exec(path), of = list && collections.find(c => c.name === list[1]);
     const sent = request.method === 'POST' ? await request.formData().catch(() => { throw new Refused('That form couldn\'t be read.'); }) : null;
+    if (path === '/cms/media') {
+      let error = null, removed = 0, status = 200;
+      if (sent) try {
+        if (!sent.get('sure')) throw new Refused('Tick the box to say you\'re sure.');
+        ({ removed } = await content.removePictures(me, sent.getAll('pick').map(String)));
+      } catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) throw e; error = e.message; status = e.status ?? 409; }
+      return respond(admin.mediaPage({ me, collections, groups, pictures: await content.media(me), ask: Object.fromEntries(url.searchParams), error, removed }), status, undefined, CSP + "; img-src 'self'");
+    }
     if (of) {
       let result = null, error = null;
       if (sent) try { result = await content.several(me, of.name, { action: String(sent.get('action') ?? ''), tag: String(sent.get('tag') ?? ''), picks: sent.getAll('pick').map(p => { const [sha, slug] = String(p).split(/ (.*)/s); return { sha, slug }; }) }); }
@@ -221,12 +229,14 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
         let error = null;
         if (sent) try { await content.act(me, name, slug, { action: 'rename', sha: String(sent.get('sha')), to }); return redirect(`/cms/edit/${name}/${encodeURIComponent(to)}`); }
         catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) throw e; error = e.message; }
-        return respond(admin.renamePage({ me, collections, groups, of: collections.find(c => c.name === name), entry, to, error }), error ? 400 : 200);
+        const { others, problem } = await content.renaming(me, name, slug);
+        return respond(admin.renamePage({ me, collections, groups, of: collections.find(c => c.name === name), entry, to, others, problem, error: error ?? problem }), error ? 400 : 200);
       } catch (e) { if (e instanceof Refused && e.status === 404) return notFound(); throw e; }
     }
     if (path === '/cms/roles' || path === '/cms/activity') {
       if (!me.may.includes('manage-people')) return forbidden();
-      return respond(path === '/cms/roles' ? admin.rolesPage(await shown({ people: await people.list() })) : admin.activityPage({ me, collections, groups, log: await people.activity() }));
+      const looks = { show: ['people', 'content'].find(s => s === url.searchParams.get('show')) ?? '', page: Math.min(1000, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1)) };
+      return respond(path === '/cms/roles' ? admin.rolesPage(await shown({ people: await people.list() })) : admin.activityPage({ me, collections, groups, ...await activity.list(looks), ...looks, titles: new Map((await content.list(me)).map(e => [`${e.collection}/${e.slug}`, String(e.values.title ?? e.values.name ?? e.slug)])) }));
     }
     const m = /^\/cms\/(?:(?:edit|(history))\/([^/]+)\/([^/]+)|new\/([^/]+))$/.exec(path), name = m && (m[2] ?? m[4]);
     if (!m || !content.collections(me).some(c => c.name === name)) return notFound();
@@ -244,7 +254,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (content && path.startsWith('/cms/api/')) return api(request, path);
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
-    if (content && request.method === 'POST' && /^\/cms\/(content|rename)\//.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
+    if (content && request.method === 'POST' && /^\/cms\/(media$|(content|rename)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
     if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview)\/.*|\/(roles|activity|media))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 

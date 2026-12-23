@@ -52,8 +52,8 @@ test('removing someone: signed out at once, and nothing about them is kept', asy
   assert.equal((await ada.post('/account/people/' + ids.colin, { sure: '1' })).to, '/account/people');
   assert.equal(await colin.whoami(), null);
   assert.equal((await colin.post('/account/code', { code: site.mail.last('colin@work.example') })).status >= 400, true);
-  const { access_log, ...rest } = await everything(site);
-  assert.ok(!JSON.stringify(rest).includes(ids.colin)); assert.ok(!JSON.stringify([rest, access_log]).match(/colin@|Colin Reed|My own words/));
+  const { access_log, content_log, ...rest } = await everything(site);
+  assert.ok(!JSON.stringify(rest).includes(ids.colin)); assert.ok(!JSON.stringify([rest, access_log, content_log]).match(/colin@|Colin Reed|My own words/));
   assert.match((await ada.get('/cms/activity')).text, /Ada Quill<\/td><td>removed someone since removed/);
   assert.equal((await ada.get('/cms/edit/' + G)).status, 200); assert.equal(JSON.parse((await ada.get('/cms/api/entry/' + G)).text).draft, true, 'the draft is still there');
   await colin.signIn('colin@example.org');

@@ -78,8 +78,6 @@ test('addresses that can\'t be had, and entries that can\'t move', async () => {
   for (const to of ['', 'Two Words', '../x', 'a--b', '-a', undefined, 'night-ferry']) assert.equal((await cleo.act(FERRY, 'rename', { to })).status, 400, String(to));
   assert.equal((await cleo.act(FERRY, 'rename', { to: 'reading-the-tide' })).status, 409);
   for (const to of ['you', 'cms', 'articles', 'members', 'search']) assert.equal((await ada.act('pages/about', 'rename', { to })).status, 400, to);
-  const used = await cleo.act('tags/maps', 'rename', { to: 'charts' });
-  assert.equal(used.status, 409); assert.match(used.error, /other entries use this/);
   assert.equal((await ada.act('people/tomas', 'rename', { to: 'tom' })).status, 409);
   assert.equal((await wren.act(FERRY, 'rename', { to: 'mine-now' })).status, 403);
   const e = await cleo.open(FERRY); await cleo.save(FERRY, e.text + 'More.\n', e.sha);

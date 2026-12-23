@@ -17,11 +17,12 @@ const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
 /**
  * @param {{ site: object, groups: object, repository: object, index: () => Promise<{ collection, slug, text }[]>, authorEmail: (personId: string) => string }} o
  *   `index`: every published entry, from the site's last build.
+ *   `activity` (createActivity) notes who did what.
  *   `notes` (createNotes) lets people leave notes on drafts. `render`, how the site turns Markdown into HTML, lets them see
  *   a draft in the site's design; `origin` is the site's address.
  *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
  */
-export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, render = null, origin = '' }) {
+export function createContent({ site, groups, repository, index, authorEmail, now: clock = Date.now, notes = null, activity = null, render = null, origin = '' }) {
   function locate(name, slug) {
     const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
     if (!path) throw new Refused('There\'s no such entry.', 404);
@@ -72,6 +73,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
    * Publishing needs `publish` and the right to edit this entry, so a role with only the first publishes only its own.
    */
   async function act(me, name, slug, { action, sha, to, note }) {
+    const from = slug;
     const at = locate(name, slug), seen = await open(me, name, slug);
     if (!seen.mayEdit && !seen.trashed) throw new Refused('You can\'t change this entry. Ask one of its authors or an editor.', 403);
     if (!seen.actions.includes(action)) throw new Refused('That can\'t be done now. Reload to see where this entry stands.', 409);
@@ -89,9 +91,11 @@ export function createContent({ site, groups, repository, index, authorEmail, no
         await publishWith(me, at, seen, changes);
       }
     } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
+    await noted(me, action, name, slug, action === 'rename' ? from : '');
     return open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
   }
 
+  const noted = (me, action, collection, slug, detail = '') => activity?.add({ actor: me.person.id, action, collection, slug, detail });
   const named = me => { if (!me.person.name) throw new Refused('Add your name on your profile first, so people know who wrote this.', 403); };
   /** Leave a note on a draft, for the others who may change it. */
   async function note(me, name, slug, { text }) {
@@ -138,25 +142,69 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     if (typeof to !== 'string' || !NEW_NAME.test(to)) throw new Refused('Use small letters, numbers, and single hyphens.');
     if (to === at.slug) throw new Refused('That\'s its address already.');
     if (reserved(at.of, to)) throw taken(to);
-    const next = locate(at.collection, to), used = await usedBy(at.of, at.slug);
+    const next = locate(at.collection, to);
     if ((await repository.load(next)).text !== null) throw new Refused('Another entry has that address. Choose another.', 409);
-    if (used) throw new Refused(`${used === 1 ? 'One other entry uses' : `${used} other entries use`} this by its address, so it can't change yet. Take it out of ${used === 1 ? 'that' : 'those'} first.`, 409);
+    const { uses, problem } = await usesOf(me, at.of, at.slug); if (problem) throw new Refused(problem, 409);
     const { values, unreadable } = readEntry(at.of, seen.text);
     if (unreadable.includes('formerly')) throw new Refused('Its old addresses ("formerly") are written in a way that can\'t be read here. Change it on GitHub.');
     const was = [...new Set([...[].concat(values.formerly ?? []).map(String), at.slug])].filter(s => s !== to);
-    await repository.move({ ...at, to: next.path, sha: seen.sha, text: withFields(at.of, seen.text, { formerly: was }), message: `Move ${at.of.one.toLowerCase()} "${at.slug}" to "${to}"`, author: { name: me.person.name, email: authorEmail(me.person.id) } });
+    await repository.move({ ...at, to: next.path, sha: seen.sha, text: withFields(at.of, seen.text, { ...swapped(at.of, seen.text, at.of, at.slug, to), formerly: was }),
+      others: uses.map(u => ({ path: u.path, sha: u.sha, text: withFields(u.of, u.text, swapped(u.of, u.text, at.of, at.slug, to)) })), message: `Move ${at.of.one.toLowerCase()} "${at.slug}" to "${to}"`, author: { name: me.person.name, email: authorEmail(me.person.id) } });
   }
 
-  /** How many entries, drafts too, name this one in a relation. */
-  async function usedBy(of, slug) {
-    const names = (c, text) => { const { values } = readEntry(c, text); return c.fields.some(f => f.widget === 'relation' && f.collection === of.name && [].concat(values[f.name] ?? []).map(String).includes(slug)); }, found = new Set();
-    for (const e of await index()) { const c = site.collection(e.collection); if (c && names(c, e.text)) found.add(`${e.collection}/${e.slug}`); }
-    for (const d of await repository.drafts()) {
-      const c = site.collection(d.collection), path = c && site.pathOf(c, d.slug), now = path && await repository.load({ ...d, path });
-      if (now?.text != null && names(c, now.text)) found.add(`${d.collection}/${d.slug}`);
+  const relations = (c, to) => c.fields.filter(f => f.widget === 'relation' && f.collection === to.name).map(f => f.name);
+  /** An entry's relations to `to` with one address changed for another. {} if it doesn't name it. */
+  function swapped(of, text, to, slug, next) {
+    const { values } = readEntry(of, text), out = {};
+    for (const f of relations(of, to)) {
+      const all = [].concat(values[f] ?? []).map(String); if (!all.includes(slug)) continue;
+      const changed = [...new Set(all.map(s => (s === slug ? next : s)))]; out[f] = Array.isArray(values[f]) ? changed : changed[0];
     }
-    found.delete(`${of.name}/${slug}`);
-    return found.size;
+    return out;
+  }
+
+  /** The site's entries as they are this moment, which the last build may not have caught up with. */
+  async function current(wanted = () => true) {
+    const built = new Map((await index()).map(e => [`${e.collection}/${e.slug}`, e.text])), out = [];
+    for (const { path, sha } of await repository.listing()) {
+      const found = site.entryAt(path); if (!found || !wanted(found.collection)) continue;
+      let text = built.get(`${found.collection.name}/${found.slug}`);
+      if (text === undefined || await blobSha(text) !== sha) text = new TextDecoder().decode(await repository.bytes(path));
+      out.push({ path, sha, of: found.collection, slug: found.slug, text });
+    }
+    return out;
+  }
+
+  /**
+   * What names this entry in a relation, and so has to change along with its address: `uses`. `problem` says why it can't:
+   * one this person may not change, one that can't be read, or a draft that would be left naming the old address.
+   */
+  async function usesOf(me, of, slug) {
+    const uses = [], waiting = new Set(), self = e => e.of === of && e.slug === slug, titled = e => { const { values } = readEntry(e.of, e.text); return String(values.title ?? values.name ?? e.slug); };
+    const count = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
+    let unread = 0, closed = 0;
+    for (const e of (await current(c => relations(c, of).length > 0)).filter(e => !self(e))) {
+      const entry = readEntry(e.of, e.text);
+      if (relations(e.of, of).some(f => entry.unreadable.includes(f)) && e.text.includes(slug)) { unread++; continue; }
+      if (!Object.keys(swapped(e.of, e.text, of, slug, '')).length) continue;
+      if (!mayEdit(me, { site, collection: e.of, slug: e.slug, entry })) closed++; else uses.push({ ...e, title: titled(e) });
+    }
+    for (const d of await repository.drafts()) {
+      const c = site.collection(d.collection), path = c && site.pathOf(c, d.slug); if (!path || (c === of && d.slug === slug)) continue;
+      const now = await repository.load({ ...d, path }), e = { of: c, slug: d.slug, text: now.text };
+      if (now.text === null || !(uses.some(u => u.path === path) || Object.keys(swapped(c, now.text, of, slug, '')).length)) continue;
+      waiting.add(versions({ of: c, slug: d.slug }, now).every(v => mayOpen(me, v)) ? `"${titled(e)}"` : 'one you can\'t open');
+    }
+    const problem = closed ? `${count(closed, 'An entry that uses this isn\'t', 'entries that use this aren\'t')} yours to change, so its address can't change. Ask an editor.`
+      : unread ? `${count(unread, 'An entry names', 'entries name')} this in a way that can't be changed here. Change ${unread === 1 ? 'it' : 'them'} on GitHub first.`
+      : waiting.size ? `A draft is waiting that uses this, or changes something that does: ${[...waiting].join(', ')}. Publish or discard ${waiting.size === 1 ? 'it' : 'them'} first.` : null;
+    return { uses, problem };
+  }
+  /** What changing an entry's address would change besides: { others: titles, problem }. For someone who may do it. */
+  async function renaming(me, name, slug) {
+    const at = locate(name, slug); await open(me, name, slug);
+    const { uses, problem } = await usesOf(me, at.of, slug);
+    return { others: uses.map(u => ({ collection: u.of.name, slug: u.slug, title: u.title })), problem };
   }
 
   /**
@@ -192,6 +240,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
           const old = [].concat(values.tags ?? []).map(String), next = action === 'tag' ? [...new Set([...old, tag])] : old.filter(t => t !== tag);
           if (next.length === old.length) throw new Refused(action === 'tag' ? 'it has that tag already.' : 'it doesn\'t have that tag.');
           await publishWith(me, at, seen, { tags: next.length ? next : undefined });
+          await noted(me, action, name, slug, tag);
         }
         done.push(title);
       } catch (e) {
@@ -228,11 +277,14 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   }
 
   async function save(me, name, slug, { text, sha, restore, pictures = [] }, { ours = false } = {}) {
-    const at = locate(name, slug);
+    const at = locate(name, slug), back = [];
     if (restore !== undefined) {
       if (text !== undefined || typeof restore !== 'string') throw new Refused('Send either a text or a version to restore.');
       ({ text } = await version(me, name, slug, restore));
       if (text === null) throw new Refused('The entry wasn\'t there in that version.');
+      // Its pictures may have been deleted since. The version has them still.
+      const lost = picturesOf(text), there = lost.length ? new Set((await repository.files(site.media.folder)).map(f => f.path)) : null;
+      for (const p of lost.map(stored).filter(p => !there.has(p))) { const bytes = await repository.bytesIn(p, restore); if (bytes) back.push({ path: p, bytes }); }
     }
     if (typeof text !== 'string' || !(sha === null || typeof sha === 'string')) throw new Refused('Send the entry\'s text and the sha it was opened with.');
     if (new TextEncoder().encode(text).length > MAX_BYTES) throw new Refused('That\'s too long to save (over 1 MB).', 413);
@@ -266,9 +318,10 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     }
     const added = await take(text, pictures); text = added.text;
     if (restore === undefined) await mayUse(me, picturesOf(text).filter(p => !added.files.some(f => f.address === p) && !before.some(v => v.pictures.includes(p))));
-    const saved = await repository.save({ ...at, text, pictures: added.files, sha, message: `${restore ? 'Restore' : now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`, trailer: restore ? `Restored-from: ${restore}` : '',
+    const saved = await repository.save({ ...at, text, pictures: [...added.files, ...back], sha, message: `${restore ? 'Restore' : now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`, trailer: restore ? `Restored-from: ${restore}` : '',
       author: { name: me.person.name, email: authorEmail(me.person.id) }, body: `Saved on the site by ${me.person.name.replace(/[@#<>[\]()*_`]/g, '')}.` });
     if (saved.created) await notes?.close(at);   // they were about the last draft, wherever it ended
+    if (saved.created && !ours) await noted(me, 'start', at.collection, slug);
     return { sha: saved.sha, pr: saved.pr, created: saved.created, ...(added.files.length && { text, renamed: added.renamed }), actions: (await open(me, name, slug).catch(() => null))?.actions ?? [] };
   }
   /**
@@ -326,6 +379,24 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       const name = p.address.slice(address.length + 1), u = p.uses[0];
       return { ...p, name, label: name.replace(/(-\d+x\d+-[0-9a-f]{16})?\.[^.]*$/, '').replace(/[-_]+/g, ' '), dimensions: sizeIn(name), url: `/cms/media/${u ? `${u.collection}/${encodeURIComponent(u.slug)}` : '-/-'}/${name}` };
     }).sort((a, b) => a.label.localeCompare(b.label));
+  }
+
+  const mayTidy = me => ['edit-others', 'publish'].every(p => me.may.includes(p));
+  const stored = address => site.media.folder + address.slice(site.media.address.length);
+  /** Take pictures nothing uses off the site: `names`, as media() gives them. All of them, or none. */
+  async function removePictures(me, names) {
+    if (!mayTidy(me)) throw new Refused('You can\'t delete pictures. Ask an editor.', 403);
+    named(me); names = [...new Set(names)];
+    if (!names.length) throw new Refused('Tick at least one first.');
+    if (names.length > MAX_AT_ONCE) throw new Refused(`Delete up to ${MAX_AT_ONCE} at a time.`);
+    const free = (await media(me)).filter(p => !p.uses.length).map(p => p.name), used = new Set((await current()).flatMap(e => picturesOf(e.text)));
+    const no = names.find(n => !free.includes(n) || used.has(`${site.media.address}/${n}`));
+    if (no !== undefined) throw new Refused('One of those is used somewhere now, or has gone. Look again first.', 409);
+    const at = names.map(n => stored(`${site.media.address}/${n}`)), files = (await repository.listing()).filter(f => at.includes(f.path)).map(({ path, sha }) => ({ path, sha }));
+    try { await repository.remove({ files, name: `pictures-${files[0].sha.slice(0, 12)}`, message: `Delete ${files.length === 1 ? 'a picture' : `${files.length} pictures`} nothing uses`, author: { name: me.person.name, email: authorEmail(me.person.id) } }); }
+    catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
+    for (const n of names) await noted(me, 'delete-picture', '', n);
+    return { removed: names.length };
   }
 
   /** A picture's bytes, for someone who may open an entry that uses it. Drafts' pictures aren't on the site yet. */
@@ -390,5 +461,5 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
   }
-  return { open, byline, note, preview, save, act, several, media, picture, history, version, list, reach, describe, collections };
+  return { open, renaming, removePictures, byline, note, preview, save, act, several, media, picture, history, version, list, reach, describe, collections };
 }
