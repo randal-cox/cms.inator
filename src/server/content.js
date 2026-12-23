@@ -47,7 +47,8 @@ export function createContent({ site, groups, repository, index, authorEmail, no
   function actionsFor(me, of, now, onSite, trashed) {
     const may = p => me.may.includes(p);
     if (now.pr) return [now.pr.stage === 'draft' && !may('publish') && 'submit', now.pr.stage === 'review' && may('mark-ready') && 'approve', now.pr.stage !== 'draft' && 'return', may('publish') && 'publish', 'discard'].filter(Boolean);
-    if (now.draft || !may('publish') || !of.fields.some(f => f.name === 'draft')) return [];
+    if (now.draft) return ['discard'];   // a save that was cut short
+    if (!may('publish') || !of.fields.some(f => f.name === 'draft')) return [];
     if (trashed) return ['untrash'];
     // Accounts point at people's pages by name, so those keep theirs.
     return onSite ? [onSite === 'off' ? 'republish' : 'unpublish', of.address && of.name !== site.people && 'rename', 'trash'].filter(Boolean) : [];
@@ -128,9 +129,18 @@ export function createContent({ site, groups, repository, index, authorEmail, no
 
   /** Publish an entry as it was seen, with these fields changed. The caller has asked whether they may. */
   async function publishWith(me, at, seen, changes) {
-    let last = seen.sha;
-    if (Object.keys(changes).length) last = (await save(me, at.collection, at.slug, { text: withFields(at.of, seen.text, changes), sha: last }, { ours: true })).sha;
-    await repository.publish({ ...at, sha: last, media: site.media?.folder });
+    let last = seen.sha, ours = false;
+    // Roles that have changed since the last build count too, so ask about them as they are now.
+    if (at.of.folder === site.groupsFolder) { const roles = await current(c => c === at.of); stillManages(me, () => Object.fromEntries(roles.map(e => [e.slug, parseGroup(e.slug, e.text)])), at.slug, withFields(at.of, seen.text, changes)); }
+    if (Object.keys(changes).length) { const saved = await save(me, at.collection, at.slug, { text: withFields(at.of, seen.text, changes), sha: last }, { ours: true }); last = saved.sha; ours = saved.created; }
+    try { await repository.publish({ ...at, sha: last, media: site.media?.folder }); }
+    catch (e) { if (ours) await repository.discard(at).catch(() => {}); throw e; }   // or the entry is left with a draft nobody wrote
+  }
+
+  /** Refuse a change to a role that has a mistake in it, or that would leave the person making it unable to undo it. */
+  function stillManages(me, others, slug, text) {
+    let next; try { next = createGroups({ ...others(), [slug]: parseGroup(slug, text) }); } catch (e) { throw new Refused(e.message); }
+    if (!next.permissions(me.granted).includes('manage-people')) throw new Refused('That would stop you managing people, so you couldn\'t undo it. Ask another admin to do it, or give another of your roles that permission first.', 409);
   }
 
   const taken = slug => new Refused(`"${slug}" is an address the site uses itself. Choose another.`);
@@ -314,7 +324,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
       if (bad !== undefined) throw new Refused(`The menu can't use "${bad}". Give an address on this site, such as /tags/, or words and a web address: Shop | https://shop.example/`);
     }
     if (at.of.folder === site.groupsFolder) {
-      try { createGroups({ ...groups.definitions, [slug]: parseGroup(slug, text) }); } catch (e) { throw new Refused(e.message); }
+      stillManages(me, () => groups.definitions, slug, text);
     }
     const added = await take(text, pictures); text = added.text;
     if (restore === undefined) await mayUse(me, picturesOf(text).filter(p => !added.files.some(f => f.address === p) && !before.some(v => v.pictures.includes(p))));
@@ -357,7 +367,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
    */
   async function media(me) {
     if (!site.media) return [];
-    const { folder, address } = site.media, [stored, published, drafts] = await Promise.all([repository.files(folder), index(), repository.drafts()]), all = new Map();
+    const { folder, address } = site.media, [stored, published, drafts] = await Promise.all([repository.files(folder), current(), repository.drafts()]), all = new Map();
     const at = p => { if (!all.has(p)) all.set(p, { address: p, size: null, draft: true, uses: [], closed: 0 }); return all.get(p); };
     for (const f of stored) Object.assign(at(address + f.path.slice(folder.length)), { size: f.size, draft: false });
     const use = (name, slug, texts) => {
@@ -369,7 +379,7 @@ export function createContent({ site, groups, repository, index, authorEmail, no
         at(p).uses.push({ collection: name, slug, title: String(last.entry.values.title ?? last.entry.values.name ?? slug), figure: f ? { alt: f.alt ?? '', caption: f.caption ?? '', credit: f.credit ?? '', licence: f.licence ?? '' } : null });
       }
     };
-    const texts = new Map(published.map(e => [`${e.collection}/${e.slug}`, { ...e, texts: [e.text] }]));
+    const texts = new Map(published.map(e => [`${e.of.name}/${e.slug}`, { collection: e.of.name, slug: e.slug, texts: [e.text] }]));
     for (const d of drafts) {
       const c = site.collection(d.collection), path = c && site.pathOf(c, d.slug), now = path && await repository.load({ ...d, path }), key = `${d.collection}/${d.slug}`;
       if (now?.text != null) texts.set(key, { ...d, texts: [...(texts.get(key)?.texts ?? []), now.text] });

@@ -133,6 +133,7 @@ export function createPeople({ db, groups, now = Date.now }) {
       q(`DELETE FROM flows WHERE (link_person = ?1 OR email IN (SELECT subject FROM methods WHERE person_id = ?1 AND provider = 'email')) AND ${free}`, person),
       ...['methods', 'sessions', 'notes'].map(t => q(`DELETE FROM ${t} WHERE person_id = ?1 AND ${free}`, person)),
       q(`UPDATE grants SET granted_by = NULL WHERE granted_by = ?1 AND ${free}`, person),
+      q(`UPDATE access_log SET detail = '' WHERE person_id = ?1 AND action = 'set-entry' AND ${free}`, person),   // a byline is as good as a name
       q(`DELETE FROM people WHERE id = ?1 AND ${free}`, person)
     ]);
     if (!steps.at(-1).meta.changes) throw new Refused(actor === person ? 'You\'re the only one who can manage people. Make someone else an admin first.' : 'That would leave nobody able to manage people. Add another admin first.', 409);

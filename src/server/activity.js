@@ -3,9 +3,9 @@ export const PER_PAGE = 100;
 
 export function createActivity({ db, now = Date.now }) {
   const q = (sql, ...args) => db.prepare(sql).bind(...args);
-  const PEOPLE = `SELECT 'people' AS kind, l.id, l.at, l.action, l.detail, l.actor IS NULL AS setup, a.name AS actor, p.name AS person, NULL AS collection, NULL AS slug FROM access_log l
+  const PEOPLE = `SELECT 'people' AS kind, l.id, l.at, l.action, l.detail, l.actor IS NULL AS setup, a.name AS actor, a.id IS NOT NULL AS actor_here, p.name AS person, p.id IS NOT NULL AS person_here, NULL AS collection, NULL AS slug FROM access_log l
     LEFT JOIN people a ON a.id = l.actor LEFT JOIN people p ON p.id = l.person_id`;
-  const CONTENT = `SELECT 'content' AS kind, l.id, l.at, l.action, l.detail, 0 AS setup, a.name AS actor, NULL AS person, l.collection, l.slug FROM content_log l LEFT JOIN people a ON a.id = l.actor`;
+  const CONTENT = `SELECT 'content' AS kind, l.id, l.at, l.action, l.detail, 0 AS setup, a.name AS actor, a.id IS NOT NULL AS actor_here, NULL AS person, 0 AS person_here, l.collection, l.slug FROM content_log l LEFT JOIN people a ON a.id = l.actor`;
   return {
     /** Note a change to content that has just been made. It's done by now, so failing to note it must not say it wasn't. */
     async add({ actor, action, collection = '', slug, detail = '' }) {

@@ -5,7 +5,7 @@ import { visibilityOf } from './entries.js';
 /** What opens each gate, for a host (such as Cloudflare Access) that enforces it outside our own app. */
 export const accessFile = groups => ({
   version: 1,
-  gates: groups.list.filter(g => g.gate).map(g => ({ path: g.gate, label: g.label, groups: groups.list.filter(x => groups.expand([x.id]).includes(g.id)).map(x => x.id) }))
+  gates: groups.list.filter(g => g.gate).map(g => ({ path: g.gate, label: g.label, groups: groups.list.filter(x => groups.mayRead(g.gate, [x.id])).map(x => x.id) }))
 });
 
 /**

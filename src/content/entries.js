@@ -10,9 +10,11 @@ import { readFrontMatter, readYaml } from './yaml.js';
 /** An entry's fields and text. `unreadable` lists fields that are there but too complex to read. */
 export function readEntry(collection, text) {
   const { frontMatter, body } = collection.kind === 'data' ? { frontMatter: text, body: '' } : splitFrontMatter(text);
-  const { values, editable, order } = collection.kind === 'data' ? readYaml(text) : readFrontMatter(frontMatter);
+  const { values, editable, order, stray } = collection.kind === 'data' ? readYaml(text) : readFrontMatter(frontMatter);
   const twice = order.filter((k, i) => order.indexOf(k) !== i);
-  return { values, body, unreadable: order.filter(k => !editable[k]).concat(twice) };
+  // Who may see it could be in a line we can't read, or in front matter that wasn't written as front matter at all.
+  const unsure = stray !== null || order.some(k => k !== 'visibility' && k.toLowerCase() === 'visibility') || (collection.kind !== 'data' && !frontMatter && /^\s*(---|\+\+\+)[ \t]*\r?\n/.test(text));
+  return { values, body, stray, unreadable: order.filter(k => !editable[k]).concat(twice, unsure ? 'visibility' : []) };
 }
 
 const names = v => [].concat(v ?? []).map(String);
@@ -20,7 +22,7 @@ const names = v => [].concat(v ?? []).map(String);
 /** { kind: 'public' | 'unlisted' | 'groups', groups }. Anything unclear gives groups: [], which nobody is in. */
 export function visibilityOf(entry) {
   const v = entry.values.visibility;
-  if (entry.unreadable.includes('visibility')) return { kind: 'groups', groups: [], problem: 'can\'t be read' };
+  if (entry.unreadable.includes('visibility')) return { kind: 'groups', groups: [], problem: entry.stray ? `can't be told for sure, because of the line: ${entry.stray.slice(0, 80)}` : 'can\'t be read' };
   if (v == null || v === 'public') return { kind: 'public', groups: [] };
   if (v === 'unlisted') return { kind: 'unlisted', groups: [] };
   const groups = names(v);

@@ -84,9 +84,11 @@ function segment(text) {
     while (j < ls.length) {
       const l = stripEnd(ls[j]);
       if (/^[ \t]+\S/.test(l) || /^-([ \t]|$)/.test(l)) { j++; continue; }
-      if (l.trim() === '') {
-        let k = j; while (k < ls.length && stripEnd(ls[k]).trim() === '') k++;
-        if (k < ls.length && (/^[ \t]+\S/.test(stripEnd(ls[k])) && /^[ \t]*[|>]/.test(m[2].trim()))) { j = k; continue; }
+      // Blank lines and comments don't end a value: what matters is the next line that says something.
+      const block = /^[|>]/.test(m[2].trim());
+      if (l.trim() === '' || (!block && l.startsWith('#'))) {
+        let k = j; while (k < ls.length && (stripEnd(ls[k]).trim() === '' || (!block && ls[k].startsWith('#')))) k++;
+        if (k < ls.length && (/^[ \t]+\S/.test(stripEnd(ls[k])) || (!block && /^-([ \t]|$)/.test(stripEnd(ls[k]))))) { j = k; continue; }
       }
       break;
     }
@@ -131,8 +133,10 @@ function readEntry(ls, seg) {
 
 /**
  * Read a YAML document (an entry file, or the inside of a front matter block).
- * @returns {{ values: Object<string, any>, editable: Object<string, boolean>, order: string[] }}
+ * @returns {{ values: Object<string, any>, editable: Object<string, boolean>, order: string[], stray: string | null }}
  *   `editable[key]` is false for values kept as written but not understood (nested maps and the like).
+ *   `stray` is the first line that belongs to no key we can read, such as `"title": x`. What it says isn't in `values`, so
+ *   nothing that depends on a field being absent can be trusted.
  */
 export function readYaml(text) {
   const { ls, segs } = segment(text), values = {}, editable = {}, order = [];
@@ -142,7 +146,8 @@ export function readYaml(text) {
     editable[e.key] = e.kind !== 'complex';
     if (e.kind !== 'complex') values[e.key] = e.value;
   }
-  return { values, editable, order };
+  const stray = segs.find(s => s.type === 'other' && !/^[ \t]*(#.*)?$|^(---|\.\.\.)[ \t]*$/.test(stripEnd(ls[s.start])));
+  return { values, editable, order, stray: stray ? stripEnd(ls[stray.start]).trim() : null };
 }
 
 // ---------- Writing ----------
@@ -166,7 +171,7 @@ function scalar(v, style = 'plain', flow = false) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function writeEntry(old, key, value, nl) {
-  const sep = old ? old.separator : `${key}: `;
+  const sep = old ? old.separator.replace(/:$/, ': ') : `${key}: `;   // `key:` with nothing after it has no space yet
   const comment = old?.comment ? ' ' + old.comment : '';
   const kind = old?.kind;
   if (Array.isArray(value)) {
@@ -228,7 +233,7 @@ const FM = /^(﻿?---[ \t]*\r?\n)([\s\S]*?)((?:---|\.\.\.)[ \t]*(?:\r?\n|$))$/;
 /** Read a front matter block as splitFrontMatter() gives it ('' for none). */
 export function readFrontMatter(frontMatter) {
   const m = FM.exec(frontMatter);
-  return m ? readYaml(m[2]) : { values: {}, editable: {}, order: [] };
+  return m ? readYaml(m[2]) : { values: {}, editable: {}, order: [], stray: null };
 }
 
 /** Apply changes to a front matter block, keeping its delimiters; '' with changes becomes a new block. */

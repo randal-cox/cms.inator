@@ -47,7 +47,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
 
   /** Where to go after signing in: an address on this site, or the account page. Always sent whole, so "//evil" can't leave. */
   function returnTo(text) {
-    try { const u = new URL(String(text || '/account'), origin); if (u.origin === origin) return origin + u.pathname + u.search; } catch { /* not an address */ }
+    try { const u = new URL(String(text || '/account'), origin); if (u.origin === origin && /^https?:$/.test(u.protocol)) return origin + u.pathname + u.search; } catch { /* not an address */ }
     return origin + '/account';
   }
 
@@ -68,7 +68,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       if (token) await people.endSession(token);
       return redirect(to, cookie(SESSION, await people.startSession(person), SESSION_MS), cookie(FLOW, '', 0));
     };
-    const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(path));
+    // A form's own address isn't a page, so come back to the one it's on.
+    const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(request.method !== 'POST' ? path : path.startsWith('/account/people') ? '/account/people' : path === '/account/name' ? '/you/' : '/you/access/'));
 
     if (request.method === 'POST') {
       // Browsers always say where a form was sent from. Another site's form, or no answer, is refused.

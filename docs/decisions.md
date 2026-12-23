@@ -194,6 +194,18 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 85. **cite.inator still does this properly.** The version here is plain, and always reads as author and year. A site with
     cite.inator gives its own `cite` in its host file, and it's used instead. That hasn't been tried with cite.inator.
 
+## After a review of the whole CMS (23 Dec 2026)
+
+86. **If any line of an entry's fields can't be read, nobody can see the entry,** and the build stops and names the line.
+    It might be the one that says who may see it. A mistyped name, such as `visiblity`, still isn't noticed.
+87. **Nobody can take away their own right to manage people** by editing a role. Another admin can.
+88. **Starting a draft never forces or deletes a branch.** If two people start one at the same moment, one is told, and
+    neither loses anything.
+89. **A change that GitHub won't merge leaves no draft behind,** if the CMS made that draft itself. It tries again first
+    when GitHub is only busy.
+90. **Restricted and unlisted people and tags have pages,** behind their gate or by address. Public pages don't name them.
+91. **When someone is removed, the log forgets which byline was theirs.**
+
 ## Still open
 
 - **How long to keep old notes.**

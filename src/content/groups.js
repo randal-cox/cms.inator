@@ -19,7 +19,9 @@ const GATE = /^\/(?:[a-z0-9][a-z0-9_-]*\/)+$/;
 
 /** One group file's fields. Throws on anything it can't read, rather than leaving it out. */
 export function parseGroup(id, text) {
-  const { values, editable, order } = readYaml(text);
+  const { values, editable, order, stray } = readYaml(text);
+  if (stray !== null) throw new Error(`Group "${id}": can't read the line: ${stray.slice(0, 80)}`);
+  if (order.includes('gate') && values.gate === null) throw new Error(`Group "${id}": "gate" is empty. Give its address, or take the line out.`);
   for (const key of order) if (!editable[key]) throw new Error(`Group "${id}": can't read "${key}".`);
   if (new Set(order).size !== order.length) throw new Error(`Group "${id}": a field is written twice.`);
   return values;
