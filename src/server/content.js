@@ -8,6 +8,7 @@ import { buildSite, inTrash, standing } from '../site/build.js';
 import { BUILT_IN, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { figuresIn } from '../content/figure.js';
+import { findUnfinished, placesIn } from '../content/check.js';
 import { blobSha, PublishRefused, SaveConflict } from './github.js';
 import { Refused } from './people.js';
 
@@ -151,6 +152,33 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     const html = files.get(`${address}index.html`), cover = files.get(`${address}cover.svg`);
     if (!html) throw new Refused('This has no page of its own to preview.', 404);
     return cover ? html.replaceAll(`src="${address}cover.svg"`, `src="data:image/svg+xml,${encodeURIComponent(cover)}"`) : html;
+  }
+
+  /** The whole site as it would be built with these entries, and what's unfinished in any of them, as this person may know it. */
+  function checker(me, entries, preview = null) {
+    const files = render ? buildSite({ site, groups, entries, render, works, cite, now: clock(), origin, preview }).files : null;
+    const named = (collection, slug) => {
+      const of = site.collection(collection); if (!of?.address) return null;   // a role, say, which has no page
+      const e = entries.find(x => x.collection === of && x.slug === slug), v = e?.entry.values;
+      return { label: String(e && mayOpen(me, { site, ...e }) ? v.title ?? v.name ?? slug : slug), onSite: !!e && standing(e.entry, clock()) === 'published' && visibilityOf(e.entry).kind === 'public' };
+    };
+    return e => {
+      const { address } = e.collection.address ? addressOf(groups, e.collection, e.slug, e.entry) : {};
+      return findUnfinished({ collection: e.collection, entry: e.entry, named, render, works: cite ? null : works, ...(files && address && { place: placesIn({ files, groups, origin, address, mayRead: p => groups.mayRead(p, me.granted) }) }) });
+    };
+  }
+  const onSite = async () => (await index()).map(e => ({ collection: site.collection(e.collection), slug: e.slug, text: e.text })).filter(e => e.collection && site.pathOf(e.collection, e.slug)).map(e => ({ ...e, entry: readEntry(e.collection, e.text) }));
+
+  /** What's unfinished in an entry as it was last saved. It only advises: act() publishes whatever this says. */
+  async function check(me, name, slug) {
+    const at = locate(name, slug), seen = await open(me, name, slug), mine = { collection: at.of, slug, entry: readEntry(at.of, seen.text) };
+    return { found: checker(me, [...(await onSite()).filter(e => !(e.collection === at.of && e.slug === slug)), mine], { collection: at.of.name, slug, pictureAt: () => null })(mine) };
+  }
+
+  /** The same for everything on the site, or about to be, that this person may change: [{ collection, slug, title, found }]. */
+  async function unfinished(me) {
+    const all = await onSite(), look = checker(me, all);
+    return all.filter(e => standing(e.entry, clock()) !== 'off' && mayEdit(me, { site, ...e })).map(e => ({ collection: e.collection.name, slug: e.slug, values: e.entry.values, found: look(e) })).filter(e => e.found.length);
   }
 
   /** Publish an entry as it was seen, with these fields changed. The caller has asked whether they may. */
@@ -497,5 +525,5 @@ export function createContent({ site, groups, repository, index, authorEmail, no
     return { me: { person: me.person, may: me.may }, notes: !!notes, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address }) => ({ name, label, one, kind, fields, create, address, preview: !!render && previewable({ name, address }) })) };
   }
-  return { open, renaming, removePictures, byline, note, preview, save, act, several, media, picture, history, version, list, reach, describe, collections };
+  return { open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, version, list, reach, describe, collections };
 }

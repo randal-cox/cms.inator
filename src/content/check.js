@@ -1,0 +1,78 @@
+/* cms.inator: what a reader would trip on in an entry. Missing text, pictures nobody described, words left to fill in, and
+   links that go nowhere. It only points things out: the writer decides. No file or network access here, and links to
+   other sites aren't followed. */
+import { CITE, readCite } from './cite.js';
+import { FIGURE, readFigure } from './figure.js';
+
+const LEFT = /\b(?:TODO|TKTK|TK|FIXME|XXX)\b|\blorem ipsum\b|\[citation needed\]/iu, SHOUTED = /^(?:tk|todo|xxx)$/i;
+const decode = s => s.replace(/&(amp|lt|gt|quot|#39);/g, (_, n) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[n]));
+const attr = (tag, name) => { const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tag); return m && decode(m[1]); };
+const bare = html => decode(html.replace(/<[^>]*>/g, '')).replace(/\s+/g, ' ').trim();
+const called = src => { let s = src; try { s = decodeURI(src); } catch { /* as written */ } return s.replace(/^.*\//, '').replace(/(-\d+x\d+-[0-9a-f]{16})?\.[^.]*$/, '').replace(/[-_]+/g, ' ') || src; };
+
+/** Words somebody meant to come back to, or null. "todo" and "tk" count only in capitals: they're words elsewhere. */
+function leftToDo(text) {
+  for (const m of text.matchAll(new RegExp(LEFT, 'giu'))) if (!SHOUTED.test(m[0]) || m[0] === m[0].toUpperCase()) return m[0];
+  return null;
+}
+
+/**
+ * @param {{ collection: object, entry: object, render?: (markdown: string) => string, place?: (href: string) => string | null,
+ *   named?: (collection: string, slug: string) => { label: string, onSite: boolean }, works?: { id: string }[] | null }} o
+ *   `render`: the site's Markdown. Without it, only the text itself is checked. `place`: what's wrong with an address in a
+ *   link, as "missing", "part", "restricted", or "cms"; or null. `named`: an entry a relation points at.
+ *   `works`: what the site can cite, if it has a list.
+ * @returns {string[]}  Each in words, for the writer. Empty when there's nothing to say.
+ */
+export function findUnfinished({ collection, entry, render = null, place = () => null, named = null, works = null }) {
+  const out = new Set(), say = m => out.add(m), { values, body } = entry;
+  if (collection.kind !== 'data') {
+    if (!body.trim()) say('There\'s no text yet.');
+    const figures = [...body.matchAll(FIGURE)].map(m => readFigure(m[1]));
+    // An alt that's there but empty says the picture is only for show.
+    for (const f of figures) if (f.alt === undefined) say(`The picture "${called(f.src)}" has no description, for people who can't see it.`);
+    if (works?.length) for (const m of body.matchAll(CITE)) if (!/^(?:endnote|evidence|credit|list|nocite|tags)\b/.test(m[1])) for (const c of readCite(m[1])) if (!works.some(w => w.id === c.id)) say(`The source "${c.note || c.id}" isn't in the site's list of works.`);
+    if (render) {
+      const html = String(render(body.replace(FIGURE, (_, inside) => `\n\n${readFigure(inside).caption ?? ''}\n\n`).replace(CITE, ''))).replace(/<(code|pre)\b[\s\S]*?<\/\1>/g, ' ');
+      for (const [tag] of html.matchAll(/<img\b[^>]*>/g)) if (!attr(tag, 'alt')?.trim()) say(`The picture "${called(attr(tag, 'src') ?? '')}" has no description, for people who can't see it.`);
+      const left = leftToDo(bare(html)); if (left) say(`"${left}" is still in the text.`);
+      const heads = [...html.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/g)].map(m => ({ level: Number(m[1]), text: bare(m[2]) }));
+      if (heads.some(h => h.level === 1)) say(`The heading "${heads.find(h => h.level === 1).text}" is as big as the page's title. Start headings with ##.`);
+      heads.reduce((was, h) => { if (h.level > was + 1 && was > 0) say(`The heading "${h.text}" skips a level. Use ${'#'.repeat(was + 1)} there.`); return h.level; }, 1);
+      for (const [, tag, inner] of html.matchAll(/(<a\b[^>]*>)([\s\S]*?)<\/a>/g)) {
+        const href = attr(tag, 'href') ?? '', words = bare(inner) || called(href);
+        if (!href || href === '#') { say(`The link "${words}" doesn't go anywhere yet.`); continue; }
+        const why = { missing: `goes to ${href}, which isn't on the site.`, part: `goes to a part of a page that isn't there: ${href}`, restricted: `goes to ${href}, which not everyone who reads this can open.`, cms: `goes to ${href}, which only people who work on the site can open.` }[place(href)];
+        if (why) say(`The link "${words}" ${why}`);
+      }
+    }
+  }
+  if (named) for (const f of collection.fields) if (f.widget === 'relation' && (f.value_field ?? '{{slug}}') === '{{slug}}') for (const slug of [].concat(values[f.name] ?? []).map(String).filter(Boolean)) {
+    const n = named(f.collection, slug); if (n && !n.onSite) say(`${f.label}: "${n.label}" isn't on the site, so readers won't see it.`);
+  }
+  return [...out];
+}
+
+/**
+ * Judges the addresses in one entry's links, from the built site. It knows only the site's own pages, so a file it can't
+ * vouch for, and other sites, get no answer.
+ * @param {{ files: Map<string, string>, groups: object, origin: string, address: string, mayRead: (path: string) => boolean }} o
+ *   `address`: the entry's own. Whoever can read it has been through its gates. `mayRead`: whether the person asking may read a path; if not, they
+ *   aren't told whether there's anything there.
+ */
+export const placesIn = ({ files, groups, origin, address, mayRead }) => href => {
+  let to; try { to = new URL(href, origin + address); } catch { return 'missing'; }
+  if (to.origin !== new URL(origin).origin) return null;
+  let path = to.pathname, part = to.hash.slice(1); try { path = decodeURI(path); part = decodeURIComponent(part); } catch { /* as written */ }
+  if (/^\/cms(\/|$)/.test(path)) return 'cms';
+  if (/^\/(account|you)(\/|$)/.test(path)) return null;
+  const gates = groups.gatesFor(path);
+  if (gates.length) {
+    const through = groups.expand(groups.gatesFor(address).map(g => g.id));
+    if (!gates.every(g => through.includes(g.id) || g.gate === path)) return 'restricted';
+    if (!mayRead(path)) return null;
+  }
+  const page = files.get(path) ?? files.get(path.replace(/\/?$/, '/index.html'));
+  if (page === undefined) return /\.[a-z0-9]+$/i.test(path) ? null : 'missing';
+  return part && part !== 'top' && !part.startsWith(':~:') && !page.includes(` id="${part.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`) ? 'part' : null;
+};

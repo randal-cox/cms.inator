@@ -19,3 +19,5 @@ Keep one above the other, and you are in the channel. Let them drift apart, and 
 You can walk between the two in about ten minutes, through nettles. At the top there is a bench, which must be the only one on this coast to face inland, towards the lamp.
 
 I sat there until a boat came in. From behind the light, you can't see it working. You just see a boat, a long way off, turning towards you as if you had called it.
+
+The lights on the mill are another story, told in [a letter from it](/articles/letter-from-the-mill/).

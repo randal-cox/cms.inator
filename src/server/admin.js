@@ -17,7 +17,7 @@ export function shell({ me, collections, groups, active, title, tools, body, err
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title>
 <link rel="stylesheet" href="/account/admin.css">${LOOK}</head><body><a class="skip" href="#main">Skip to the page</a><nav class="side" aria-label="CMS"><a class="home" href="/">View the site</a>
-<ul>${link('/cms/', 'Dashboard')}</ul>${plain.length > 0 && html`<p class="part" id="part-content">Content</p><ul aria-labelledby="part-content">${plain.map(c => link(`/cms/content/${c.name}`, c.label))}${link('/cms/media', 'Pictures')}</ul>`}
+<ul>${link('/cms/', 'Dashboard')}${link('/cms/to-fix', 'To fix')}</ul>${plain.length > 0 && html`<p class="part" id="part-content">Content</p><ul aria-labelledby="part-content">${plain.map(c => link(`/cms/content/${c.name}`, c.label))}${link('/cms/media', 'Pictures')}</ul>`}
 ${admin && html`<p class="part" id="part-running">Running it</p><ul aria-labelledby="part-running">${link('/account/people', 'People')}${collections.some(c => c.name === 'groups') && link('/cms/roles', 'Roles')}${collections.length > 0 && link('/cms/activity', 'Activity')}${collections.some(c => c.name === 'settings') && link('/cms/edit/settings/site', 'Settings')}</ul>`}
 <p class="me"><a href="/you/">${me.person.name || 'Your account'}</a><span>${me.groups.length ? me.granted.map(g => groups.get(g)?.label ?? g).join(', ') : 'No role yet'}</span></p></nav>
 <main id="main" tabindex="-1"><header><h1>${title}</h1>${tools}</header>${error && html`<p class="error" role="alert" tabindex="-1" autofocus>${error}</p>`}${body}</main></body></html>`;
@@ -45,6 +45,10 @@ ${!me.person.name && html`<p class="error">Add your name on <a href="/you/">your
 <section><h2>Your work in progress</h2>${rows(mine, 'No drafts. A good day to start one.')}</section>
 <section><h2>Coming up</h2>${rows(soon, 'Nothing is scheduled.')}</section><section><h2>Latest on the site</h2>${rows(latest, 'Nothing is published yet.')}</section></div>` });
 }
+
+/** What readers may be tripping on now, in the entries this person may change. */
+export const toFixPage = ({ me, collections, groups, list }) => shell({ me, collections, groups, active: '/cms/to-fix', title: 'To fix', body: html`<p>What readers may trip on, in what's on the site or scheduled and is yours to change. Links to other sites aren't checked.</p>
+${list.length ? html`<div class="panels fixes">${list.map(e => html`<section><h2><a href="${at(e)}">${titleOf(e)}</a> <span class="note">${collections.find(c => c.name === e.collection)?.one ?? ''}</span></h2><ul>${e.found.map(f => html`<li>${f}</li>`)}</ul></section>`)}</div>` : html`<p class="result">Nothing to fix.</p>`}` });
 
 export function contentPage({ me, collections, groups, entries, of, ask, result, error }) {
   const every = entries.filter(e => e.collection === of.name), bin = ask.status === 'trash', trashed = every.filter(e => e.trashed).length, all = every.filter(e => e.trashed === bin), has = f => of.fields.some(x => x.name === f), flat = s => String(s).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
@@ -162,7 +166,7 @@ button,input,select{font:inherit;color:inherit;background:var(--panel);border:1p
 .pictures{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr));gap:1rem}.pictures li{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}.pictures img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;background:var(--line)}.pictures li>div{padding:.8rem 1rem}.pictures h2{margin:0}.pictures h2::first-letter{text-transform:uppercase}.pictures p{margin:.3rem 0}
 :root[data-look=light]{color-scheme:light}:root[data-look=dark]{color-scheme:dark}:root[data-size=large]{font-size:112.5%}:root[data-size=largest]{font-size:131.25%}
 .tidy{border:1px solid var(--line);border-radius:8px;padding:.75rem 1rem;margin:0 0 1rem}
-.over{margin-top:1.5rem}
+.over{margin-top:1.5rem}.fixes ul{margin:0;padding-left:1.1rem}.fixes li{margin:.3rem 0;overflow-wrap:anywhere}
 .said{flex-basis:100%;margin:0;font-size:.88rem;color:var(--soft)}
 .result{background:var(--panel);border:1px solid var(--line);border-left:4px solid light-dark(#1d6b3a,#7fca97);border-radius:6px;padding:.6rem 1rem;margin-bottom:1rem}.result p,.result ul{margin:.2rem 0}.bulk{margin:0 0 .8rem}.pick{width:1%;padding-right:0}.address label{font-weight:600}.address input[name=to]{min-width:min(24rem,60vw)}
 .skip{position:absolute;left:-99rem;z-index:9}.skip:focus{left:1rem;top:1rem;background:var(--panel);padding:.5rem 1rem;border-radius:6px}main:focus{outline:none}

@@ -56,6 +56,7 @@ const el = (tag, attrs = {}, ...kids) => {
  * @param {(file: File) => string} [o.upload]  Takes a new picture, and gives the address to write until it's saved.
  * @param {object} [o.pictures]  Cropping and turning: `used(text)` gives [{ path, label, url, original }], `edit(path)` a promise of
  *   the new picture's address or null, `original(path)` the address of what it was cut from, and `swap(text, from, to)` the text with one for the other.
+ * @param {() => Promise<string[]>} [o.check]  What's unfinished in it as last saved, asked before it's sent on or published.
  * @param {(slug: string) => void} [o.saved]  After each save.
  * @param {string} [o.did]  What was just done to it, if that's why the page opened again: 'publish', 'approve'…
  * @param {Storage | null} [o.storage]  Where unsaved work is kept, in this browser.
@@ -124,7 +125,7 @@ export function mountEntry(root, o) {
 
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
   // The moves this person may make with it, as the server said. It asks itself again when one is pressed.
-  const MOVES = { submit: 'Send for review', approve: 'Approve', return: 'Back to draft', publish: 'Publish', discard: 'Discard draft', unpublish: 'Take off the site', republish: 'Put back on the site', rename: 'Change address…', trash: 'Move to trash', untrash: 'Take out of the trash' }, MORE = ['unpublish', 'rename', 'trash'];
+  const MOVES = { submit: 'Send for review', approve: 'Approve', return: 'Back to draft', publish: 'Publish', discard: 'Discard draft', unpublish: 'Take off the site', republish: 'Put back on the site', rename: 'Change address…', trash: 'Move to trash', untrash: 'Take out of the trash' }, MORE = ['unpublish', 'rename', 'trash'], CHECKED = ['submit', 'approve', 'publish'];
   const DONE = { submit: 'Sent for review', approve: 'Approved', return: 'Sent back to draft', publish: 'Published', discard: 'Draft discarded', unpublish: 'Taken off the site', republish: 'Back on the site', untrash: 'Out of the trash' };
   const ASKS = { discard: 'Set this draft aside? The site stays as it is.', unpublish: 'Take this off the site? You can put it back whenever you like.', trash: 'Move this to the trash? It comes off the site, and keeps its history. You can take it out again.' };
   const moves = el('span', { class: 'cms-moves' });
@@ -134,13 +135,30 @@ export function mountEntry(root, o) {
     const button = a => {
       const b = el('button', { type: 'button', class: a === 'publish' ? 'cms-publish' : null }, MOVES[a]);
       if (a === 'return' && o.mayNote) { b.addEventListener('click', () => askWhy(b)); return b; }
-      b.addEventListener('click', () => { const menu = b.closest('details'); if (menu) menu.open = false; if (a === 'rename') location.href = `/cms/rename/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`; else if (ASKS[a]) { ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => back(b)]); [...notice.querySelectorAll('button')].at(-1).focus(); } else move(a); });
+      b.addEventListener('click', () => { const menu = b.closest('details'); if (menu) menu.open = false; if (a === 'rename') location.href = `/cms/rename/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`; else if (ASKS[a]) { ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => back(b)]); [...notice.querySelectorAll('button')].at(-1).focus(); } else if (CHECKED.includes(a)) checked(a, b); else move(a); });
       return b;
     };
     const more = list.filter(a => MORE.includes(a));
     const menu = more.length && el('details', { class: 'cms-more' }, el('summary', {}, 'More'), el('div', {}, ...more.map(button)));
     if (menu) menu.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { e.preventDefault(); menu.open = false; menu.querySelector('summary').focus(); } });
     moves.replaceChildren(...(o.address ? [el('a', { href: o.address }, 'View')] : []), ...list.filter(a => !MORE.includes(a)).map(button), ...(menu ? [menu] : []));
+  }
+  /** Before others see it: save, and point out what looks unfinished. It's the writer's call, and a check that fails is no reason to wait. */
+  let checking = false;
+  async function checked(action, b) {
+    if (saving || checking) return;
+    checking = true;
+    try {
+      if (whole() !== base && !(await save())) return;
+      let found = [];
+      if (o.check) { say('Checking…'); try { found = await o.check(); } catch { /* go on without */ } }
+      if (!found.length) { await move(action); return; }
+      say('Not done yet');
+      const again = [...moves.querySelectorAll('button')].find(x => x.textContent === MOVES[action]) ?? b;   // saving drew the buttons again
+      ask(found.length === 1 ? 'One thing to look at first:' : `${found.length} things to look at first:`, [`${MOVES[action]} anyway`, () => move(action)], ['Go back to it', () => { back(again); seen = null; check(); }]);
+      notice.firstChild.after(el('ul', { id: 'cms-found' }, ...found.map(f => el('li', {}, f))));
+      const no = [...notice.querySelectorAll('button')].at(-1); no.setAttribute('aria-describedby', 'cms-found'); no.focus();
+    } finally { checking = false; }
   }
   /** Put a question away, and the keyboard back where it was asked from. */
   function back(b) { notice.hidden = true; (b.closest('details')?.querySelector('summary') ?? b).focus(); }

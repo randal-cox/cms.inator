@@ -140,3 +140,16 @@ test('a question starts the keyboard on Cancel, which puts it back', async t => 
   await e.press('Discard draft'); assert.equal(on(), 'Cancel'); await e.press('Cancel'); assert.equal(on(), 'Discard draft'); assert.equal(e.notice(), null);
   await e.press('Move to trash'); await e.press('Cancel'); assert.equal(on(), 'More');
 });
+
+test('before publishing: save, say what looks unfinished, and let the writer decide', async t => {
+  const did = [], order = []; let found = ['One.', 'Two.'];
+  const e = open(t, { act: async a => { did.push(a); return {}; }, actions: ['publish'], check: async () => { order.push(e.sent.length); return found; } });
+  e.body.text += 'More.'; await e.press('Publish'); await tick(); assert.deepEqual(order, [1], 'saved first'); assert.deepEqual(did, []); assert.match(e.notice(), /2 things to look at first:.*One\.Two\./);
+  const on = e.page.document.activeElement; assert.equal(on.textContent, 'Go back to it'); assert.equal(on.getAttribute('aria-describedby'), 'cms-found');
+  await e.press('Go back to it'); assert.equal(e.notice(), null); assert.equal(e.status(), 'Saved'); assert.equal(e.page.document.activeElement.textContent, 'Publish'); assert.deepEqual(did, []);
+  await e.press('Publish'); await e.press('Publish anyway'); assert.deepEqual(did, ['publish']);
+});
+
+test('with nothing found, or a check that fails, publishing goes ahead', async t => {
+  for (const check of [async () => [], async () => { throw new Error('offline'); }, undefined]) { const did = [], e = open(t, { act: async a => { did.push(a); return {}; }, actions: ['publish'], check }); await e.press('Publish'); await tick(); assert.deepEqual(did, ['publish']); }
+});

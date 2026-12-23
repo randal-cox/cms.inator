@@ -28,7 +28,7 @@ test('every page has its headings, names, and labels in order', async () => {
   const id = (await colin.whoami()).person.id, bad = [];
   const pages = [[out, ['/', '/articles/', '/articles/reading-the-tide/', '/tags/', '/tags/tides/', '/people/', '/people/colin/', '/sources/', '/search/', '/about/', '/nowhere/', '/account/sign-in', '/account/code', '/you/reading/', '/you/appearance/']],
     [colin, ['/members/', '/you/', '/you/roles/', '/you/contributing/', '/you/emails/', '/you/access/', '/account/close', '/cms/', '/cms/content/articles', '/account/people']],
-    [ada, ['/cms/', ...['articles', 'tags', 'people', 'pages'].map(c => '/cms/content/' + c), '/cms/media', '/cms/roles', '/cms/activity', '/account/people', '/account/people/' + id, '/cms/rename/articles/night-ferry', '/cms/preview/articles/the-names-of-mud', '/you/emails/']]];
+    [ada, ['/cms/', ...['articles', 'tags', 'people', 'pages'].map(c => '/cms/content/' + c), '/cms/media', '/cms/to-fix', '/cms/roles', '/cms/activity', '/account/people', '/account/people/' + id, '/cms/rename/articles/night-ferry', '/cms/preview/articles/the-names-of-mud', '/you/emails/']]];
   for (const [b, list] of pages) for (const p of list) { const r = await b.get(p); assert.match(r.headers.get('content-type') ?? '', /text\/html/, p); bad.push(...faults(r.text).map(f => `${p}: ${f}`)); }
   assert.deepEqual(bad, []);
 });

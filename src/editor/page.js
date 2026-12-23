@@ -71,6 +71,7 @@ try {
   const titlePage = () => { document.title = `${editor.title || 'New ' + collection.one.toLowerCase()} · Editing`; };
   const editor = mountEntry(root, { ...entry, did, collection, slug, site, draft: { mountEditor, renderArticle }, editorOptions: { openFiles: true, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, upload, pictures,
     note: site.notes && (text => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })),
+    check: async () => (await ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/check`)).found,
     preview: entry.preview ?? collection.preview,
     act: (action, sha, note) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/act`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, sha, note }) }),
     moved: (action, r) => { if (r.gone) location.href = `/cms/content/${name}`; else { sessionStorage.setItem(DID, action); location.reload(); } },

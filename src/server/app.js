@@ -178,13 +178,13 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   async function api(request, path) {
     const json = (body, status = 200) => respond(JSON.stringify(body), status, 'application/json; charset=utf-8');
     if (path !== '/cms/api/site' && !path.startsWith('/cms/api/entry/')) return json({ error: 'There\'s nothing at this address.' }, 404);
-    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|act|note|version\/([0-9a-f]{40})))?$/.exec(path);
+    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|check|act|note|version\/([0-9a-f]{40})))?$/.exec(path);
     if (!m && path !== '/cms/api/site') return json({ error: 'There\'s nothing at this address.' }, 404);
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return json({ error: 'Sign in first.' }, 401);
     try {
       if (!m) return request.method === 'GET' ? json(await content.describe(me)) : json({ error: 'Not allowed.' }, 405);
-      if (m[3] && m[3] !== 'act' && m[3] !== 'note') return request.method !== 'GET' ? json({ error: 'Not allowed.' }, 405) : json(m[4] ? await content.version(me, m[1], m[2], m[4]) : await content.history(me, m[1], m[2]));
+      if (m[3] && m[3] !== 'act' && m[3] !== 'note') return request.method !== 'GET' ? json({ error: 'Not allowed.' }, 405) : json(m[4] ? await content.version(me, m[1], m[2], m[4]) : await content[m[3]](me, m[1], m[2]));
       if (request.method === 'GET' && !m[3]) return json(await content.open(me, m[1], m[2]));
       if (request.method !== (m[3] ? 'POST' : 'PUT')) return json({ error: 'Not allowed.' }, 405);
       if (request.headers.get('origin') !== origin) return json({ error: 'That request didn\'t come from this site.' }, 403);
@@ -232,6 +232,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       for (const e of entries) if (e.collection === of.name && e.onSite !== null) e.sha = await blobSha(e.text);
       return respond(admin.contentPage(await shown({ of, entries, result, error, ask: Object.fromEntries(url.searchParams) })), error ? 400 : 200);
     }
+    if (path === '/cms/to-fix') return respond(admin.toFixPage({ me, collections, groups, list: await content.unfinished(me) }));
     const looking = /^\/cms\/preview\/([^/]+)\/([^/]+)$/.exec(path);
     if (looking) {
       try { return respond(await content.preview(me, looking[1], looking[2]), 200, undefined, PREVIEW_CSP); }
@@ -282,7 +283,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
     if (content && request.method === 'POST' && /^\/cms\/(media$|(content|rename)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
-    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview)\/.*|\/(roles|activity|media))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview)\/.*|\/(roles|activity|media|to-fix))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);

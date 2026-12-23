@@ -42,3 +42,5 @@ dialog.di-editor.cms-crop[open] { display: block; } .cms-crop::backdrop { backgr
 .cms-crop-size, .cms-crop-note { margin: .4rem 0; font-size: .85rem; color: var(--di-muted); }
 @media (prefers-color-scheme: dark) { body { background: #171614; color: #ece8e1; } #cms > p a { color: #e39a7f; } }
 @media (max-width: 40rem) { .di-editor .di-prop { grid-template-columns: 1fr; } .cms-slug { flex-direction: column; gap: .2rem; } .di-editor .cms-slug label { flex: none; } }
+#cms-found { flex: 1 1 100%; order: 1; margin: 0; padding-left: 1.2rem; overflow-wrap: anywhere; }
+#cms-found ~ button { order: 2; }
