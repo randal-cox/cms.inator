@@ -101,4 +101,5 @@ MINIFLARE_MODULE=/path/to/node_modules/miniflare/dist/src/index.js npm run rehea
 
 - **"This site isn't set up yet"** means a setting is missing. `npx wrangler tail` shows which.
 - **On the free plan,** a request may make 50 calls and use 10 ms of processor time. In the rehearsal, no page
-  made more than 15 calls to GitHub. Calls to the database weren't counted, nor processor time measured.
+  made more than 15 calls to GitHub. Calls to the database weren't counted. Measured on a Mac, a small site's
+  pages take under 6 ms, but with a few hundred articles some go over 10. Cloudflare's own time will differ.
