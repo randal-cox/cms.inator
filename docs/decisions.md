@@ -565,12 +565,12 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 
 243. **Each picture has its own page**, from **Pictures**. It shows where the picture is used and what's said of it in each place. Its alt text, credit, licence,
     and source can be changed in up to 20 entries at once, in one change on GitHub: all of them, or none. Only entries on the site that the person may
-    publish are offered. One with a draft under way is named, and left alone. A field left empty changes nothing, so clearing one is done in the entry.
+    publish are offered. A field is filled in only where every place says the same, so nothing goes from one entry, perhaps a private one, to another unseen. One with a draft under way is named, and left alone. A field left empty changes nothing, so clearing one is done in the entry.
     Captions aren't offered, because each belongs to its own text. What's said still lives in each entry; a record per picture is still open (173).
 
 244. **A draft can take in what changed on the site since it was started.** The editor says so when it's opened, and puts the two together where they're apart,
     or side by side where they clash. The writer looks it over and saves. That save is one commit that joins the draft's branch to the site as it is, so
-    GitHub knows the draft has both, and it can be published. An approval has to be given again. If who can read it was changed on either side, it isn't
+    GitHub knows the draft has both, and it can be published. If what came in has been changed or taken out by then, it asks first. An approval has to be given again. If who can read it was changed on either side, it isn't
     done here: the draft is copied, discarded, and made again.
 
 ## Still open

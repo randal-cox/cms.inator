@@ -62,7 +62,7 @@ test('what\'s published is what the publisher saw', async () => {
   assert.equal((await cleo.act(P, 'publish', seen.sha)).conflict, true);
   hub.push({ 'content/groups/members.yml': 'label: Members\nmay: [manage-people]\n' }, undefined, 'cms/articles/fine');
   const r = await cleo.act(P, 'publish');
-  assert.equal(r.status, 409); assert.match(r.error, /also changes content\/groups\/members\.yml/);
+  assert.equal(r.status, 409); assert.match(r.error, /also changes other files/); assert.doesNotMatch(r.error, /members\.yml/);
   assert.equal((await out.get(PAGE)).status, 404);
 });
 
@@ -174,5 +174,12 @@ test('bringing them together needs an approval again, and is refused where the d
   await cleo.act(p, 'publish').catch(() => {}); const f = await cleo.open(p); await cleo.save(p, f.text + '\nMore.\n', f.sha); hub.push({ [path]: f.text.replace(/\n---\n/, '\n---\nTheirs.\n\n') });
   const now = await cleo.open(p), pr = hub.pulls.findLast(x => x.state === 'open'); pr.labels = pr.labels.map(l => l.replace(/draft$|pending_\w+$/, 'pending_publish')); assert.equal((await cleo.open(p)).pr.stage, 'ready');
   hub.push({ 'content/groups/members.yml': 'label: Members\nmay: [manage-people]\n' }, undefined, 'cms/articles/night-ferry');
-  const r = await cleo.put('/cms/api/entry/' + p, { text: now.text + 'x\n', sha: now.sha, joins: now.apart.sha }); assert.equal(r.status, 409); assert.match(r.text, /also changes content\/groups\/members\.yml/); assert.equal((await cleo.open(p)).pr.stage, 'review'); assert.ok((await cleo.open(p)).apart);
+  const r = await cleo.put('/cms/api/entry/' + p, { text: now.text + 'x\n', sha: now.sha, joins: now.apart.sha }); assert.equal(r.status, 409); assert.match(r.text, /also changes other files/); assert.doesNotMatch(r.text, /members\.yml/); assert.equal((await cleo.open(p)).pr.stage, 'ready', 'nothing was changed, so its approval stands'); assert.ok((await cleo.open(p)).apart);
+});
+
+test('a draft that took the site\'s version whole keeps its own history, and one saved the same without it still takes it in', async () => {
+  const { hub, as: { cleo } } = await start('cleo'), p = 'articles/night-ferry', path = `content/${p}.md`, e = await cleo.open(p), mine = await cleo.save(p, e.text + '\nMine.\n', e.sha); hub.push({ [path]: e.text + '\nTheirs.\n' });
+  const { apart } = await cleo.open(p), put = (text, sha) => cleo.put('/cms/api/entry/' + p, { text, sha, joins: apart.sha }), same = await cleo.save(p, apart.text, mine.sha); assert.equal(same.status, 200);
+  assert.equal((await put(apart.text, mine.sha)).status, 200); assert.equal((await cleo.open(p)).apart, null);
+  const text = (await cleo.get(`/cms/api/entry/${p}/history`)).text; assert.ok((JSON.parse(text).versions ?? JSON.parse(text)).filter(v => v.where === 'draft').length >= 1, text.slice(0, 300));
 });

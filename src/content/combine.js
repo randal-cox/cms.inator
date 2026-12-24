@@ -113,3 +113,15 @@ export function combine(base, mine, theirs, { data = false } = {}) {
   const text = sound ? joinFrontMatter({ frontMatter: fields.text, body: body.text }) : null;
   return { text: text && crlf ? text.replace(/\n/g, '\r\n') : text, clash: { fields: fields.clash, text: !body, unsure: !!fields.unsure }, theirs: { fields: fields.theirs ?? [], places: body?.theirs ?? 0 } };
 }
+
+/**
+ * Whether some of what turned `was` into `joined` isn't so in `now`: a paragraph that came in is gone or changed, one that went is back, or a
+ * field has another value. Then it can't be said, without asking, that `now` still has the other side's changes.
+ */
+export function undone(was, joined, now, { data = false } = {}) {
+  const [a, b, c] = [was, joined, now].map(x => { const y = x.replace(/\r\n?/g, '\n'); return data ? { frontMatter: y, body: '' } : splitFrontMatter(y); });
+  const [x, y, z] = [a, b, c].map(p => tally(paragraphs(p.body).map(q => q.text.trim()).filter(Boolean))), n = (m, k) => m.get(k) ?? 0;
+  if ([...new Set([...x.keys(), ...y.keys()])].some(k => (n(y, k) > n(x, k) && n(z, k) < n(y, k)) || (n(y, k) < n(x, k) && n(z, k) > n(y, k)))) return true;
+  const [f, g, h] = [a, b, c].map(p => (data ? readYaml : readFrontMatter)(p.frontMatter).values);
+  return [...new Set([...Object.keys(f), ...Object.keys(g)])].some(k => !same(f[k], g[k]) && !same(g[k], h[k]));
+}

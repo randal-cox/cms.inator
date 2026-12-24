@@ -80,7 +80,7 @@ test('a draft can add a picture, but never change or remove one', async () => {
   const { hub, as: { cleo } } = await start('cleo'), p = 'articles/night-ferry', e = await cleo.open(p), old = 'static/uploads/' + named('old-slip');
   for (const change of [{ [old]: 'other' }, { [old]: undefined }, { 'static/other.js': 'x' }]) {
     const now = await cleo.open(p); await cleo.save(p, now.text + 'x\n', now.sha); hub.push(change, undefined, 'cms/articles/night-ferry');
-    const r = await cleo.act(p, 'publish'); assert.equal(r.status, 409); assert.match(r.error, /also changes static/); await cleo.act(p, 'discard');
+    const r = await cleo.act(p, 'publish'); assert.equal(r.status, 409); assert.match(r.error, /also changes other files/); await cleo.act(p, 'discard');
   }
   assert.equal((await cleo.open(p)).text, e.text);
 });

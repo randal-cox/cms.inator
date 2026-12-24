@@ -13,7 +13,7 @@ const json = (status, body) => new Response(status === 204 ? null : JSON.stringi
 export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.now, web = 'https://github.example' }) {
   const keys = generateKeyPairSync('rsa', { modulusLength: 2048 });
   const app = { appId: '1', installationId: '2', privateKey: keys.privateKey.export({ type: 'pkcs1', format: 'pem' }) };
-  const commits = new Map(), branches = new Map(), pulls = [], tokens = new Map(), calls = [], asked = [], trees = new Map();
+  const commits = new Map(), branches = new Map(), pulls = [], tokens = new Map(), calls = [], asked = [], trees = new Map(), blobs = new Map();
   const treeOf = files => { const sha = newSha(); trees.set(sha, files); return sha; };
   const iso = () => new Date(now()).toISOString();
   function commit(branch, change, { message, author }, from = null) {
@@ -59,7 +59,11 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     }
     if (!(tokens.get(bearer) > now())) return json(401, { message: 'Bad credentials' });
     // The commits that changed a file, newest first. Like Git: where a merge brought in the file as it was on one side, follow that side.
-    const changed = (ref, path) => { const out = []; for (let c = at(ref); c;) { const same = c.parents.map(p => commits.get(p)).find(p => p.files[path] === c.files[path]); if (!same && (c.parents.length || c.files[path] !== undefined)) out.push(c); c = same ?? commits.get(c.parents[0]); } return out; };
+    const changed = (ref, path) => {
+      const out = [], seen = new Set(), todo = [at(ref)], order = [...commits.keys()];
+      while (todo.length) { const c = todo.pop(); if (!c || seen.has(c)) continue; seen.add(c); const was = c.parents.map(p => commits.get(p)), same = was.find(p => p.files[path] === c.files[path]); if (!same && (was.length || c.files[path] !== undefined)) out.push(c); todo.push(...(same ? [same] : was)); }
+      return out.sort((a, b) => order.indexOf(b.sha) - order.indexOf(a.sha));
+    };
     if (u.pathname === '/graphql') {
       const v = body.variables; calls.push('POST /graphql');
       if (v.id) { pulls[v.id.slice(3) - 1].draft = false; return json(200, { data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } }); }
@@ -110,10 +114,11 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     }
     if (method === 'GET' && (m = /^\/git\/blobs\/(.+)$/.exec(p))) { for (const c of commits.values()) for (const f of Object.values(c.files)) if (blobSha(f) === m[1]) return new Response(f); return json(404, { message: 'Not Found' }); }
     if (method === 'GET' && (m = /^\/git\/commits\/(.+)$/.exec(p))) return commits.has(m[1]) ? json(200, { sha: m[1], tree: { sha: treeOf(commits.get(m[1]).files) } }) : json(404, { message: 'Not Found' });
+    if (method === 'POST' && p === '/git/blobs') { const f = fromBytes(Buffer.from(body.content, 'base64')); blobs.set(blobSha(f), f); return json(201, { sha: blobSha(f) }); }
     if (method === 'POST' && p === '/git/trees') {
       const files = { ...trees.get(body.base_tree) };
       if (!trees.has(body.base_tree)) return json(422, { message: 'base_tree is not a valid tree oid' });
-      for (const t of body.tree) { if (t.sha === null && files[t.path] === undefined) return json(422, { message: 'GitRPC::BadObjectState' }); if (t.sha === null) delete files[t.path]; else if (t.sha) { const all = [...commits.values()].flatMap(c => Object.values(c.files)), f = all.find(f => blobSha(f) === t.sha); if (f === undefined) return json(422, { message: 'tree.sha is not a valid blob' }); files[t.path] = f; } else files[t.path] = t.content; }
+      for (const t of body.tree) { if (t.sha === null && files[t.path] === undefined) return json(422, { message: 'GitRPC::BadObjectState' }); if (t.sha === null) delete files[t.path]; else if (t.sha) { const f = blobs.get(t.sha) ?? [...commits.values()].flatMap(c => Object.values(c.files)).find(f => blobSha(f) === t.sha); if (f === undefined) return json(422, { message: 'tree.sha is not a valid blob' }); files[t.path] = f; } else files[t.path] = t.content; }
       return json(201, { sha: treeOf(files) });
     }
     if (method === 'POST' && p === '/git/commits') {
@@ -141,6 +146,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
       const pr = { number: pulls.length + 1, title: body.title, body: body.body ?? '', head: body.head, base: body.base, draft: !!body.draft, state: 'open', merged_at: null, labels: [], created_at: iso() };
       pulls.push(pr); return json(201, show(pr));
     }
+    if (method === 'GET' && (m = /^\/pulls\/(\d+)\/commits$/.exec(p))) { const has = ancestors(branches.get(base)); return json(200, [...ancestors(show(pulls[m[1] - 1]).head.sha)].filter(s => !has.has(s)).reverse().map(s => ({ sha: s, parents: commits.get(s).parents.map(sha => ({ sha })) }))); }
     if (method === 'GET' && (m = /^\/pulls\/(\d+)\/files$/.exec(p))) { const pr = pulls[m[1] - 1], now = at(pr.base).files; return json(200, Object.entries(changes(pr).files).map(([filename, f]) => ({ filename, status: f === undefined ? 'removed' : now[filename] === undefined ? 'added' : 'modified' }))); }
     if (method === 'PUT' && (m = /^\/pulls\/(\d+)\/merge$/.exec(p))) {
       const pr = pulls[m[1] - 1];

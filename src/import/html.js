@@ -47,7 +47,7 @@ function finish(s, { flat }) {
   // Two pieces of code side by side need a space between them, whatever marks are there too.
   s = s.replace(/(`[\uE010-\uE015]*)\uE018/g, '$1 ').replaceAll(CODE, '').replace(/!([\uE010-\uE015]*)\uE019/g, '\\!$1').replaceAll(LINK, '');   // or "Look!" and a link make a picture
   // Spaces go outside the marks, and empty marks away.
-  for (let was = null; was !== s;) { was = s; s = s.replace(/([\uE010\uE012\uE014])([ \u00a0\uE016]+)/g, '$2$1').replace(/([ \u00a0\uE016]+)([\uE011\uE013\uE015])/g, '$2$1').replace(/\uE010\uE011|\uE012\uE013|\uE014\uE015|\uE011\uE010|\uE013\uE012|\uE015\uE014/g, ''); }
+  for (let was = null; was !== s;) { was = s; s = s.replace(/([\uE010\uE012\uE014])([ \u00a0\uE016]+)/g, '$2$1').replace(/(?<![ \u00a0\uE016])([ \u00a0\uE016]+)([\uE011\uE013\uE015])/g, '$2$1').replace(/\uE010\uE011|\uE012\uE013|\uE014\uE015|\uE011\uE010|\uE013\uE012|\uE015\uE014/g, ''); }
   const c = [...s], pairs = [], open = []; for (let i = 0; i < c.length; i++) if (OPENS[c[i]]) open.push(i); else if (WRITTEN[c[i]]) pairs.push([open.pop(), i, open.length]);
   const mark = x => WRITTEN[x] !== undefined, beside = (i, d) => { let j = i + d; while (mark(c[j]) || c[j] === '') j += d; return c[j] ?? ' '; }, soft = x => /[\s\uE016]/.test(x) || PUNCT.test(x);
   // Where two begin or end at one spot, readers of Markdown disagree about which is which, and leave stray asterisks. Only two that begin and end

@@ -15,10 +15,9 @@ import { unclearDate } from '../content/standing.js';
 import { byWords, flat, longDate } from '../content/words.js';
 import { countWords } from '../../vendor/draft-inator/editor/words.js';
 import { alike } from '../content/alike.js';
-import { replaceInEntry, wrongWords } from '../content/replace.js';
+import { codeIn, replaceInEntry, wrongWords } from '../content/replace.js';
 import { hasWordsOf } from '../content/leaks.js';
 import { LASTING, figuresIn, sayOf } from '../content/figure.js';
-import { codeRanges } from '../../vendor/draft-inator/editor/code.js';
 import { acceptText, creditText } from '../content/credit.js';
 import { markArrivals, placeArrivals } from '../content/arrivals.js';
 import { findUnfinished, longTexts, placesIn } from '../content/check.js';
@@ -722,7 +721,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       for (const p of lost.map(stored).filter(p => !there.has(p))) { const bytes = await repository.bytesIn(p, restore); if (bytes) back.push({ path: p, bytes }); }
     }
     if (typeof text !== 'string' || !(sha === null || typeof sha === 'string')) throw new Refused('Send the entry\'s text and the sha it was opened with.');
-    if (joins !== null && (restore !== undefined || !/^[0-9a-f]{40}$/.test(joins))) throw new Refused('That can\'t be brought together.');
+    if (joins !== null && (restore !== undefined || typeof joins !== 'string' || !/^[0-9a-f]{40}$/.test(joins))) throw new Refused('That can\'t be brought together.');
     if (new TextEncoder().encode(text).length > MAX_BYTES) throw new Refused('That\'s too long to save (over 1 MB).', 413);
     if (text.includes('\0')) throw new Refused('That text can\'t be saved: it contains binary characters.');
     if (!me.may.includes('open-drafts')) throw new Refused('Your account can\'t save drafts yet.', 403);
@@ -814,8 +813,8 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       const found = texts.map(text => ({ site, collection, slug, text, entry: readEntry(collection, text) })), open_ = found.every(v => mayOpen(me, v)), last = found.at(-1);
       for (const p of new Set(found.flatMap(v => picturesOf(v.text)))) {
         if (!open_) { at(p).closed++; continue; }
-        const f = figuresIn(last.entry.body ?? '').find(f => f.src === p);
-        at(p).uses.push({ collection: name, slug, title: String(last.entry.values.title ?? last.entry.values.name ?? slug), figure: f ? { alt: f.alt ?? '', caption: f.caption ?? '', credit: f.credit ?? '', licence: f.licence ?? '', source: f.source ?? '' } : null });
+        const said = figuresIn(last.entry.body ?? '').filter(f => f.src === p).map(f => ({ alt: f.alt ?? '', caption: f.caption ?? '', credit: f.credit ?? '', licence: f.licence ?? '', source: f.source ?? '' }));
+        at(p).uses.push({ collection: name, slug, title: String(last.entry.values.title ?? last.entry.values.name ?? slug), figure: said[0] ?? null, figures: said });
       }
     };
     const texts = new Map(published.map(e => [`${e.of.name}/${e.slug}`, { collection: e.of.name, slug: e.slug, texts: [e.text] }]));
@@ -830,7 +829,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
   }
 
   /**
-   * One picture, and what can be done about its words: { ...as media() has it, words, places: [{ collection, slug, title, sha }], waiting, others }.
+   * One picture, and what can be done about its words: { ...as media() has it, words, mixed, places: [{ collection, slug, title, sha }], waiting, others }.
    * `places` are entries where this person can change what's said of it now. `waiting` have a draft in the way. `others` are for someone else to change.
    */
   async function pictured(me, name) {
@@ -838,11 +837,13 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     const said = p.uses.filter(u => u.figure), id = u => `${u.collection}/${u.slug}`, only = new Set(said.map(id));
     const { entries, waiting } = only.size && me.may.includes('publish') ? await sweep(me, saying(p.address, {}), only) : { entries: [], waiting: [] };
     const can = new Map(entries.map(e => [id(e), e.sha])), held = new Set(waiting.map(id));
-    return { ...p, words: told(p).said?.words ?? {}, places: said.filter(u => can.has(id(u))).map(u => ({ ...u, sha: can.get(id(u)) })), waiting: said.filter(u => held.has(id(u))), others: said.filter(u => !can.has(id(u)) && !held.has(id(u))), bare: p.uses.filter(u => !u.figure) };
+    const places = said.filter(u => can.has(id(u))).map(u => ({ ...u, sha: can.get(id(u)) })), all = places.flatMap(u => u.figures);
+    // Only what every one of these says already. Filled in from one of them, it would go to the others with whatever was typed, and one of them may be for fewer readers.
+    return { ...p, words: Object.fromEntries(LASTING.filter(k => all.length && all.every(f => f[k] === all[0][k])).map(k => [k, all[0][k]])), mixed: LASTING.filter(k => all.some(f => f[k] !== all[0][k])), places, waiting: said.filter(u => held.has(id(u))), others: said.filter(u => !can.has(id(u)) && !held.has(id(u))), bare: p.uses.filter(u => !u.figure) };
   }
   // An entry that shows the picture and says all this already still counts as found, so that ticking it isn't a mistake.
   const saying = (address, words) => (of, { body }) => {
-    const r = sayOf(body, address, words, codeRanges(body));
+    const r = sayOf(body, address, words, codeIn(body));
     if (r.left) throw new Refused('Those words can\'t be written in a figure. Look for a stray { } or $.');
     return r.shown ? { fields: {}, body: r.text, left: 0, changes: r.changes.length ? r.changes : [{}], same: !r.changes.length } : { changes: [], left: 0 };
   };

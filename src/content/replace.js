@@ -19,9 +19,11 @@ export function wrongWords({ find, put }) {
 
 const APART = [/\$\$[^$]{1,5000}\$\$|\$(?!\s)[^$\n]{1,1000}\$/g, /\]\((?:[^()\n]|\([^()\n]{0,300}\)){0,2000}\)/g, /\]\[[^\]\n]{0,200}\]/g, /\[\^[^\]\s]{1,200}\]/g, /^ {0,3}\[(?!\^)[^\]\n]{1,200}\]:.*/gm,
   /\b(?:https?:\/\/|www\.|mailto:)\S+/gi, /[^\s@]{1,100}@[^\s@]{1,200}/g, /<\/?[a-z!][^<>]{0,2000}>/gi, /&#?[a-z0-9]{1,30};/gi];
+/** Where a text's code is: [[from, to]]. A file with Windows line endings has the same code as one without. */
+export const codeIn = text => codeRanges(text.replace(/\r/g, ' '));
 /** Which letters of a text aren't prose: 1 for each. */
 function apart(text) {
-  const out = new Uint8Array(text.length); for (const [a, z] of codeRanges(text)) out.fill(1, a, z);
+  const out = new Uint8Array(text.length); for (const [a, z] of codeIn(text)) out.fill(1, a, z);
   for (const re of APART) for (const m of text.matchAll(re)) out.fill(1, m.index, m.index + m[0].length);
   // Every pair of braces, however they're nested and whatever stray one comes before.
   const open = [], pairs = new Int32Array(text.length + 1); for (let i = 0; i < text.length; i++) {

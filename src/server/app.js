@@ -282,7 +282,9 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       try {
         if (sent) try { did = await content.reword(me, pictured[1], words, sent.getAll('pick').map(p => { const [sha, id] = String(p).split(/ (.*)/s); return { sha, id }; })); }
         catch (e) { if (!(e instanceof Refused) || e.status === 404) throw e; error = e.message; status = e.status ?? 400; }
-        return respond(admin.picturePage({ me, collections, groups, picture: await content.pictured(me, pictured[1]), sent: error ? { words, picks: sent.getAll('pick').map(p => String(p).split(/ (.*)/s)[1]) } : null, did, error, most: MAX_AT_ONCE }), status, undefined, CSP + "; img-src 'self'");
+        const picture = await content.pictured(me, pictured[1]).catch(e => { if (did) return null; throw e; });
+        if (!picture) return respond(pages.noticePage('That was done', 'What\'s said of the picture is changed, but its page couldn\'t be shown again.', { href: '/cms/media', text: 'Back to the pictures' }));
+        return respond(admin.picturePage({ me, collections, groups, picture, from: Math.max(0, parseInt(url.searchParams.get('from'), 10) || 0), sent: error ? { words, picks: sent.getAll('pick').map(p => String(p).split(/ (.*)/s)[1]) } : null, did, error, most: MAX_AT_ONCE }), status, undefined, CSP + "; img-src 'self'");
       } catch (e) { if (!(e instanceof Refused)) throw e; return e.status === 404 ? notFound() : respond(pages.noticePage('Not now', e.message, { href: '/cms/media', text: 'Back to the pictures' }), e.status ?? 400); }
     }
     if (path === '/cms/views') {

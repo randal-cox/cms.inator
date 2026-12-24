@@ -89,27 +89,27 @@ ${problem ? '' : !choices.length ? html`<p>There's no other ${one} on the site t
 const toPicture = p => `/cms/picture/${p.name.split('/').map(encodeURIComponent).join('/')}`;
 const SAID = { alt: ['Alt text', 'What it shows, for people who can\'t see it. It isn\'t shown on the page.'], credit: ['Credit', 'Who made it.'], licence: ['Licence', 'What allows it to be used, such as CC BY 4.0.'], source: ['Source', 'Where it came from, such as a web address.'] };
 /** One picture: how it looks, where it's used, and what's said of it, which can be changed everywhere at once. */
-export function picturePage({ me, collections, groups, picture: p, sent, did, error, most }) {
-  const words = sent?.words ?? p.words, ticked = u => (sent ? sent.picks.includes(`${u.collection}/${u.slug}`) : true), places = p.places.slice(0, most);
-  const says = u => html`<dl class="says">${Object.entries(SAID).map(([k, [l]]) => html`<div><dt>${l}</dt><dd>${u.figure[k] || html`<span class="note">Nothing</span>`}</dd></div>`)}</dl>`;
+export function picturePage({ me, collections, groups, picture: p, sent, did, error, most, from = 0 }) {
+  const words = sent?.words ?? p.words, ticked = u => (sent ? sent.picks.includes(`${u.collection}/${u.slug}`) : true), first = from < p.places.length ? from : 0, places = p.places.slice(first, first + most), more = [first > 0 && [first - most, 'The ones before'], first + most < p.places.length && [first + most, 'The next ones']].filter(Boolean);
+  const says = u => u.figures.map((f, i) => html`${u.figures.length > 1 && html`<p class="note">${i + 1} of ${u.figures.length} places in it</p>`}<dl class="says">${Object.entries(SAID).map(([k, [l]]) => html`<div><dt>${l}</dt><dd>${f[k] || html`<span class="note">Nothing</span>`}</dd></div>`)}</dl>`);
   const list = l => html`<ul class="places">${l.map(u => html`<li><a href="${at(u)}"><strong>${u.title}</strong></a>${u.figure && says(u)}</li>`)}</ul>`;
   return shell({ me, collections, groups, active: '/cms/media', title: p.label.replace(/^./u, c => c.toUpperCase()), error, body: html`
 <p><a href="/cms/media">Back to the pictures</a></p>
 ${did && html`<div class="result" role="status" tabindex="-1" autofocus><p><strong>Changed in ${did.entries.length === 1 ? 'one entry' : `${did.entries.length} entries`}.</strong> Each one's History can bring back how it was.</p></div>`}
-<div class="one"><div class="shown"><a href="${p.url}"><img src="${p.url}" alt="${p.words.alt || p.label}"></a><p class="note">${[p.dimensions && `${p.dimensions.width} × ${p.dimensions.height}`, p.size && `${Math.max(1, Math.round(p.size / 1024))} KB`].filter(Boolean).join(' · ')}${p.draft && html` ${tag(['Only in a draft', 'warm'])}`}</p></div>
+<div class="one"><div class="shown"><a href="${p.url}"><img src="${p.url}" alt="${p.uses.find(u => u.figure?.alt)?.figure.alt || p.label}"></a><p class="note">${[p.dimensions && `${p.dimensions.width} × ${p.dimensions.height}`, p.size && `${Math.max(1, Math.round(p.size / 1024))} KB`].filter(Boolean).join(' · ')}${p.draft && html` ${tag(['Only in a draft', 'warm'])}`}</p></div>
 <div>${!p.uses.length ? html`<p>Not used anywhere, so it isn't on the site.</p>${['edit-others', 'publish'].every(x => me.may.includes(x)) && html`<p><a href="/cms/media?show=unused">See every unused picture, to delete some</a></p>`}` : ''}
 ${places.length > 0 && html`<form method="post"><h2>What's said of it</h2><p class="note">This goes in every entry ticked below. One left empty stays as each entry has it. Captions aren't here, because each belongs to its own text.</p>
-${Object.entries(SAID).map(([k, [l, hint]]) => html`<p class="field"><label for="${k}">${l}</label>${k === 'alt' ? html`<textarea id="${k}" name="${k}" rows="3" maxlength="1000" aria-describedby="${k}-hint">${words[k] ?? ''}</textarea>` : html`<input id="${k}" name="${k}" value="${words[k] ?? ''}" maxlength="1000" autocomplete="off" aria-describedby="${k}-hint">`}<span class="note" id="${k}-hint">${hint}</span></p>`)}
-<h2>Where to change it</h2>${p.places.length > most && html`<p>These are the first ${most} of ${p.places.length}.</p>`}<ul class="places">${places.map(u => html`<li><label><input type="checkbox" name="pick" value="${u.sha} ${u.collection}/${u.slug}"${ticked(u) && html` checked`}> <strong>${u.title}</strong></label> <a href="${at(u)}" aria-label="Open ${u.title}">Open</a>${says(u)}</li>`)}</ul>
+${Object.entries(SAID).map(([k, [l, hint]]) => html`<p class="field"><label for="${k}">${l}</label>${k === 'alt' ? html`<textarea id="${k}" name="${k}" rows="3" maxlength="1000" aria-describedby="${k}-hint">${words[k] ?? ''}</textarea>` : html`<input id="${k}" name="${k}" value="${words[k] ?? ''}" maxlength="1000" autocomplete="off" aria-describedby="${k}-hint">`}<span class="note" id="${k}-hint">${hint}${p.mixed.includes(k) && ' They don\'t all say the same now, so this is empty.'}</span></p>`)}
+<h2>Where to change it</h2>${more.length > 0 && html`<p>${first + 1} to ${first + places.length} of ${p.places.length}. ${more.map(([n, l]) => html`<a href="${toPicture(p)}${n > 0 && `?from=${n}`}">${l}</a> `)}</p>`}<ul class="places">${places.map(u => html`<li><label><input type="checkbox" name="pick" value="${u.sha} ${u.collection}/${u.slug}"${ticked(u) && html` checked`}> <strong>${u.title}</strong></label> <a href="${at(u)}" aria-label="Open ${u.title}">Open</a>${says(u)}</li>`)}</ul>
 <p class="note">This changes the site straight away.</p><button>Change the ticked ones</button></form>`}
 ${p.waiting.length > 0 && html`<h2>Waiting on a draft</h2><p>A draft of these is under way. Change what's said there, or here once it's published.</p>${list(p.waiting)}`}
 ${p.others.length > 0 && html`<h2>${places.length ? 'Also used in' : 'Used in'}</h2>${list(p.others)}`}
-${p.bare.length > 0 && html`<h2>Used as a cover, or by its address</h2><p class="note">Nothing is said of it there.</p>${list(p.bare)}`}</div></div>` });
+${p.bare.length > 0 && html`<h2>Used in another way</h2><p class="note">As a cover, in a field, or by its address alone. What's said of it there, if anything, is changed in the entry itself.</p>${list(p.bare)}`}</div></div>` });
 }
 
 export function mediaPage({ me, collections, groups, pictures, ask, error, removed }) {
   const tidy = ask.show === 'unused' && ['edit-others', 'publish'].every(p => me.may.includes(p));
-  const figures = p => p.uses.map(u => u.figure).filter(Boolean), differs = p => ['credit', 'licence', 'source'].some(k => new Set(figures(p).map(f => f[k]).filter(Boolean)).size > 1), flat = s => s.toLowerCase();
+  const figures = p => p.uses.flatMap(u => u.figures), differs = p => ['credit', 'licence', 'source'].some(k => new Set(figures(p).map(f => f[k]).filter(Boolean)).size > 1), flat = s => s.toLowerCase();
   const SHOW = { unused: ['Not used anywhere', p => !p.uses.length], differ: ['Credited differently', differs], alt: ['Missing alt text', p => figures(p).some(f => !f.alt)], credit: ['Missing a credit', p => figures(p).some(f => !f.credit)], draft: ['Only in a draft', p => p.draft] };
   const test = Object.hasOwn(SHOW, ask.show ?? '') ? SHOW[ask.show][1] : () => true, q = flat(ask.q ?? '').trim();
   const shown = pictures.filter(p => test(p) && (!q || flat([p.label, p.name, ...p.uses.map(u => u.title), ...figures(p).flatMap(f => Object.values(f))].join(' ')).includes(q)));
@@ -121,7 +121,7 @@ ${tidy && shown.length > 0 && html`<form method="post" id="tidy" class="tidy"><p
 <ul class="pictures">${shown.map(p => { const f = figures(p)[0]; return html`<li><a class="shot" href="${toPicture(p)}"><img src="${p.url}" alt="${f?.alt || p.label}" loading="lazy"></a><div><h2>${tidy ? html`<label><input type="checkbox" name="pick" value="${p.name}" form="tidy"> ${p.label}</label>` : html`<a href="${toPicture(p)}">${p.label}</a>`}</h2>
 <p class="note">${[p.dimensions && `${p.dimensions.width} × ${p.dimensions.height}`, p.size && `${Math.max(1, Math.round(p.size / 1024))} KB`, f?.credit, f?.licence].filter(Boolean).join(' · ')}</p>
 <p>${p.draft && tag(['Only in a draft', 'warm'])} ${figures(p).some(f => !f.alt) && tag(['No alt text', 'lock'])} ${figures(p).some(f => !f.credit) && tag(['No credit', 'lock'])} ${differs(p) && tag(['Credited differently', 'lock'])}</p>
-${differs(p) && html`<ul class="note">${p.uses.filter(u => u.figure).map(u => html`<li>${u.title}: ${[u.figure.credit, u.figure.licence, u.figure.source].filter(Boolean).join(', ') || 'no credit'}</li>`)}</ul>`}
+${differs(p) && html`<ul class="note">${p.uses.flatMap(u => u.figures.map(f => html`<li>${u.title}: ${[f.credit, f.licence, f.source].filter(Boolean).join(', ') || 'no credit'}</li>`))}</ul>`}
 <p class="note">${p.uses.length ? html`Used in ${p.uses.map((u, i) => html`${i > 0 && ', '}<a href="${at(u)}">${u.title}</a>`)}` : 'Not used anywhere, so it isn\'t on the site'}</p></div></li>`; })}</ul>` });
 }
 

@@ -48,3 +48,17 @@ test('a draft under way is left alone, and an unused picture says so', async () 
   const page = (await ada.get(to)).text; assert.match(page, /Waiting on a draft/); assert.equal(picks(page).length, 0); assert.equal((await send(ada, to, { credit: 'x' }, [pick])).status, 409);
   assert.match((await ada.get('/cms/picture/' + /href="\/cms\/picture\/([^"]*empty-beach[^"]*)"/.exec(media)[1])).text, /Not used anywhere/);
 });
+
+test('words are filled in only where every place says them, so none go from one entry to another unseen', async () => {
+  const { as: { ada }, hub, files, out } = await start('ada'), P = '/uploads/one.png', F = (o = '') => `{figure ${P}${o}}`, art = (t, body, more = '') => `---\ntitle: ${t}\nauthors: [ada]\ntags: [maps]\npublished: 2026-01-01\n${more}---\n\n${body}\n`, at = n => `content/articles/${n}.md`;
+  hub.push({ 'static/uploads/one.png': 'x', [at('zz-pub')]: art('Pub', F()), [at('zz-priv')]: art('Priv', F(' | alt:"The secret boathouse" | credit:"Ann"') + '\n\nHi.\n\n' + F(' | alt:"Another" | caption:"Run `ls`" | credit:"Ann"'), 'visibility: [members]\n') });
+  const page = (await ada.get('/cms/picture/one.png')).text; assert.match(page, /<textarea[^>]*><\/textarea>/); assert.match(page, /all say the same now/); assert.match(page, /The secret boathouse[\s\S]*Another/, 'and each place is shown');
+  assert.equal((await send(ada, '/cms/picture/one.png', { alt: '', credit: '', source: '', licence: 'CC0' }, picks(page))).status, 200); assert.ok(files()[at('zz-pub')].includes(F(' | licence:"CC0"'))); assert.equal(files()[at('zz-priv')].match(/CC0/g).length, 2, 'code in a caption doesn\'t hide a figure');
+  assert.doesNotMatch((await out.get('/articles/zz-pub/')).text, /boathouse/);
+});
+
+test('past twenty, the rest are on the next page', async () => {
+  const { as: { ada }, hub } = await start('ada'); hub.push({ 'static/uploads/one.png': 'x', ...Object.fromEntries(Array.from({ length: 23 }, (_, i) => [`content/articles/zz-${i}.md`, `---\ntitle: Z${i}\nauthors: [ada]\ntags: [maps]\npublished: 2026-01-01\n---\n\n{figure /uploads/one.png | alt:"a"}\n`])) });
+  const one = (await ada.get('/cms/picture/one.png')).text, two = (await ada.get('/cms/picture/one.png?from=20')).text; assert.equal(picks(one).length, 20); assert.match(one, /1 to 20 of 23/); assert.match(one, /href="\/cms\/picture\/one\.png\?from=20"/); assert.equal(picks(two).length, 3); assert.equal(new Set([...picks(one), ...picks(two)]).size, 23);
+  for (const x of ['-5', 'x', '999']) assert.equal(picks((await ada.get('/cms/picture/one.png?from=' + x)).text).length, 20, x);
+});

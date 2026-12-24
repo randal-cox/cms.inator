@@ -9,7 +9,7 @@ import { BUILT_IN, SERIES } from '../content/menu.js';
 import { watchArrivals } from '../content/arrivals.js';
 import { figuresIn, lacking, withWords } from '../content/figure.js';
 import { changeFor } from '../content/quote.js';
-import { combine, combineFields } from '../content/combine.js';
+import { combine, combineFields, undone } from '../content/combine.js';
 import { readPassages, zonesOf } from '../content/passages.js';
 import { readDate } from '../content/dates.js';
 import { keptWork } from './kept-work.js';
@@ -259,8 +259,9 @@ export function mountEntry(root, o) {
   }
   /** Before others see it: save, and point out what looks unfinished. It's the writer's call, and a check that fails is no reason to wait. */
   let checking = false;
+  const merging = () => { if (!article?.mergeView?.isOpen) return false; say('Finish the merge first, or leave it.', 'cms-bad'); return true; };
   async function checked(action, b) {
-    if (saving || checking) return;
+    if (saving || checking || merging()) return;
     checking = true;
     try {
       if (unsaved() && !(await save())) return;
@@ -291,7 +292,7 @@ export function mountEntry(root, o) {
   }
   const previewAt = () => `/cms/preview/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`;
   async function move(action, note) {
-    if (saving) return;
+    if (saving || merging()) return;
     if (action !== 'discard' && noteBox.value.trim()) { notice.hidden = true; notes.open = true; say('Add the note you\'ve started, or clear it, then try again.', 'cms-bad'); noteBox.focus(); return; }   // the page opens again after this
     if (unsaved() && action !== 'discard' && !(await save())) return;   // what's published is what's on the screen
     say(`${MOVES[action]}…`);
@@ -349,18 +350,24 @@ export function mountEntry(root, o) {
     showPictures();
     const now = whole(); if (now === seen) return;
     seen = now;
+    if (joining && now === joining.mine && now !== joining.both) { joining = null; notice.hidden = true; showApart(); }   // undone, in the text's own way
     if (now === base) { store.set(null); say(joining ? 'Not saved yet' : sha ? 'Saved' : ''); return; }
     say(store.set(copyNow()) ? 'Not saved yet (kept in this browser)' : 'Not saved yet');
   }
   const unsaved = () => whole() !== base || !!joining, timer = setInterval(check, 1000);
 
   const copyText = () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'));
-  let inAddress = false, failed = false;
+  let inAddress = false, failed = false, sure = null;
   async function save() {
     if (saving || !mayEdit) return false;
-    if (article?.mergeView?.isOpen) { say('Finish the merge first, or leave it.', 'cms-bad'); return false; }
+    if (merging()) return false;
     if (offered) { say('First restore or discard your earlier work.', 'cms-bad'); offer.querySelector('button').focus(); return false; }
-    const now = whole();
+    const now = whole(); if (now !== seen) check();
+    // What's saved now is said to have the site's changes, and publishing it replaces them. So they have to be there, or the writer has to mean it.
+    if (joining && sure !== now && undone(joining.mine, joining.both, now, { data })) {
+      ask('Some of what came in from the site has been changed or taken out since. Saved like this, that\'s how it will be published.', ['Save it like this', () => { sure = now; notice.hidden = true; save(); }], ['Not yet', () => { notice.hidden = true; heading.focus(); }]);
+      say('Not saved yet'); notice.querySelector('button').focus(); return false;
+    }
     if (now === base && sha && !joining) { say('Nothing has changed since the last save.'); return true; }
     const problems = checkDetails(fieldsFor(o.collection, o.site, values()), values(), (data ? readYaml : readFrontMatter)(parts.frontMatter).editable);
     if (fold && problems.some(p => panel.rows.querySelector(`[data-name="${CSS.escape(p.name)}"]`))) fold.open = true;
@@ -380,7 +387,7 @@ export function mountEntry(root, o) {
       catch (e) {
         // An earlier try may have worked, and only its answer been lost. Then what's saved is what was sent.
         const there = e.conflict && await o.newer?.(to).catch(x => (x.code === 'not-found' ? 'gone' : null));
-        if (there?.text !== now || there.trashed || !there.mayEdit) throw Object.assign(e, { newer: there });
+        if (there?.text !== now || there.trashed || !there.mayEdit || (joining && there.apart)) throw Object.assign(e, { newer: there });
         r = there;
       }
       if (typeof r?.sha !== 'string') throw new Error('The site\'s answer didn\'t arrive whole, so it isn\'t certain this was saved. Your work is still here; save again.');
@@ -401,7 +408,13 @@ export function mountEntry(root, o) {
         return false;
       }
       if (conflict && joining && e.newer?.sha === sha && e.newer.apart) {   // the site moved again. What's here has its last version already, so only the rest is left to bring in
-        apart = { ...e.newer.apart, base: joining.text }; joining = null; conflict = false; failed = true; showApart(`${e.message} Your text is still here. Bring them together once more, then save.`); strayed.querySelector('button').focus(); return false;
+        apart = { ...e.newer.apart, had: joining }; joining = null; conflict = false; failed = true; notice.hidden = true; showApart(`${e.message} Your text is still here. Bring them together once more, then save.`); strayed.querySelector('button').focus(); return false;
+      }
+      if (conflict && joining && e.newer?.sha === sha) {   // it's as it was before, on the site, so there's nothing to take in
+        const { mine, both } = joining, out = combine(both, whole(), mine, { data }).text, on = { ...here(), joining: null, apart: null }; conflict = false; failed = true;
+        ask(`The site has gone back to how it was when this draft was started, so there's nothing to bring in now. ${out === null ? 'What came in is mixed with your changes: look for it, and take it out if it shouldn\'t be here.' : 'What came in is still in your text.'}`,
+          ...(out === null ? [] : [['Take it out again', () => { notice.hidden = true; settle(out, on); heading.focus(); }]]), ['Keep it', () => { notice.hidden = true; settle(whole(), on); heading.focus(); }]);
+        return false;
       }
       const newer = conflict && e.newer, both = newer?.mayEdit && !newer.trashed && newer.sha !== sha ? combine(base, whole(), newer.text, { data }) : null;
       if (conflict) ask(`${e.message} ${both?.text != null ? 'Your changes and theirs are in different places, so they can go together.' : `${both ? `${clashing(both.clash)} ` : ''}${settles(newer, both) ? 'You can settle it here, side by side.' : 'Copy your text, load the newer version, and put your changes in again.'}`}`, ...(both?.text != null ? [['Put both together', () => together(newer)]] : settles(newer, both) ? [['Settle it side by side', () => sideBySide(newer, both)]] : []), ['Copy my text', copyText], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { if (!store.set(copyNow())) { say('This browser won\'t keep your text, so copy it first. Then reload this page.', 'cms-bad'); return; } api.close(); location.reload(); }]);
@@ -422,7 +435,7 @@ export function mountEntry(root, o) {
     return !!both && both.text === null && !!article?.openMerge && !both.clash.unsure && !both.clash.fields.includes('visibility') && ![began, newer.text].some(t => t.includes('\r'));
   }
   /** The two, side by side, for the writer to decide. Their text here changes only when they accept, and nothing is saved until they save. */
-  async function sideBySide(newer, both, began = base, onto = standsOn(newer), again = () => { notice.hidden = false; say('Not saved', 'cms-bad'); notice.querySelector('button')?.focus(); }) {
+  async function sideBySide(newer, both, began = base, onto = standsOn(newer), again = () => { notice.hidden = false; seen = null; say('Not saved', 'cms-bad'); notice.querySelector('button')?.focus(); }) {
     if (saving || article.mergeView?.isOpen) return;
     const mine = whole(), was = here(), now = readFrontMatter(split(mine).frontMatter).values, then = readFrontMatter(split(newer.text).frontMatter).values;
     const says = v => { const s = v === undefined || v === '' || v === null ? 'nothing' : Array.isArray(v) ? v.join(', ') || 'nothing' : v === true ? 'yes' : v === false ? 'no' : String(v); return s.length > 80 ? s.slice(0, 79) + '…' : s; };
@@ -430,20 +443,24 @@ export function mountEntry(root, o) {
     const r = await article.openMerge({ base: split(began).body, theirs: split(newer.text).body, label: onto.joining ? 'the site\'s version' : 'the version saved since', extraItems: both.clash.fields.map(n => ({ id: n, title: `You both changed ${named([n])}`, choices: [{ id: 'mine', label: `Yours: ${says(now[n])}` }, { id: 'theirs', label: `Theirs: ${says(then[n])}` }] })) });
     if (!r?.accepted) { again(); return; }
     // A field may have been changed here since they chose. Then it's what the writer has just typed that counts, and it's said.
-    whole(); let f = combineFields(split(began).frontMatter, parts.frontMatter, split(newer.text).frontMatter, false, taken); const late = f.clash.filter(n => n !== 'visibility');
+    const after = joinFrontMatter({ frontMatter: split(whole()).frontMatter, body: split(mine).body }), typed = readFrontMatter(parts.frontMatter).values;
+    const since = both.clash.fields.filter(n => JSON.stringify(typed[n]) !== JSON.stringify(now[n])); for (const n of since) taken[n] = 'mine';
+    let f = combineFields(split(began).frontMatter, parts.frontMatter, split(newer.text).frontMatter, false, taken); let late = f.clash.filter(n => n !== 'visibility');
     if (!f.unsure && late.length === f.clash.length && late.length) f = combineFields(split(began).frontMatter, parts.frontMatter, split(newer.text).frontMatter, false, { ...taken, ...Object.fromEntries(late.map(n => [n, 'mine'])) });
     if (f.text === undefined) { article.text = split(mine).body; ask(`They can't go together now. ${clashing({ fields: f.clash, unsure: f.unsure })} Your text is as it was.`); showApart(); heading.focus(); return; }
-    const settled = joinFrontMatter({ frontMatter: f.text, body: article.text });
-    settle(settled, onto);
-    offerBack(`It's settled, and not saved yet.${late.length ? ` You both changed ${named(late)}: yours is here.` : ''} Look it over, then save.`, settled, mine, was);
+    const settled = joinFrontMatter({ frontMatter: f.text, body: article.text }); late = [...new Set([...late, ...since])];
+    settle(settled, taking(onto, after));
+    offerBack(`It's settled, and not saved yet.${late.length ? ` You both changed ${named(late)}: yours is here.` : ''} Look it over, then save.`, settled, after, was);
   }
   /** Put a text here, on top of the version it now stands on. */
-  const settle = (text, to) => { ({ sha, base, pr, actions, apart, joining = null } = to); draw(text); showApart(); if (article) arrivals.changed(article.text); seen = null; conflict = false; showPr(); showMoves(); check(); };
+  const settle = (text, to) => { ({ sha, base, pr, actions, apart, joining = null } = to); draw(text); if (joining) joining.both ??= whole(); showApart(); if (article) arrivals.changed(article.text); seen = null; conflict = false; showPr(); showMoves(); check(); };
   function offerBack(message, now, mine, was) {
     ask(message, ['See what they changed', () => open(historyAt(), '_blank', 'noopener')],
       ['Undo', () => { if (saving) return; if (whole() !== now) { say('You\'ve changed it since, so this can\'t be undone.', 'cms-bad'); return; } notice.hidden = true; settle(mine, was); heading.focus(); }]);
     notice.querySelector('button').focus();
   }
+  /** Keep what the text was before the site's changes came in, to know later whether they're still there. */
+  const taking = (onto, mine) => (onto.joining ? { ...onto, joining: { ...onto.joining, mine } } : onto);
   const here = () => ({ sha, base, pr, actions, apart, joining }), standsOn = newer => ({ sha: newer.sha, base: newer.text, pr: newer.pr, actions: newer.actions ?? actions, apart: newer.apart ?? null });
   /** The site's version was changed outside this draft since it began, on GitHub or by a change to many entries. It can't be published until it has both. */
   function showApart(why = '') {
@@ -455,16 +472,18 @@ export function mountEntry(root, o) {
   function bringIn() {
     if (saving || article?.mergeView?.isOpen) return;
     if (offered) { say('First restore or discard your earlier work.', 'cms-bad'); offer.querySelector('button').focus(); return; }
-    const both = combine(apart.base, whole(), apart.text, { data }), onto = { ...here(), joining: apart }, again = () => { showApart(); check(); strayed.querySelector('button').focus(); };
-    if (both.text !== null) together(apart, apart.base, onto);
-    else if (settles(apart, both, apart.base)) sideBySide(apart, both, apart.base, onto, again);
+    // If the text still has all of an earlier version of the site's, only what's changed there since is left to bring in.
+    const { had } = apart, began = had && !undone(had.mine, had.both, whole(), { data }) ? had.text : apart.base;
+    const both = combine(began, whole(), apart.text, { data }), onto = { ...here(), joining: apart }, again = () => { showApart(); seen = null; check(); strayed.querySelector('button').focus(); };
+    if (both.text !== null) together(apart, began, onto);
+    else if (settles(apart, both, began)) sideBySide(apart, both, began, onto, again);
     else { showApart(`${clashing(both.clash).replaceAll('You both changed', 'Both changed').replace('that you didn\'t', 'that they didn\'t')} Copy your changes, discard this draft, and make them again on what's on the site now.`); strayed.querySelector('button').focus(); }
   }
   /** Theirs and mine as one text, on top of what's saved now. Nothing is saved until the writer has looked, and does it. */
   function together(newer, began = base, onto = standsOn(newer)) {
     if (saving) return;
     const mine = whole(), was = here(), r = combine(began, mine, newer.text, { data }); if (r.text === null) { ask(`They can't go together now. ${clashing(r.clash)}`); return; }
-    settle(r.text, onto);
+    settle(r.text, taking(onto, mine));
     const what = [r.theirs.fields.length && named(r.theirs.fields), r.theirs.places && `the text, in ${r.theirs.places === 1 ? 'one place' : `${r.theirs.places} places`}`].filter(Boolean).join(', and ');
     offerBack(`Both are here now, and not saved yet. ${onto.joining ? 'On the site, someone' : 'They'} changed ${what || 'nothing you hadn\'t'}. Look it over, then save.`, r.text, mine, was);
   }
@@ -498,7 +517,7 @@ export function mountEntry(root, o) {
   }
 
   const onKey = e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
-  const onLeave = e => { if (mayEdit && unsaved()) { check(); e.preventDefault(); } else if (noteBox.value.trim() || notice.querySelector('#cms-why')?.value.trim()) e.preventDefault(); };
+  const onLeave = e => { if (mayEdit && (unsaved() || article?.mergeView?.isOpen)) { check(); e.preventDefault(); } else if (noteBox.value.trim() || notice.querySelector('#cms-why')?.value.trim()) e.preventDefault(); };
   const api = { get text() { return whole(); }, get dirty() { return unsaved(); }, get title() { return titled(); }, save,
     close() { clearInterval(timer); removeEventListener('beforeunload', onLeave); document.removeEventListener('keydown', onKey); } };
 

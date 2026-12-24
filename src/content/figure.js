@@ -66,7 +66,7 @@ export const lacking = (text, src, words) => LASTING.filter(k => words?.[k] && f
 export function sayOf(text, src, words, skip = []) {
   const changes = []; let left = 0, shown = 0;
   const out = text.replace(FIGURE, (line, inside, at) => {
-    if (skip.some(([a, z]) => at < z && at + line.length > a) || readFigure(inside).src !== src) return line;
+    if (skip.some(([a, z]) => at >= a && at < z) || readFigure(inside).src !== src) return line;
     shown++; const was = readFigure(inside), parts = split(inside), mine = [];
     for (const k of LASTING) if (words[k] && was[k] !== words[k]) {
       const i = parts.findIndex((p, n) => n && p.startsWith(`${k}:`)), said = `${k}:${quoted(words[k])}`;
