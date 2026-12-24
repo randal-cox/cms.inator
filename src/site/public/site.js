@@ -28,14 +28,16 @@ if ('keep' in document.body.dataset) for (const ref of document.querySelectorAll
 
 /** Suggesting a change to this page, for anyone signed in. Select some words, or type them in. */
 function suggesting(at, main, named) {
-  let picked = '';
+  let picked = '', asked = null;
+  /** Words as they're compared: whatever their spacing and quote marks. */
+  const plain = s => s.replace(/\s+/g, '').replace(/[‘’]/g, '\'').replace(/[“”]/g, '"');
   const area = (id, label, rows) => { const box = make('textarea', { id, rows, maxLength: 2000 }), name = make('label', { textContent: label }); name.htmlFor = id; return [box, make('p', {}, name, box)]; };
   const [quote, q] = area('suggest-quote', 'What it says now', 3), [text, t] = area('suggest-text', 'What it should say', 3), [why, w] = area('suggest-why', 'Why (optional)', 2);
   const said = make('p', {}), send = make('button', { textContent: 'Send' }), close = make('button', { type: 'button', textContent: 'Cancel' }), form = make('form', {}, q, t, w, make('p', { className: 'by', textContent: 'The people who can edit this page will see it, with your name.' }), said, make('p', { className: 'keeping' }, send, ' ', close));
   const title = make('h2', { id: 'suggest-title', textContent: 'Suggest an edit' }), box = make('dialog', { className: 'suggest' }, title, form); box.setAttribute('aria-labelledby', 'suggest-title'); said.setAttribute('role', 'alert'); quote.required = true;
   const nameless = make('p', {}, 'First ', make('a', { href: '/you/', textContent: 'add your name' }), ', so the people who can edit this page know who wrote. Then come back here.'), enough = make('button', { type: 'button', textContent: 'Close' });
   enough.addEventListener('click', () => box.close()); if (!named) box.append(nameless, enough);
-  const start = words => { if (!named) { form.hidden = true; box.showModal(); return; } quote.value = text.value = words; why.value = said.textContent = ''; form.hidden = false; box.querySelector('.sent')?.remove(); box.showModal(); (words ? text : quote).focus(); };
+  const start = words => { if (!named) { form.hidden = true; box.showModal(); return; } quote.value = text.value = words; why.value = said.textContent = ''; asked = null; form.hidden = false; box.querySelector('.sent')?.remove(); box.showModal(); (words ? text : quote).focus(); };
   const pill = make('button', { type: 'button', className: 'edit pick', textContent: 'Suggest an edit', hidden: true }), always = make('button', { type: 'button', className: 'save', textContent: 'Suggest an edit' });
   document.addEventListener('selectionchange', () => { if (box.open) return; const s = getSelection(), words = s.toString().trim(); pill.hidden = !words || words.length > 2000 || !main.contains(s.anchorNode) || !main.contains(s.focusNode); if (!pill.hidden) picked = words; });
   pill.addEventListener('pointerdown', e => e.preventDefault());   // or the words would no longer be selected
@@ -43,7 +45,10 @@ function suggesting(at, main, named) {
   quote.addEventListener('change', () => { if (!text.value) text.value = quote.value; });
   close.addEventListener('click', () => box.close());
   form.addEventListener('submit', async e => {
-    e.preventDefault(); if (send.disabled) return; send.disabled = true; said.textContent = '';
+    e.preventDefault(); if (send.disabled) return;
+    // Words that aren't here are no use to whoever gets this. It's asked once, since the page may have changed, or be shown in a way this can't tell.
+    if (asked !== quote.value && !plain(main.textContent).includes(plain(quote.value))) { asked = quote.value; said.textContent = 'Those words aren\'t on this page as you\'ve written them. Check "What it says now", or press Send again to send it as it is.'; quote.focus(); return; }
+    send.disabled = true; said.textContent = '';
     const r = await fetch(`/cms/api/entry/${at.split('/').map(encodeURIComponent).join('/')}/suggest`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ quote: quote.value, text: text.value, why: why.value }) }).then(async r => ({ ok: r.ok, ...await r.json() })).catch(() => ({ error: 'That didn\'t arrive. Check your connection, then try again.' }));
     send.disabled = false; if (!r.ok) { said.textContent = r.error; return; }
     const done = make('button', { type: 'button', textContent: 'Close' }); done.addEventListener('click', () => box.close());

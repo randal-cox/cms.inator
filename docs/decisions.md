@@ -590,6 +590,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 248. **In the review queue, something new shows its headings as headings.** The rest is as it's written; Preview shows the finished page. A text
     with a block of code in it is left as written, since `#` can mean something else there.
 
+249. **The editor's top bar stays in sight while you write,** so Save and whether it's saved are always there. On a phone, or in a very short window, it
+    scrolls away, since it would take too much of the screen.
+250. **Signing out is on every one of a person's own pages,** and those pages speak of writing only to those who write.
+251. **A reader who suggests a change to words that aren't on the page is asked about it first.** They can still send it. The page asks, not the server.
+
 ## Still open
 
 

@@ -3,6 +3,8 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 #cms { display: flex; flex-direction: column; gap: .75rem; padding: .75rem; box-sizing: border-box; min-height: 100vh; }
 #cms > p { margin: 3rem auto; max-width: 34rem; }
 .di-editor.cms-entry { display: block; height: auto; min-height: 0; overflow: visible; border-width: 1px; border-color: var(--di-line); background: var(--di-surface); position: relative; z-index: 6; }
+.di-editor.cms-top { z-index: 7; margin-bottom: -.75rem; border-bottom: 0; border-radius: 10px 10px 0 0; } .cms-top + .di-editor.cms-entry { border-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; }
+@media (min-width: 48rem) and (min-height: 34rem) { .di-editor.cms-top { position: sticky; top: 0; } html { scroll-padding-top: 5rem; } }
 .cms-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .5rem .9rem; border-bottom: 1px solid var(--di-line); }
 .cms-bar a { color: var(--di-accent); padding: .1rem 0; } .cms-entry summary { padding: .15rem 0; }
 .di-prop-value:has(> .cms-upload) { flex-flow: row wrap; align-items: center; gap: .3rem .5rem; } .di-prop-value:has(> .cms-upload) > p { flex: 1 1 100%; }
@@ -19,7 +21,9 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 .cms-access { margin-top: .4rem; font-size: .85rem; } .cms-access summary { cursor: pointer; color: var(--di-muted); font-weight: 600; } .cms-access p { margin: .3rem 0; }
 .cms-pr { display: flex; gap: 1rem; }
 .di-editor .cms-kind { font: inherit; font-weight: 600; margin: 0; }
-.cms-status { margin-left: auto; text-align: right; color: var(--di-muted); font-size: .85rem; }
+.cms-status { margin-left: auto; text-align: right; color: var(--di-muted); font-size: .85rem; line-height: 1.25; }
+/* What it says wraps in its own place, so the buttons don't move as it changes. */
+@media (min-width: 48rem) { .cms-status { flex: 1 1 7rem; min-width: 0; } }
 .cms-bad { color: var(--di-error); font-weight: 600; }
 :is(.cms-notice, .cms-apart) { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem .9rem; background: var(--di-warn-bg); color: var(--di-warn-ink); border-bottom: 2px solid var(--di-warn-line); }
 :is(.cms-notice, .cms-apart)[hidden] { display: none; }

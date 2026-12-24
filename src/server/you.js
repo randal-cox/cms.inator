@@ -19,7 +19,7 @@ const addressFor = tab => (tab ? `/you/${tab}/` : '/you/');
 export function youPage({ tab, me, error, ...o }) {
   const [, label] = TABS.find(([t]) => t === tab), body = VIEWS[tab || 'profile']({ me, ...o });
   return page(label, html`<a class="skip" href="#tab">Skip to the page</a><nav class="tabs" aria-label="You">${me ? html`<p><strong>${me.person.name || 'You'}</strong></p>` : html`<p><a href="/account/sign-in?to=${addressFor(tab)}">Sign in</a></p>`}
-<ul>${TABS.filter(([t]) => me || !needsAccount(t)).map(([t, l]) => html`<li><a href="${addressFor(t)}"${t === tab && html` aria-current="page"`}>${l}</a></li>`)}</ul><p><a href="/">Back to the site</a></p></nav>
+<ul>${TABS.filter(([t]) => me || !needsAccount(t)).map(([t, l]) => html`<li><a href="${addressFor(t)}"${t === tab && html` aria-current="page"`}>${l}</a></li>`)}</ul><p><a href="/">Back to the site</a></p>${me && html`<form method="post" action="/account/sign-out"><button>Sign out</button></form>`}</nav>
 <div class="tab" id="tab" tabindex="-1"><h1>${label}</h1>${problem(error)}${body}</div>`, { you: true });
 }
 
@@ -28,7 +28,7 @@ const STATES = { waiting: 'Waiting', used: 'Taken up, and not on the site yet', 
 const VIEWS = {
   profile: ({ me, byline }) => html`<p>${me.person.name ? html`Signed in as <strong>${me.person.name}</strong>.` : 'You\'re signed in. Add your name so others know who you are.'}</p>
 <form method="post" action="/account/name"><label for="name">Name</label><input id="name" name="name" autocomplete="name" maxlength="100" value="${me.person.name}" required> <button>Save name</button></form>
-<p class="note">Your edits carry this name. Your email address isn't shown to readers or other writers, only to the people who run the site.</p>
+<p class="note">${me.may.includes('open-drafts') ? 'Your edits carry' : 'Changes you suggest carry'} this name. Your email address isn't shown to readers or other writers, only to the people who run the site.</p>
 ${byline && html`<h2>Your page</h2><p>${byline.address ? html`<a href="${byline.address}">${byline.title}</a>` : byline.title}${byline.edit && html` · <a href="${byline.edit}">Edit it</a>`}</p>`}`,
 
   roles: ({ me, groups }) => html`${me.groups.length ? html`<ul class="plain">${me.groups.map(id => { const g = groups.get(id), through = me.granted.includes(id) ? [] : me.granted.filter(x => groups.expand([x]).includes(id)); return html`<li><strong>${g.label}</strong>${through.length > 0 && html` <span class="note">through ${through.map(x => groups.get(x).label).join(', ')}</span>`}<br>${g.description}${g.gate && html` <a href="${g.gate}">Open its private area</a>`}</li>`; })}</ul>` : html`<p>You're not in any groups yet.</p>`}
@@ -65,13 +65,13 @@ ${s.state === 'waiting' && html`<form method="post" action="/account/withdraw">$
 <p class="note">They have a draft's title and who did what, never its text. If only some people may read it, they leave out the title too.</p>`;
   },
 
-  access: ({ methods, providers, sessions, kept = 0 }) => html`<h2>Ways to sign in</h2><ul class="plain">${methods.map(m => html`<li class="row"><span>${m.provider === 'email' ? 'Email' : providers.find(p => p.id === m.provider)?.label ?? m.provider}: ${m.label}</span>
+  access: ({ me, methods, providers, sessions, kept = 0 }) => html`<h2>Ways to sign in</h2><ul class="plain">${methods.map(m => html`<li class="row"><span>${m.provider === 'email' ? 'Email' : providers.find(p => p.id === m.provider)?.label ?? m.provider}: ${m.label}</span>
 ${m.provider === 'email' && methods.filter(x => x.provider === 'email').length === 1 ? html`<span class="note">Your way back in, so it stays</span>` : html`<form method="post" action="/account/remove-method">${hidden('provider', m.provider)}${hidden('subject', m.subject)}<button aria-label="Remove ${m.label}">Remove</button></form>`}</li>`)}</ul>
 <form method="post" action="/account/email">${hidden('link', '1')}${hidden('to', '/you/access/')}<label for="email">Add an email address</label><input id="email" name="email" type="email" required> <button>Send a code</button></form>
 <div class="row">${providers.map(p => html`<form method="post" action="/account/with/${p.id}">${hidden('link', '1')}${hidden('to', '/you/access/')}<button>Add ${p.label}</button></form>`)}</div>
 <h2>Where you're signed in</h2><ul class="plain">${sessions.map(s => html`<li>${s.here ? html`<strong>This browser</strong>` : 'Another browser'}, since ${when(s.created_at)}. <span class="note">Ends ${when(s.expires_at)}.</span></li>`)}</ul>
-<div class="row"><form method="post" action="/account/sign-out"><button>Sign out</button></form><form method="post" action="/account/sign-out">${hidden('everywhere', '1')}<button>Sign out everywhere</button></form></div>
+<form method="post" action="/account/sign-out">${hidden('everywhere', '1')}<button>Sign out everywhere</button></form>
 <h2>What we keep about you</h2><p>Your name, the ways you sign in, your roles and when they changed, where you're signed in, the notes you've written on drafts, the changes you've suggested, the lists you've saved, which emails you've turned off, and what you've published or changed here. <a href="/you/data.json" download="about-me.json">Download it all</a>, or <a href="/account/close">close your account</a>.</p>
-<h2>Versions of what you write</h2><p>While you work on an article, versions of its text are kept on this site, even before you save. In the CMS, only you can see them, under File, then Versions. The automatic ones go after ${KEEP.auto} days, and the ones made when you save after ${KEEP.other}. One you've named stays until you delete it.${kept > 0 && html` You have ${kept} now; the download lists them, without their text.`}</p>
+${(me.may.includes('open-drafts') || kept > 0) && html`<h2>Versions of what you write</h2><p>While you work on an article, versions of its text are kept on this site, even before you save. In the CMS, only you can see them, under File, then Versions. The automatic ones go after ${KEEP.auto} days, and the ones made when you save after ${KEEP.other}. One you've named stays until you delete it.${kept > 0 && html` You have ${kept} now; the download lists them, without their text.`}</p>`}
 ${kept > 0 && html`<form method="post" action="/account/forget-versions"><label><input type="checkbox" name="sure" value="1" required> Delete all of them, for good. What you've saved to an article isn't touched.</label> <button>Delete my versions</button></form>`}`
 };

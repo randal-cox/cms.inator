@@ -216,7 +216,8 @@ export function mountEntry(root, o) {
       el('p', { class: 'cms-only-for' }, el('label', { for: 'cms-only' }, 'For'), who, add), sample));
   }
   if (access) asides.append(access);
-  root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, strayed, notice, notes, asked, fields), text);
+  // The bar, and anything it has to say, stays in sight while the text is scrolled.
+  root.replaceChildren(el('div', { class: 'di-editor cms-entry cms-top' }, bar, strayed, notice), el('div', { class: 'di-editor cms-entry' }, notes, asked, fields), text);
 
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
   // The moves this person may make with it, as the server said. It asks itself again when one is pressed.

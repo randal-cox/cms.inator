@@ -66,3 +66,11 @@ const c = newBrowser(site); await c.signIn('colin@example.org'); const at = '/cm
   const code = await read(top + '```\na\n\n# not a heading\n```\n'); assert.match(code, /# not a heading/); assert.doesNotMatch(code, /<h3>/);
   assert.match((await b.get('/cms/content/articles')).text, /Tick some to change them together/);
 });
+
+test('a member\'s own pages speak of what they can do, and signing out is on each', async () => {
+  const site = await startDemo({ origin: ORIGIN }), mia = newBrowser(site), colin = newBrowser(site); await mia.signIn('mia@example.org'); await colin.signIn('colin@example.org');
+  for (const p of ['', 'reading/', 'roles/', 'access/']) assert.match((await mia.get('/you/' + p)).text, /action="\/account\/sign-out"><button>Sign out<\/button>/, p);
+  assert.match((await mia.get('/you/')).text, /Changes you suggest carry this name/); assert.match((await colin.get('/you/')).text, /Your edits carry this name/);
+  assert.doesNotMatch((await mia.get('/you/access/')).text, /Versions of what you write/); assert.match((await colin.get('/you/access/')).text, /Versions of what you write/);
+  assert.doesNotMatch((await newBrowser(site).get('/you/reading/')).text, /Sign out/);
+});
