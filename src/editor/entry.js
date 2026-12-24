@@ -208,7 +208,7 @@ export function mountEntry(root, o) {
 
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
   // The moves this person may make with it, as the server said. It asks itself again when one is pressed.
-  const MOVES = { submit: 'Send for review', approve: 'Approve', return: 'Back to draft', publish: 'Publish', discard: 'Discard draft', unpublish: 'Take off the site', republish: 'Put back on the site', rename: 'Change address…', trash: 'Move to trash', untrash: 'Take out of the trash' }, MORE = ['unpublish', 'rename', 'trash'], CHECKED = ['submit', 'approve', 'publish'];
+  const MOVES = { submit: 'Send for review', approve: 'Approve', return: 'Back to draft', publish: 'Publish', discard: 'Discard draft', unpublish: 'Take off the site', republish: 'Put back on the site', rename: 'Change address…', combine: 'Combine with another…', trash: 'Move to trash', untrash: 'Take out of the trash' }, MORE = ['unpublish', 'rename', 'combine', 'trash'], CHECKED = ['submit', 'approve', 'publish'];
   const DONE = { submit: 'Sent for review', approve: 'Approved', return: 'Sent back to draft', publish: 'Published', discard: 'Draft discarded', unpublish: 'Taken off the site', republish: 'Back on the site', untrash: 'Out of the trash' };
   const ASKS = { discard: 'Set this draft aside? The site stays as it is.', unpublish: 'Take this off the site? You can put it back whenever you like.', trash: 'Move this to the trash? It comes off the site, and keeps its history. You can take it out again.' };
   const moves = el('span', { class: 'cms-moves' });
@@ -218,7 +218,7 @@ export function mountEntry(root, o) {
     const button = a => {
       const b = el('button', { type: 'button', class: a === 'publish' ? 'cms-publish' : null }, MOVES[a]);
       if (a === 'return' && o.mayNote) { b.addEventListener('click', () => askWhy(b)); return b; }
-      b.addEventListener('click', () => { const menu = b.closest('details'); if (menu) menu.open = false; if (a === 'rename') location.href = `/cms/rename/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`; else if (ASKS[a]) { ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => back(b)]); [...notice.querySelectorAll('button')].at(-1).focus(); } else if (CHECKED.includes(a)) checked(a, b); else move(a); });
+      b.addEventListener('click', () => { const menu = b.closest('details'); if (menu) menu.open = false; if (a === 'rename' || a === 'combine') location.href = `/cms/${a}/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`; else if (ASKS[a]) { ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => back(b)]); [...notice.querySelectorAll('button')].at(-1).focus(); } else if (CHECKED.includes(a)) checked(a, b); else move(a); });
       return b;
     };
     const more = list.filter(a => MORE.includes(a));

@@ -10,6 +10,8 @@ import { buildSite, inTrash, standing } from '../site/build.js';
 import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddress, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { tangled } from '../content/tangled.js';
+import { countWords } from '../../vendor/draft-inator/editor/words.js';
+import { alike } from '../content/alike.js';
 import { hasWordsOf } from '../content/leaks.js';
 import { LASTING, figuresIn } from '../content/figure.js';
 import { acceptText, creditText } from '../content/credit.js';
@@ -70,7 +72,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     if (!may('publish') || !of.fields.some(f => f.name === 'draft')) return [];
     if (trashed) return ['untrash'];
     // Accounts point at people's pages by name, so those keep theirs.
-    return onSite ? [onSite === 'off' ? 'republish' : 'unpublish', of.address && of.name !== site.people && 'rename', 'trash'].filter(Boolean) : [];
+    return onSite ? [onSite === 'off' ? 'republish' : 'unpublish', of.address && of.name !== site.people && 'rename', of.part === 'tags' && 'combine', 'trash'].filter(Boolean) : [];
   }
 
   /** Who may read an entry, and who may change it, in words. */
@@ -90,7 +92,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
   }
 
   /**
-   * Submit, approve, return, publish, discard, unpublish, republish, trash, untrash, or rename (to `to`). `sha` is the version the person was looking at.
+   * Submit, approve, return, publish, discard, unpublish, republish, trash, untrash, rename (to `to`), or combine (into `to`). `sha` is the version the person was looking at.
    * Publishing needs `publish` and the right to edit this entry, so a role with only the first publishes only its own.
    */
   async function act(me, name, slug, { action, sha, to, note }) {
@@ -109,6 +111,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
         if (said) await notes.add(at, { person: me.person.id, text: said, action }); }
       else if (action === 'discard') await repository.discard(at);
       else if (action === 'rename') { await rename(me, at, seen, to); slug = to; }
+      else if (action === 'combine') await combine(me, at, { seen, all }, to);
       else {
         // Published without a date: it's today's. Taken off, or put back: a small change of its own, in the history like any other.
         const today = new Date(clock()).toISOString().slice(0, 10), values = fieldsOf(at.of, seen.text);
@@ -119,7 +122,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     // It's done by now, so nothing that goes wrong here may say it wasn't.
     if (kept && action === 'rename') await kept.moved(at, slug).catch(e => console.error('cms.inator: kept versions weren\'t moved to the new address:', e?.message));
     if (suggestions && ['publish', 'discard', 'rename'].includes(action)) await (action === 'publish' ? suggestions.published(at) : action === 'discard' ? suggestions.discarded(at) : suggestions.moved(at, slug)).catch(e => console.error('cms.inator: suggestions weren\'t brought up to date:', action, e?.message));
-    await noted(me, action, name, slug, action === 'rename' ? from : '', ['approve', 'return', 'publish'].includes(action) ? decided : null);
+    await noted(me, action, name, slug, action === 'rename' ? from : action === 'combine' ? to : '', ['approve', 'return', 'publish'].includes(action) ? decided : null);
     const after = await open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
     await tell(me, action, at, all, { after, noted: !!said });
     return after;
@@ -280,6 +283,34 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       others: uses.map(u => ({ path: u.path, sha: u.sha, text: withFields(u.of, u.text, swapped(u.of, u.text, at.of, at.slug, to)) })), message: `Move ${at.of.one.toLowerCase()} "${at.slug}" to "${to}"`, author: { name: me.person.name, email: authorEmail(me.person.id) } });
   }
 
+  /**
+   * Make two tags one. Everything that uses this one uses `to` instead, its addresses send readers there, and its own page goes to the
+   * trash, so its words can still be read. All of it or none, in one step.
+   */
+  async function combine(me, at, { seen, all }, to) {
+    if (!me.person.name) throw new Refused('Add your name on your account page first, so your edits carry it.', 403);
+    const one = at.of.one.toLowerCase();
+    if (typeof to !== 'string' || !to) throw new Refused(`Choose the ${one} to combine it with.`);
+    if (to === at.slug) throw new Refused(`Choose another ${one}: that's the same one.`);
+    const other = await look(me, at.collection, to).catch(e => { if (e instanceof Refused && e.status === 404) throw new Refused(`There's no such ${one}. Choose another.`, 404); throw e; });
+    const into = other.seen, whom = v => { const { kind, groups: g } = visibilityOf(v.at(-1).entry); return JSON.stringify([kind, [...g ?? []].sort()]); };
+    if (!into.mayEdit) throw new Refused(`You can't change the ${one} you chose. Ask an editor.`, 403);
+    if (into.draft) throw new Refused(`The ${one} you chose has a draft waiting. Publish or discard it first.`, 409);
+    if (into.onSite !== 'published' || !into.actions.includes('combine')) throw new Refused(`The ${one} you chose isn't on the site. Put it there first, or choose another.`, 409);
+    // An old address is said in public, and a change of tag shows an entry on another page: neither may happen across audiences.
+    if (whom(all) !== whom(other.all)) throw new Refused(`These two aren't for the same readers. Give them the same audience first.`, 409);
+    const { uses, problem } = await usesOf(me, at.of, at.slug, 'it can\'t be combined'); if (problem) throw new Refused(problem, 409);
+    const next = locate(at.collection, to), mine = readEntry(at.of, seen.text), theirs = readEntry(at.of, into.text);
+    if ([mine, theirs].some(e => e.unreadable.includes('formerly'))) throw new Refused('Old addresses ("formerly") are written in a way that can\'t be read here. Change them on GitHub.');
+    const old = e => [].concat(e.values.formerly ?? []).map(String), was = [...new Set([...old(theirs), ...(seen.onSite === 'published' ? [...old(mine), at.slug] : [])])].filter(s => s !== to);
+    // If the one that stays names the one that goes, that would leave it naming itself.
+    const related = Object.fromEntries(Object.entries(swapped(at.of, into.text, at.of, at.slug, to)).map(([f, v]) => [f, Array.isArray(v) && v.some(s => s !== to) ? v.filter(s => s !== to) : undefined]));
+    await repository.together({ name: `combine-${at.slug}-${seen.sha.slice(0, 12)}`, message: `Combine ${one} "${at.slug}" into "${to}"`, author: { name: me.person.name, email: authorEmail(me.person.id) }, free: [at, next], files: [
+      { path: at.path, sha: seen.sha, text: withFields(at.of, seen.text, { draft: true, trashed: new Date(clock()).toISOString().slice(0, 10), ...(seen.onSite === 'published' && old(mine).length && { formerly: undefined }) }) },
+      { path: next.path, sha: into.sha, text: withFields(at.of, into.text, { ...related, ...(was.length && { formerly: was }) }) },
+      ...uses.filter(u => u.path !== next.path).map(u => ({ path: u.path, sha: u.sha, text: withFields(u.of, u.text, swapped(u.of, u.text, at.of, at.slug, to)) }))].filter((f, i) => i !== 1 || f.text !== into.text) });
+  }
+
   const relations = (c, to) => c.fields.filter(f => f.widget === 'relation' && f.collection === to.name).map(f => f.name);
   /** An entry's relations to `to` with one address changed for another. {} if it doesn't name it. */
   function swapped(of, text, to, slug, next) {
@@ -311,11 +342,20 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     const texts = await repository.texts(known); return known.map((d, i) => ({ ...d, text: texts[i] }));
   }
 
+  /** For the page that combines two tags: the others to choose from, those that look the same first, what uses this one, and how much it says. */
+  async function combining(me, name, slug) {
+    const at = locate(name, slug), all = (await list(me)).filter(e => e.collection === name && !e.trashed), self = all.find(e => e.slug === slug), called = e => String(e.values.title ?? e.values.name ?? e.slug);
+    if (!self) throw new Refused('There\'s no such entry.', 404);
+    const like = new Set((alike(all, called).find(g => g.includes(self)) ?? []).map(e => e.slug)), whom = e => JSON.stringify([e.visibility, [...e.groups ?? []].sort()]);
+    const choices = all.filter(e => e !== self && e.onSite === 'published' && e.mayEdit && !e.draft && whom(e) === whom(self)).map(e => ({ slug: e.slug, title: called(e), like: like.has(e.slug) })).sort((a, b) => b.like - a.like || a.title.localeCompare(b.title));
+    return { ...(await renaming(me, name, slug, 'it can\'t be combined')), title: called(self), choices, words: at.of.kind === 'data' ? 0 : countWords(splitFrontMatter(self.text).body) };
+  }
+
   /**
    * What names this entry in a relation, and so has to change along with its address: `uses`. `problem` says why it can't:
    * one this person may not change, one that can't be read, or a draft that would be left naming the old address.
    */
-  async function usesOf(me, of, slug) {
+  async function usesOf(me, of, slug, so = 'its address can\'t change') {
     const uses = [], stuck = new Set(), self = e => e.of === of && e.slug === slug, titled = e => { const { values } = readEntry(e.of, e.text); return String(values.title ?? values.name ?? e.slug); };
     const count = (n, one, many) => (n === 1 ? one : `${n} ${many}`);
     let unread = 0, closed = 0;
@@ -330,15 +370,15 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     for (const [i, e] of drafts.entries()) {
       stuck.add(versions(e, { published: published[i], draft: true, text: e.text }).every(v => mayOpen(me, v)) ? `"${titled(e)}"` : 'one you can\'t open');
     }
-    const problem = closed ? `${count(closed, 'An entry that uses this isn\'t', 'entries that use this aren\'t')} yours to change, so its address can't change. Ask an editor.`
+    const problem = closed ? `${count(closed, 'An entry that uses this isn\'t', 'entries that use this aren\'t')} yours to change, so ${so}. Ask an editor.`
       : unread ? `${count(unread, 'An entry names', 'entries name')} this in a way that can't be changed here. Change ${unread === 1 ? 'it' : 'them'} on GitHub first.`
       : stuck.size ? `A draft is waiting that uses this, or changes something that does: ${[...stuck].join(', ')}. Publish or discard ${stuck.size === 1 ? 'it' : 'them'} first.` : null;
     return { uses, problem };
   }
-  /** What changing an entry's address would change besides: { others: titles, problem }. For someone who may do it. */
-  async function renaming(me, name, slug) {
+  /** What changing an entry's address, or combining it, would change besides: { others: titles, problem }. For someone who may do it. */
+  async function renaming(me, name, slug, so) {
     const at = locate(name, slug); await open(me, name, slug);
-    const { uses, problem } = await usesOf(me, at.of, slug);
+    const { uses, problem } = await usesOf(me, at.of, slug, so);
     return { others: uses.map(u => ({ collection: u.of.name, slug: u.slug, title: u.title })), problem };
   }
 
@@ -731,5 +771,5 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     return { me: { person: me.person, may: me.may }, notes: !!notes, versions: !!kept, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft, ...told(p) })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address, part, dates }) => ({ name, label, one, kind, fields, create, address, part, dates, preview: !!render && previewable({ name, address }) })) };
   }
-  return { suggest, decline, suggested, withdraw, open, renaming, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, ownList, ownVersion, ownAdd, ownChange, list, reach, describe, collections };
+  return { suggest, decline, suggested, withdraw, open, renaming, combining, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, ownList, ownVersion, ownAdd, ownChange, list, reach, describe, collections };
 }

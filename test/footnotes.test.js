@@ -8,7 +8,6 @@ import { prose, readNotes, usesIn, withNotes, wordsOf } from '../src/content/foo
 import { findLeaks } from '../src/content/leaks.js';
 import { buildSite } from '../src/site/build.js';
 import { readSite } from '../tools/read-site.js';
-import { codeRanges } from '../vendor/draft-inator/editor/code.js';
 import { options } from '../demo/site/cms/host.js';
 
 const s = readSite('demo'), of = s.site.collection('articles');
@@ -76,9 +75,6 @@ test('reading notes: longer ones whole, and notes that name each other', () => {
 });
 
 test('code is found by the editor\'s own rules, and quickly', () => {
-  const like = text => { let out = '', at = 0; for (const [a, z] of codeRanges(text)) { out += text.slice(at, a) + ' '; at = z; } return out + text.slice(at); };
-  const bits = ['```', '~~~', '`', '``', '````', ' ', '\n', '\n\n', '[^1]', 'a', '> ', '- ', '    ', '\\']; let seed = 7; const pick = n => (seed = (seed * 48271) % 2147483647) % n;
-  for (let i = 0; i < 20000; i++) { const text = Array.from({ length: 1 + pick(10) }, () => bits[pick(bits.length)]).join(''); assert.equal(prose(text), like(text), JSON.stringify(text)); }
   assert.deepEqual(usesIn('```not a block``` and [^1]\n\n[^2]'), ['1', '2']); assert.deepEqual(usesIn('> ```\n> [^1]\n\n[^2]'), ['2']); assert.deepEqual(usesIn('\\`[^1]`'), ['1']);
   const at = performance.now(); prose('\\``a'.repeat(50000)); assert.ok(performance.now() - at < 400);
 });

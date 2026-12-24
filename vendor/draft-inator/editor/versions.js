@@ -618,6 +618,65 @@ export function versionSender({ store, getText = () => null, sitting = () => nul
   };
 }
 
+// ---------- Set aside: a kept draft becomes a version ----------
+
+/** How long Set aside waits for the store before saying it is still waiting (ms). */
+export const SET_ASIDE_SLOW = 3000;
+
+/**
+ * Set aside the recovery banner's kept draft as a version, and always answer. The version waits its turn behind
+ * any earlier ones (one add at a time, versionSender), and an earlier one can be slow, or waiting in the outbox to be
+ * tried again; so Set aside never waits silently behind them:
+ * - at once, `busy('Setting aside…')`;
+ * - when the store takes it, `forget()` (the kept copy), then `done(message, { ok: true })`;
+ * - a final refusal: `done('Not set aside: …', { ok: false })`; the kept copy stays;
+ * - a failure that may pass, or offline (the version stays in the outbox and is tried again): `done` says it will be
+ *   kept when the earlier version is sent, the kept copy stays, and `sent()` (the editor calls it from the sender's
+ *   `onAdded`) or `gaveUp(error)` (from `onGiveUp`) ends it with `say`;
+ * - no answer after `slow` ms: `done` says it is still waiting, and the answer, when it comes, is said with `say`.
+ * Every outcome is said once. Returns { done: Promise (settles when the outcome is known), sent(), gaveUp(e) }.
+ *
+ * @param {object} p
+ * @param {() => Promise<object>} p.add  Adds the set-aside version (makeVersion).
+ * @param {() => void} p.forget  Forgets the kept copy.
+ * @param {(msg: string) => void} p.busy  Shown at once, while waiting.
+ * @param {(msg: string, r: { ok: boolean | null }) => void} p.done  The first answer (closes the banner).
+ * @param {(msg: string) => void} p.say  A later answer, after `done`.
+ * @param {(e: Error) => string} [p.trouble]  The words for an error (troubleText).
+ * @param {string} [p.kept]  The success message.
+ */
+export function setAsideKept({ add, forget, busy, done, say, trouble = e => troubleText(e), kept = 'Set aside as a version.', slow = SET_ASIDE_SLOW, setTimer = setTimeout, clearTimer = clearTimeout }) {
+  let answered = false, finished = false, waiting = false;
+  const safe = (fn, ...a) => { try { fn(...a); } catch { /* the page's trouble isn't the version's */ } };
+  const answer = (msg, ok) => { if (answered) safe(say, msg); else { answered = true; safe(done, msg, { ok }); } };
+  const finish = (msg, ok) => {
+    if (finished) return; finished = true; clearTimer(timer);
+    if (ok) safe(forget);
+    answer(msg, ok);
+  };
+  safe(busy, 'Setting aside…');
+  const timer = setTimer(() => {
+    if (finished || answered) return;
+    answer('Still setting aside: an earlier version is still being kept, and this one follows it. Your kept changes stay in this browser until it is kept.', null);
+  }, slow);
+  timer?.unref?.();
+  const result = Promise.resolve().then(add).then(
+    () => finish(kept, true),
+    e => {
+      if (e?.willRetry || e?.code === 'offline') {   // waiting in the outbox: sent() or gaveUp() ends it
+        waiting = true; clearTimer(timer);
+        answer(`Set aside, but not kept yet: ${trouble(e)} It will be kept when the earlier version is sent; your kept changes stay in this browser until then.`, null);
+        return;
+      }
+      finish(`Not set aside: ${trouble(e)} Your kept changes stay in this browser.`, false);
+    });
+  return {
+    done: result,
+    sent() { if (waiting || !finished) finish(kept, true); },
+    gaveUp(e) { finish(`Not set aside: ${trouble(e)} Your kept changes stay in this browser.`, false); }
+  };
+}
+
 // ---------- Automatic versions: when ----------
 
 /** When automatic versions are made (the proposal's defaults, to tune with use; each an option: `versions.timing`). */

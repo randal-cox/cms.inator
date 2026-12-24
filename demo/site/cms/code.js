@@ -80,17 +80,33 @@ export function fenceRanges(text) {
 
 const backslashesBefore = (s, i) => { let n = 0; while (i - n - 1 >= 0 && s[i - n - 1] === '\\') n++; return n; };
 
-/** Code spans in a piece of text with no fenced code in it: [start, end) pairs, `offset` added. */
+/**
+ * Code spans in a piece of text with no fenced code in it: [start, end) pairs, `offset` added. In linear time: one pass
+ * from the right finds, for each run, the next run after it of the length it needs to close (remembering, for each
+ * length, where the nearest run of that length starts), then one pass from the left pairs them.
+ */
 function spansIn(s, offset, out) {
   for (const para of s.split(/(\n[ \t]*\n)/)) {
-    const runs = [...para.matchAll(/`+/g)].map(m => [m.index, m[0].length]);
-    for (let i = 0; i < runs.length; i++) {
-      let [at, n] = runs[i];
-      if (backslashesBefore(para, at) % 2) { at++; n--; }
-      if (!n) continue;
-      let j = i + 1;
-      while (j < runs.length && runs[j][1] !== n) j++;
-      if (j < runs.length) { out.push([offset + at, offset + runs[j][0] + n]); i = j; }
+    // Each run of backticks: where it starts, how long it is, and (a backslash before its first backtick making that
+    // backtick plain text) where its span would start and how long a run must be to close it.
+    const start = [], length = [], at = [], want = [];
+    for (let p = para.indexOf('`'); p !== -1; p = para.indexOf('`', p)) {
+      let q = p + 1;
+      while (para.charCodeAt(q) === 96) q++;
+      const esc = backslashesBefore(para, p) % 2;
+      start.push(p); length.push(q - p); at.push(p + esc); want.push(q - p - esc);
+      p = q;
+    }
+    const k = start.length, closer = new Int32Array(k), nearest = new Map();
+    for (let i = k - 1; i >= 0; i--) {
+      closer[i] = nearest.get(want[i]) ?? -1;
+      nearest.set(length[i], i);
+    }
+    for (let i = 0; i < k; i++) {
+      const j = closer[i];
+      if (!want[i] || j < 0) continue;
+      out.push([offset + at[i], offset + start[j] + want[i]]);
+      i = j;
     }
     offset += para.length;
   }

@@ -294,6 +294,19 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
         return respond(admin.renamePage({ me, collections, groups, of: collections.find(c => c.name === name), entry, to, others, problem, error: error ?? problem }), error ? 400 : 200);
       } catch (e) { if (e instanceof Refused && e.status === 404) return notFound(); throw e; }
     }
+    const combining = /^\/cms\/combine\/([^/]+)\/([^/]+)$/.exec(path);
+    if (combining) {
+      const [, name, slug] = combining, to = String(sent?.get('to') ?? new URL(request.url).searchParams.get('to') ?? '').trim();
+      try {
+        const entry = await content.open(me, name, slug);
+        if (!entry.actions.includes('combine')) return respond(pages.noticePage('This can\'t be combined now', 'It has to be on the site, with no draft waiting, and you need to be able to publish it.', { href: `/cms/edit/${name}/${encodeURIComponent(slug)}`, text: 'Back to it' }), 409);
+        let error = null;
+        if (sent) try { await content.act(me, name, slug, { action: 'combine', sha: String(sent.get('sha')), to }); return redirect(`/cms/edit/${name}/${encodeURIComponent(to)}`); }
+        catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) throw e; error = e.message; }
+        const { problem, ...about } = await content.combining(me, name, slug);
+        return respond(admin.combinePage({ me, collections, groups, of: collections.find(c => c.name === name), entry, to, ...about, problem, error: error ?? problem }), error ? 400 : 200);
+      } catch (e) { if (e instanceof Refused && e.status === 404) return notFound(); throw e; }
+    }
     if (path === '/cms/roles' || path === '/cms/activity') {
       if (!me.may.includes('manage-people')) return forbidden(me);
       const looks = { show: ['people', 'content'].find(s => s === url.searchParams.get('show')) ?? '', page: Math.min(1000, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1)) };
@@ -326,8 +339,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (content && path.startsWith('/cms/api/')) return api(request, path);
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
-    if (content && request.method === 'POST' && /^\/cms\/((media|views)$|(content|rename)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
-    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|preview|export)\/.*|\/(roles|activity|media|to-fix|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && request.method === 'POST' && /^\/cms\/((media|views)$|(content|rename|combine)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
+    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|combine|preview|export)\/.*|\/(roles|activity|media|to-fix|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);

@@ -3,6 +3,7 @@ import { html } from '../html.js';
 import { PROBLEMS } from '../content/check.js';
 import { MAX_AT_ONCE } from './content.js';
 import { at, day, marks, shell } from './admin.js';
+import { alike } from '../content/alike.js';
 import { choose, COLUMNS, dateOf, glimpse, tagsOf, queryOf, STATUS, titleOf } from './listing.js';
 
 const HIDDEN = ['roles', 'settings'];   // roles and settings have pages of their own
@@ -23,6 +24,10 @@ export function contentPage({ me, collections, groups, entries, of, ask, result,
   const used = f => [...new Set(all.flatMap(e => (f === 'tags' ? tagsOf(e) : [].concat(e.values[f] ?? []).map(String))))].map(v => [v, named(called(f === 'authors' ? 'people' : f)?.name, v)]).sort((a, b) => a[1].localeCompare(b[1]));
   const main = called('articles'), count = id => entries.filter(e => e.collection === main?.name && !e.trashed && tagsOf(e).includes(id)).length;
 
+  // Tags that look like one tag written two ways, each group with the one most used first. Only those this person could combine.
+  const whom = e => JSON.stringify([e.visibility, [...e.groups].sort()]), twice = of?.part !== 'tags' || !me.may.includes('publish') || bin ? [] : alike(entries.filter(e => e.collection === of.name && e.onSite === 'published' && e.mayEdit && !e.draft && !e.trashed), titleOf)
+    .map(g => g.map(e => [e, count(e.slug)]).sort((a, b) => b[1] - a[1]).map(([e]) => e)).flatMap(([keep, ...rest]) => rest.filter(e => whom(e) === whom(keep)).map(e => [e, keep]));
+
   const can = { kind: !of, authors: has('authors'), tags: has('tags'), date: has('date'), words: kinds.some(c => c.kind !== 'data'), address: kinds.some(c => c.address) };
   const usual = ['kind', 'authors', 'tags', 'date'], pick = from => Object.keys(COLUMNS).filter(c => can[c] && from.includes(c));
   if (ask.col && String(pick(ask.col)) === String(pick(usual))) ask = { ...ask, col: undefined };   // the form sends them all
@@ -41,6 +46,7 @@ ${saved && html`<p class="result" role="status" tabindex="-1" autofocus>${saved}
 ${theirs.length > 0 && html`<nav class="views" aria-label="Your views"><span class="note">Your views</span>${theirs.map(v => html`<a href="${here}?${v.query}"${v === now && html` aria-current="page"`}>${v.name}</a>`)}</nav>`}
 <nav class="tabs" aria-label="Status">${tabs.map(([k, [l]]) => html`<a href="${link({ status: k })}"${(ask.status ?? '') === k && html` aria-current="page"`}>${l} <span class="n">${counts[k]}</span></a>`)}</nav>
 ${bin && html`<p>These aren't on the site, and keep their history and their address. Taking one out leaves it off the site until someone puts it back.</p>`}
+${twice.length > 0 && html`<div class="result"><p>${twice.length === 1 ? 'These look like the same one' : 'Some of these look like the same one'}, written two ways:</p><ul>${twice.map(([e, keep]) => html`<li>“${titleOf(e)}” and “${titleOf(keep)}”. <a href="/cms/combine/${of.name}/${e.slug}?to=${keep.slug}">Combine “${titleOf(e)}” into “${titleOf(keep)}”</a></li>`)}</ul></div>`}
 <form class="filter" role="search">${ask.status && html`<input type="hidden" name="status" value="${ask.status}">`}<label>Find <input type="search" name="q" value="${ask.q ?? ''}"></label>${!of && select('kind', 'Kind', kinds.map(c => [c.name, c.label]))}
 ${has('tags') && select('tag', aTag, used('tags'))}${has('authors') && select('author', 'Author', used('authors'))}
 <label>Sort <select name="sort"><option value="">${ask.q ? 'Best match' : 'Usual'}</option>${[...(has('date') ? [['newest', 'Newest'], ['oldest', 'Oldest']] : []), ['title', 'Title']].map(([v, l]) => html`<option value="${v}"${ask.sort === v && html` selected`}>${l}</option>`)}</select></label><button>Show</button>${asked && html` <a href="${here}">Clear</a>`}

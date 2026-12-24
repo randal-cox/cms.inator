@@ -299,6 +299,12 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       await change({ branch: `cms-inator/move-${slug}-${sha.slice(0, 12)}`, changes: [{ path, sha, text: null }, { path: to, sha: null, text }, ...others], author, message, trailer: `Moved-from: ${path}\nMoved-to: ${to}` });
     },
 
+    /** Change several entries on the site in one step: `files`, [{ path, sha, text }]. The ones in `free` can't have a draft. */
+    async together({ files, name, author, message, free = [] }) {
+      for (const at of free) if (isDraft(await draftOf(at.collection, at.slug))) throw new SaveConflict();
+      await change({ branch: `cms-inator/${name}`, changes: files, author, message });
+    },
+
     /** Take files off the site: [{ path, sha }], as they were seen. The site's history keeps them. */
     remove: ({ files, name, author, message }) => change({ branch: `cms-inator/${name}`, changes: files.map(f => ({ ...f, text: null })), author, message }),
 

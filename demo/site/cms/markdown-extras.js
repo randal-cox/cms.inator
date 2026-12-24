@@ -6,10 +6,11 @@
 // (KR) uses, so the preview and the site take the same styles:
 //   <sup id="fnref:1"><a class="footnote-ref" href="#fn:1">1</a></sup>
 //   <div class="footnote"><hr><ol><li id="fn:1"><p>… <a class="footnote-backref" href="#fnref:1">↩</a></p></li></ol></div>
-// Plain browser JavaScript, no dependencies.
+// Plain browser JavaScript. It imports ./code.js (to skip code), so copy both files into the same folder:
+// src/editor/markdown-extras.js and src/editor/code.js.
 //
 //   import { marked } from '…/marked.esm.js';
-//   import { markdownExtras } from '…/src/editor/markdown-extras.js';
+//   import { markdownExtras } from '…/src/editor/markdown-extras.js';   // and code.js beside it
 //   marked.use(markdownExtras(marked));
 
 import { fenceMarks } from './code.js';
