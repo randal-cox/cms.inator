@@ -2,6 +2,7 @@
    links that go nowhere. It only points things out: the writer decides. No file or network access here, and links to
    other sites aren't followed. */
 import { CITE, readCite } from './cite.js';
+import { wrongFields } from './fields.js';
 import { FIGURE, readFigure } from './figure.js';
 import { prose, readNotes, usesIn } from './footnotes.js';
 import { outsideCode } from './markdown.js';
@@ -31,6 +32,7 @@ function leftToDo(text) {
 export function findUnfinished({ collection, entry, render = null, place = () => null, named = null, works = null }) {
   const out = new Set(), say = m => out.add(m), { values, body } = entry;
   if (collection.kind !== 'data' && !body.trim()) say('There\'s no text yet.');
+  wrongFields({ collection, entry }).forEach(say);
   // The text, and any field with Markdown in it, such as a bio.
   for (const text of [...(collection.kind !== 'data' ? [body] : []), ...longTexts(collection, values)]) read(text);
   function read(body) {
@@ -116,5 +118,6 @@ export const placesIn = ({ files, groups, origin, address, mayRead }) => href =>
 /** What's found, by kind, for choosing entries from a list: [label, which of findUnfinished()'s sentences]. */
 export const PROBLEMS = {
   any: ['Anything', /./], note: ['Footnotes', /^The (?:foot)?note \[\^/], picture: ['Pictures with no description', /^The picture /], link: ['Links that go nowhere, or shouldn\'t', /^The link /],
+  field: ['Fields left empty, or with a choice that\'s gone', / is empty, and has to be filled in\.$|which isn't one of its choices: /],
   left: ['Words left to fill in, or no text', / is still in the text\.$|^There's no text yet\.$/], heading: ['Headings', /^The heading /], related: ['Sources and related entries', /^The source |isn't on the site, so readers won't see it\.$|isn't for everyone, so not every reader will see it\.$/]
 };

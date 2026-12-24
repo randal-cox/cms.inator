@@ -38,8 +38,10 @@ export async function checkGates({ groups, entries, origins, get = fetch }) {
   const problems = [], notes = []; let asked = 0;
   for (const origin of origins) for (const [gate, pages] of pagesBehind(groups, entries)) {
     const some = pages.slice(0, MOST), jobs = [gate, ...some].flatMap((p, i) => (i < 2 ? spellings(p) : [p])), found = [];
-    for (let i = 0; i < jobs.length; i += 5) found.push(...await Promise.all(jobs.slice(i, i + 5).map(async p => [p, await ask(get, origin, p, gate).catch(() => 'unsure')])));
+    for (let i = 0; i < jobs.length; i += 5) found.push(...await Promise.all(jobs.slice(i, i + 5).map(async p => [p, await ask(get, origin, p, gate).catch(() => 'silent')])));
     asked += found.length;
+    if (found.every(f => f[1] === 'silent')) { problems.push(`Nothing answered at ${origin}. Is the address right, and the site running?`); break; }
+    for (const f of found) if (f[1] === 'silent') f[1] = 'unsure';
     const open = found.filter(f => f[1] === 'open').map(f => f[0]), unsure = found.filter(f => f[1] === 'unsure').map(f => f[0]);
     for (const o of new Set(found.map(f => f[1]).filter(a => !ANSWERS.includes(a)))) if (!origins.includes(o)) problems.push(`${origin}${gate} sends people to ${o}. Check that address as well.`);
     if (open.length) problems.push(`${origin}${gate} is open to anyone: ${open.slice(0, 3).join(', ')}${open.length > 3 ? `, and ${open.length - 3} more` : ''}`);

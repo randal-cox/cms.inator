@@ -2,6 +2,7 @@
 // cms-inator: checks and generated files for a site. Run it in the site's folder, or give --root.
 import fs from 'node:fs';
 import path from 'node:path';
+import { wrongFields } from '../src/content/fields.js';
 import { accessFile, versionsOf } from '../src/content/access.js';
 import { codeowners } from '../src/content/codeowners.js';
 import { findLeaks, isText, unread } from '../src/content/leaks.js';
@@ -83,7 +84,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
     }
     if (command === 'serve') {
       const at = Number(port ?? (process.env.PORT || 4330)), keep = args.includes('--keep'); if (!Number.isInteger(at) || at < 1 || at > 65535) throw new Error('--port is a number, such as 4331.');
-      return simulator().then(({ startSite }) => startSite(root, { origin: `http://localhost:${at}`, keep, log, ...(extra && { statics: extra }), ...(renderer && { render: renderer }) })).then(site => { listen(site, { port: at, open: !args.includes('--no-open'), busy: `Port ${at} is in use. Try --port ${at + 1}.`, say: url => log(`✓ ${url}\n\nSign in as any of these. The code is at ${url}sim/mail\n${site.who.map(([email, label]) => `  ${email}  ${label}`).join('\n')}\n\n${keep ? 'What you publish is written to this site\'s files. Drafts, people, and roles given here are gone when you stop.' : 'Nothing done here is kept. To have what you publish written to this site\'s files, add --keep.'}\nPress Ctrl+C to stop.`) }); return 0; }).catch(e => finish([e.message]));
+      return simulator().then(({ startSite }) => startSite(root, { origin: `http://localhost:${at}`, keep, log, ...(extra && { statics: extra }), ...(renderer && { render: renderer }) })).then(site => { listen(site, { port: at, open: !args.includes('--no-open'), busy: `Port ${at} is in use. Try --port ${at + 1}.`, say: url => log(`✓ The site:  ${url}\n  Its CMS:   ${url}cms/\n\nSign in as any of these. The code is at ${url}sim/mail\n${site.who.map(([email, label]) => `  ${email}  ${label}`).join('\n')}\n\n${keep ? 'What you publish is written to this site\'s files. Drafts, people, and roles given here are gone when you stop.' : 'Nothing done here is kept. To have what you publish written to this site\'s files, add --keep.'}\nFiles you change yourself are read when it starts, so start it again to see them. Press Ctrl+C to stop.`) }); return 0; }).catch(e => finish([e.message]));
     }
     if (command === 'ready') return finish([...(readSite(root).site.repository.owner === 'example' ? ['The CMS config\'s backend still has an example repository. Put the site\'s own there, as owner/name.'] : []), ...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
     const { site, groups, entries, skipped } = readSite(root), whole = () => entries.map(e => ({ ...e, text: fs.readFileSync(path.join(root, e.path), 'utf8') }));
@@ -111,13 +112,15 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
     if (command === 'codeowners') { const { text, notes } = codeowners({ site, groups, entries }); told(notes); return generated('.github/CODEOWNERS', text); }
     if (command === 'links') {
       if (!folder) throw new Error('Say which folder the built site is in.');
-      const built = path.resolve(folder), pages = listFiles(built).filter(f => f.endsWith('.html')).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
+      const built = path.resolve(folder); if (!fs.existsSync(built)) throw new Error(`${folder} isn't there. Build the site into it first.`);
+      const pages = listFiles(built).filter(f => f.endsWith('.html')).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
       if (!pages.length) throw new Error(`There are no pages in ${folder}, so there was nothing to check.`);
       return checkLinks({ files: pages, gates: groups.list.filter(g => g.gate).map(g => g.gate), get }).then(({ problems, notes, asked }) => { told(notes); return finish(problems, asked ? `None of ${asked} links to other sites is known to be broken.` : 'There are no links to other sites.'); }, e => finish([e.message]));
     }
     if (command === 'leaks') {
       if (!folder) throw new Error('Say which folder the built site is in.');
-      const built = path.resolve(folder), all = listFiles(built);
+      const built = path.resolve(folder); if (!fs.existsSync(built)) throw new Error(`${folder} isn't there. Build the site into it first.`);
+      const all = listFiles(built);
       // The CMS's own files, copied in by the build, have made-up addresses in their comments. Only a copy that's still exactly ours is passed over.
       const isOurs = f => { const [to, from] = SHIPPED.find(([to]) => f.startsWith(to + '/')) ?? []; if (!to) return false; const own = fileURLToPath(new URL(`../${from}/`, import.meta.url)) + f.slice(to.length + 1); return fs.existsSync(own) && fs.readFileSync(own).equals(fs.readFileSync(path.join(built, f))); };
       const every = all.filter(f => !isOurs(f)), files = every.filter(isText).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
@@ -139,6 +142,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
         told(notes); looked(more.map(([f]) => f));
         problems.push(...findLeaks({ groups, entries: whole(), now: made, media: site.media, others: [...copies.keys(), ...more.map(([f]) => '/' + f)], files: [...[...files].map(([p, text]) => ({ path: p, text })), ...more.filter(([f]) => isText(f)).map(([f, from]) => ({ path: '/' + f, text: fs.readFileSync(from, 'utf8') }))] }));
         for (const [f] of more) if (files.has('/' + f) || copies.has('/' + f) || /^(theme|cms\/app)\//.test(f)) problems.push(`${extra}/${f} has the same address as something the build makes.`);
+        if (site.style && !more.some(([f]) => '/' + f === site.style)) problems.push(`cms.yml says the site's stylesheet is ${site.style}, which isn't in ${extra ?? 'a folder given with --static'}.`);
         if (problems.length) return finish(problems);
         fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(mark, '');
         fs.cpSync(fileURLToPath(new URL('../' + SHIPPED[0][1], import.meta.url)), path.join(out, SHIPPED[0][0]), { recursive: true });
@@ -162,6 +166,8 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       for (const x of [].concat(e.entry.values.editors ?? [])) if (!people.has(String(x)) && !groups.get(String(x))) problems.push(`${e.path}: "editors" names "${x}", who isn't a person or a group here.`);
     }
     site.advice.forEach(a => log('• ' + a));
+    const there = new Set(entries.map(e => `${e.collection.name}/${e.slug}`)), odd = entries.filter(e => !e.entry.values.trashed).flatMap(e => wrongFields({ ...e, has: (c, slug) => there.has(`${c}/${slug}`) }).map(w => `${e.path}: ${w}`));
+    odd.slice(0, 20).forEach(o => log('• ' + o)); if (odd.length > 20) log(`• And ${odd.length - 20} more like these.`);
     // What a build would leave out. The pages themselves aren't made, so this needs no renderer.
     told(buildSite({ site, groups, entries, render: () => '', now: Date.now(), origin: 'https://example.org', lazy: true }).notes);
     return finish(problems, `${site.collections.length} collections, ${groups.list.length} groups, and ${entries.length} entries are sound.`);

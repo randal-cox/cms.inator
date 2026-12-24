@@ -62,7 +62,7 @@ test('a restricted person\'s bio stays behind their gate, and one that can\'t be
 });
 
 test('the checks read it too, and the server saves it, or says why not', async () => {
-  assert.match(findUnfinished({ collection: people, entry: { values: { bio: 'TODO: ask. [here]()' }, body: '' }, render: options.render, place: () => null }).join(' '), /here/); assert.deepEqual(findUnfinished({ collection: people, entry: { values: { bio: 'Fine.' }, body: '' }, render: options.render }), []);
+  assert.match(findUnfinished({ collection: people, entry: { values: { bio: 'TODO: ask. [here]()' }, body: '' }, render: options.render, place: () => null }).join(' '), /here/); assert.deepEqual(findUnfinished({ collection: people, entry: { values: { name: 'Tomas', bio: 'Fine.' }, body: '' }, render: options.render }), []);
   const b = newBrowser(await startDemo({ origin: ORIGIN })); await b.signIn('tomas@example.org'); const p = '/cms/api/entry/people/tomas', e = JSON.parse((await b.get(p)).text);
   const no = await b.put(p, { text: writeYaml(e.text, { bio: '[a]('.repeat(5000) }), sha: e.sha }); assert.ok(no.status >= 400); assert.match(no.text, /square brackets/);
   const yes = await b.put(p, { text: writeYaml(e.text, { bio: 'Tomas *listens*.\n\nThen he writes.' }), sha: e.sha }); assert.equal(yes.status, 200, yes.text); assert.match((await b.get('/cms/preview/people/tomas')).text, /Tomas <em>listens<\/em>/);

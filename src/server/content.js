@@ -7,7 +7,7 @@ import { passagesOf, textFor } from '../content/passages.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { buildSite, inTrash, standing } from '../site/build.js';
-import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
+import { listsOf, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddress, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { tangled } from '../content/tangled.js';
 import { readDate } from '../content/dates.js';
@@ -343,7 +343,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
 
   const taken = slug => new Refused(`"${slug}" is an address the site uses itself. Choose another.`);
   /** Whether that address is one the site uses itself, in whatever capitals: some file systems and readers don't tell them apart. */
-  const reserved = (of, slug) => { const a = of.address?.replaceAll('{slug}', slug).toLowerCase() ?? '', own = [...BUILT_IN.map(([x]) => x), ...(site.collection('series') ? [SERIES[0]] : []), ...groups.list.map(g => g.gate).filter(Boolean)];
+  const reserved = (of, slug) => { const a = of.address?.replaceAll('{slug}', slug).toLowerCase() ?? '', own = [...listsOf(site.collections).map(([x]) => x), ...groups.list.map(g => g.gate).filter(Boolean)];
     return /^\/(account|api|you|cms|theme|sim|search)\//.test(a) || (!!site.media && a.startsWith(site.media.address.toLowerCase() + '/')) || own.some(x => x.toLowerCase() === a); };
 
   /** Give a published entry another address. Its old one goes in `formerly`, and sends readers on. */

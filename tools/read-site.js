@@ -12,11 +12,13 @@ export { listFiles };
 export const sourceFiles = root => ['cms.yml', ...['admin', 'content', 'static'].flatMap(d => (fs.existsSync(path.join(root, d)) ? listFiles(path.join(root, d), `${d}/`) : []))];
 
 export function readSite(root) {
-  const read = f => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch (e) { throw new Error(e.code === 'ENOENT' ? `${f} isn't there.` : e.message); } };
+  const read = f => { try { return fs.readFileSync(path.join(root, f), 'utf8'); } catch (e) { throw new Error(e.code !== 'ENOENT' ? e.message : f === 'cms.yml' ? 'There\'s no site here: no cms.yml. Run this in the site\'s folder, or say which with --root.' : `${f} isn't there.`); } };
   const yaml = f => { try { return parseYaml(read(f)); } catch (e) { throw new Error(`${f}: ${e.message}`); } };
   const cms = yaml('cms.yml'), site = createSite(cms, yaml(cms?.config ?? 'admin/config.yml'));
+  const group = (file, id) => { try { return parseGroup(id, read(file)); } catch (e) { throw new Error(`${file}: ${e.message}`); } };
+  if (!fs.existsSync(path.join(root, site.groupsFolder))) throw new Error(`cms.yml says the roles are in ${site.groupsFolder}, which isn't there.`);
   const files = listFiles(path.join(root, site.groupsFolder)).filter(f => /^[^/]+\.yml$/.test(f));
-  const groups = createGroups(Object.fromEntries(files.map(f => [f.slice(0, -4), parseGroup(f.slice(0, -4), read(`${site.groupsFolder}/${f}`))])));
+  const groups = createGroups(Object.fromEntries(files.map(f => [f.slice(0, -4), group(`${site.groupsFolder}/${f}`, f.slice(0, -4))])));
   const entries = [], skipped = [];
   for (const c of site.collections) {
     if (!fs.existsSync(path.join(root, c.folder))) continue;

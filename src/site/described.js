@@ -7,7 +7,7 @@ const words = v => (typeof v === 'string' && v.trim() ? v.trim() : undefined), d
 const element = about => trusted(`<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@graph': about }).replace(/\\.|</g, c => (c === '<' ? '\\u003c' : c === '\\"' ? '\\u0022' : c))}</script>`);
 
 /** @param {{ origin: string, name: string, tagline?: string }} o */
-export function describer({ origin, name, tagline }) {
+export function describer({ origin, name, tagline, lists = { articles: ['/articles/', 'Articles'], people: ['/people/', 'People'] } }) {
   const at = path => new URL(path, origin).href, site = { '@type': 'WebSite', '@id': at('/#site'), url: at('/'), name: String(name), description: words(tagline) }, inSite = { '@id': at('/#site') };
   const trail = steps => ({ '@type': 'BreadcrumbList', itemListElement: steps.map(([path, label], i) => ({ '@type': 'ListItem', position: i + 1, name: label, item: at(path) })) });
   return {
@@ -17,7 +17,7 @@ export function describer({ origin, name, tagline }) {
       '@type': 'Article', '@id': at(address) + '#article', url: at(address), mainEntityOfPage: at(address), headline: title, description: words(excerpt), image: image ? [at(image)] : undefined, datePublished: day(when),
       author: authors.length ? authors.map(p => ({ '@type': 'Person', name: p.name, url: p.address && at(p.address) })) : undefined, publisher: { '@type': 'Organization', name: String(name), url: at('/') }, keywords: tags.length ? tags : undefined,
       isPartOf: [inSite, ...series.map(s => ({ '@type': 'CreativeWorkSeries', name: s.title, url: at(s.address) }))], position: series.length === 1 ? series[0].part : undefined,
-    }, site, trail([['/', String(name)], ['/articles/', 'Articles'], [address, title]])]),
-    person: ({ title, address, role, excerpt }) => element([{ '@type': 'ProfilePage', url: at(address), isPartOf: inSite, mainEntity: { '@type': 'Person', '@id': at(address) + '#person', name: title, url: at(address), jobTitle: words(role), description: words(excerpt) } }, site, trail([['/', String(name)], ['/people/', 'People'], [address, title]])]),
+    }, site, trail([['/', String(name)], lists.articles, [address, title]])]),
+    person: ({ title, address, role, excerpt }) => element([{ '@type': 'ProfilePage', url: at(address), isPartOf: inSite, mainEntity: { '@type': 'Person', '@id': at(address) + '#person', name: title, url: at(address), jobTitle: words(role), description: words(excerpt) } }, site, trail([['/', String(name)], lists.people, [address, title]])]),
   };
 }

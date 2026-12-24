@@ -7,7 +7,7 @@ import { startDemo } from '../demo/start.js';
 import { options } from '../demo/site/cms/host.js';
 import { newBrowser, ORIGIN } from './browser.js';
 
-const articles = { name: 'articles', kind: 'page', fields: [{ name: 'tags', label: 'Tags', widget: 'relation', collection: 'tags', value_field: '{{slug}}', multiple: true }] };
+const articles = { name: 'articles', kind: 'page', fields: [{ name: 'tags', label: 'Tags', widget: 'relation', collection: 'tags', value_field: '{{slug}}', multiple: true, required: false }] };
 const find = (body, o = {}) => findUnfinished({ collection: articles, entry: { values: o.values ?? {}, body }, render: options.render, ...o });
 
 test('missing text, words left to fill in, and headings out of order', () => {

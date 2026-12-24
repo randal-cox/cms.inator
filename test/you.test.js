@@ -93,3 +93,8 @@ test('saving for later is offered only on articles everyone can read', async () 
   const gated = await cleo.get('/members/articles/the-long-listen/');
   assert.equal(gated.status, 200); assert.ok(!gated.text.includes('data-save'));
 });
+
+test('the way to the CMS is there for people who can use it, and only them', async () => {
+  const site = await startDemo({ origin: ORIGIN });
+  for (const [who, there] of [['ada', true], ['colin', true], ['mia', false], ['nora', false]]) { const b = newBrowser(site); await b.signIn(`${who}@example.org`); const r = await b.get('/you/'); assert.equal(r.status, 200); assert.equal(r.text.includes('<a href="/cms/">'), there, who); }
+});

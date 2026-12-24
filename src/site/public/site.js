@@ -96,7 +96,7 @@ if (form) {
     const score = e => words.reduce((sum, w) => { const s = (e.t.includes(w) ? 8 : 0) + (e.w.includes(w) ? 3 : 0) + (e.b.includes(w) ? 1 : 0); return s && sum >= 0 ? sum + s : -1; }, 0);
     const hits = words.length ? all.map(e => [score(e), e]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0]) : [];
     found.textContent = !words.length ? '' : hits.length === 1 ? '1 result' : `${hits.length} results`;
-    results.replaceChildren(...hits.slice(0, 40).map(([, e]) => make('li', {}, make('div', {}, make('a', { href: e.url, textContent: e.title }), make('span', { className: 'by', textContent: ` ${{ articles: 'Article', tags: 'Tag', series: 'Series', people: 'Person', pages: 'Page' }[e.kind] ?? ''}` }), make('p', { textContent: e.excerpt })))));
+    results.replaceChildren(...hits.slice(0, 40).map(([, e]) => make('li', {}, make('div', {}, make('a', { href: e.url, textContent: e.title }), make('span', { className: 'by', textContent: ` ${{ articles: 'Article', tags: 'Tag', series: 'Series', people: 'Person', pages: 'Page', ...(e.of && { [e.kind]: e.of }) }[e.kind] ?? ''}` }), make('p', { textContent: e.excerpt })))));
     history.replaceState(null, '', box.value ? `?q=${encodeURIComponent(box.value)}` : location.pathname);
   };
   box.value = new URLSearchParams(location.search).get('q') ?? '';

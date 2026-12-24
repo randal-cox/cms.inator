@@ -61,5 +61,5 @@ test('a name that isn\'t there is a mistake, not a guess', () => {
 
 test('the check points out a date the CMS isn\'t using', () => {
   const { dates, ...rest } = CMS; assert.equal(dates, 'date');
-  assert.deepEqual(createSite(CMS, CONFIG).advice, []); assert.match(createSite(rest, CONFIG).advice.join(), /Essays.*"date".*dates: date/);
+  assert.deepEqual(createSite(CMS, CONFIG).advice, []); assert.match(createSite(rest, CONFIG).advice.join(), /Essays.*"date".*dates: \{ essays: date \}.*essays: false/);
 });

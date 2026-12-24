@@ -14,7 +14,7 @@ It checks for git and Node 22.13 or newer (offering to install what's missing), 
 `http://localhost:4330/`. It's **Low Water**, a small magazine. Sign-in, email, Google, GitHub, and the database are simulated: no account, key, or network.
 People and groups start afresh each time. If the port is busy: `PORT=4331 ./bin/serve`.
 
-Sign in as anyone below; the code is at `/sim/mail`.
+The CMS is at `/cms/`. Sign in as anyone below; the code is at `/sim/mail`.
 
 | Address | Who | What they can do |
 |---|---|---|
@@ -57,6 +57,7 @@ Add `--keep` to have what you publish written to the site's files. Its own READM
 | `migrations/` | The database, for Cloudflare D1 and the simulator alike |
 | `demo/` | The invented site, with its groups in `demo/content/groups/` |
 
+To add kinds of entry, fields, roles, and private areas: [docs/changing-your-site.md](docs/changing-your-site.md).
 To put a site on the web: [docs/going-live.md](docs/going-live.md). Nobody has yet.
 What WordPress and Joomla have that this does or doesn't: [docs/what-a-cms-needs.md](docs/what-a-cms-needs.md).
 Guesses made along the way, for Randal to confirm or change, are in [docs/decisions.md](docs/decisions.md).

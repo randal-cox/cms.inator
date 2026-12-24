@@ -64,7 +64,7 @@ cms leaks .cms-inator/public
 
 A site made with cms.inator, which these commands expect to find at \`${ours}\`. Run them in this folder.
 
-Look at it, and try its CMS, on your own computer. Sign-in, email, and GitHub are simulated, so there's no account or key to set up:
+Look at it, and try its CMS (at \`/cms/\`), on your own computer. Sign-in, email, and GitHub are simulated, so there's no account or key to set up:
 
 \`\`\`sh
 ${cli} serve
@@ -82,8 +82,9 @@ Check the settings, roles, and entries:
 ${cli} check
 \`\`\`
 
-To put it on the web, follow \`docs/going-live.md\` in cms.inator. \`sh build.sh\` does its step 7, up to the deploy. Where it says \`../tools/cli.js\`, use the address above, and
-where it says \`low-water\`, use \`${short}\`.
+To add kinds of entry, fields, roles, or private areas, see \`docs/changing-your-site.md\` in cms.inator.
+
+To put it on the web, follow \`docs/going-live.md\` there. Where it says \`../cms.inator\`, use \`${ours}\`, and where it says \`my-site\`, use \`${short}\`.
 
 | Where | What |
 |---|---|

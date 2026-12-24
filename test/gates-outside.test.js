@@ -26,7 +26,8 @@ test('an open page is found, however its address is written', async () => {
 });
 
 test('no answer, or one that settles nothing, is never "closed"', async () => {
-  for (const get of [() => reply(500), () => reply(429), () => reply(302), () => { throw new Error('offline'); }, u => reply(302, u.pathname)]) assert.match((await check(get)).problems.join(), /no clear answer/);
+  for (const get of [() => reply(500), () => reply(429), () => reply(302), u => reply(302, u.pathname), u => { if (u.pathname.startsWith('/members')) throw new Error('offline'); return reply(403); }]) assert.match((await check(get)).problems.join(), /no clear answer/);
+  const { problems } = await check(() => { throw new Error('offline'); }); assert.equal(problems.length, 1); assert.match(problems[0], /Nothing answered at /);
   assert.match((await check(u => reply(301, 'https://www.low-water.example' + u.pathname))).problems[0], /sends people to https:\/\/www\.low-water\.example/);
   const none = await check(() => reply(404)); assert.deepEqual(none.problems, []); assert.equal(none.notes.length, site.groups.list.filter(g => g.gate).length);
 });

@@ -5,7 +5,8 @@ demo has run on Cloudflare's own runtime, on one machine: its database, files, e
 local versions, and GitHub was our simulation. Google and GitHub sign-in have only met simulations. `./bin/serve` needs
 none of this.
 
-The example is the demo, Low Water, in `demo/`. `cms-inator new` makes a site of your own with the same files (see the README).
+The commands below are for a site of your own, made with `cms-inator new` (see the README), and run in its folder. `../cms.inator` is where
+cms.inator is, and `my-site` is the name in your `wrangler.jsonc`. For the demo itself, use `..` and `low-water`.
 
 ## What you need
 
@@ -13,7 +14,9 @@ The example is the demo, Low Water, in `demo/`. `cms-inator new` makes a site of
 |---|---|---|
 | A Cloudflare account, and a domain on it | Runs the site | Emailing codes to anyone needs the Workers Paid plan. Sending is in beta |
 | A GitHub App, installed only on the site's repository | Saves drafts and publishes, for everyone | Free |
+| A GitHub repository for the site, private if anything in it is for some readers only | Holds everything the site is made of | Free |
 | A Google or GitHub sign-in | Optional. Email alone is enough | Free |
+| On your computer: Node 22.13 or newer (it comes with `npx`), git, `openssl`, and GitHub's `gh` | Runs the commands here | Free |
 
 Without the GitHub App the site can still be read, and people can still sign in, but nothing can be edited.
 
@@ -21,20 +24,38 @@ Without the GitHub App the site can still be read, and people can still sign in,
 
 Do these in the site's folder. Keys are typed into Cloudflare's own prompt: never into a file, a chat, or a command.
 
+**First, put the site on GitHub.** Make an empty repository there, and write its name in `admin/config.yml`, as `repo: owner/name` under
+`backend` (`cms-inator new --repo owner/name` does that from the start). Then:
+
+```sh
+git init -b main && git add -A && git commit -m "The site"
+```
+```sh
+git remote add origin git@github.com:owner/name.git && git push -u origin main
+```
+
+**And sign in to Cloudflare from here.** It opens your browser:
+
+```sh
+npx wrangler login
+```
+
+Then:
+
 1. **Make the database,** and put the id it gives in `wrangler.jsonc`.
 
    ```sh
-   npx wrangler d1 create low-water
+   npx wrangler d1 create my-site
    ```
 
 2. **Make its tables.** Run this again whenever cms.inator adds a file to `migrations/`.
 
    ```sh
-   npx wrangler d1 migrations apply low-water --remote
+   npx wrangler d1 migrations apply my-site --remote
    ```
 
 3. **Set `ORIGIN` and `MAIL_FROM`** in `wrangler.jsonc`: the site's one address, starting with `https://`, and who the
-   codes come from. The sender's domain has to be set up under Email Sending in Cloudflare.
+   codes come from. Set the same `ORIGIN` at the top of `build.sh`, which makes the pages. The sender's domain has to be set up under Email Sending in Cloudflare.
 
 4. **Make the GitHub App.** It needs to read and write *Contents* and *Pull requests*, and no webhook. If `main` is
    protected, it must be allowed to merge there. Then give Cloudflare its three values:
@@ -62,26 +83,32 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
 7. **Build and publish.**
 
    ```sh
-   node ../tools/cli.js build .cms-inator/public --server .cms-inator/site.js --static site --render site/cms/host.js --origin https://low-water.example
-   ```
-   ```sh
-   node ../tools/cli.js ready --origin https://low-water.example
+   sh build.sh
    ```
    ```sh
    npx wrangler deploy
    ```
 
-   `ready` reads `wrangler.jsonc`, and says if something isn't filled in or would open the private areas. Stop if it does.
+   `build.sh` checks the site, makes its pages, and looks through them for anything private. Its `ready` step reads `wrangler.jsonc`, and says if something isn't filled in or would open the private areas. Stop if it does.
 
 8. **Make yourself the first admin,** with the address you'll sign in with. It does nothing if there's an admin already.
 
    ```sh
-   npx wrangler d1 execute low-water --remote --command "$(node ../tools/cli.js first-admin you@example.org)"
+   npx wrangler d1 execute my-site --remote --command "$(node ../cms.inator/tools/cli.js first-admin you@example.org)"
    ```
 
 9. **Set the rules on GitHub.** The CMS checks its own people, but anyone who can write to the repository can go round it
    unless GitHub stops them. Under Settings, Rules, for `main`: require a pull request with a review from code owners, block
-   force pushes, and restrict deletions. Let only the site's App bypass that. If some entries are for certain readers only, the repository has to
+   force pushes, and restrict deletions. Let only the site's App bypass that.
+
+   GitHub learns who the code owners are from a file made from the site's roles. Say who they are on GitHub in `cms.yml` (there's an example at its end), then
+   make the file, and commit and push it:
+
+   ```sh
+   node ../cms.inator/tools/cli.js codeowners --write
+   ```
+
+   If some entries are for certain readers only, the repository has to
    be private.
 
    Under Settings, General, for pull requests: keep *Allow merge commits* on, since that's how the CMS publishes, and *Automatically
@@ -92,7 +119,7 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
    Then check it, with GitHub's `gh` command signed in as you:
 
    ```sh
-   node ../tools/cli.js github
+   node ../cms.inator/tools/cli.js github
    ```
 
    It only reads. Someone who manages the repository should run it, since GitHub shows others less.
@@ -101,7 +128,7 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
     repeating after any change to how the site is served. Name every address the site answers at, including the `workers.dev` one if it's on:
 
     ```sh
-    node ../tools/cli.js gates https://low-water.example
+    node ../cms.inator/tools/cli.js gates https://my-site.example
     ```
 
 Then sign in, and add everyone else on the People page.
@@ -112,7 +139,7 @@ Then our sign-in isn't what keeps the private areas closed, and Access has to be
 site's groups. `gates` checks the result the same way.
 
 ```sh
-node ../tools/cli.js access --checklist https://low-water.example
+node ../cms.inator/tools/cli.js access --checklist https://my-site.example
 ```
 
 ## Trying it first, without an account

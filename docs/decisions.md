@@ -385,7 +385,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     `trashed`, and `formerly`. This adds to the site file, so it's Randal's to agree to.
 155. **`check` points out a date the CMS isn't using,** since an entry dated next month would be public today. It's advice, not a mistake: the date could
     mean something else.
-156. **The public pages built here are still the demo's own,** and expect its collections. A site with other names brings its own templates, as KR does.
+156. **The public pages built here work for any site's collections** (see 255). A site can still bring its own templates, as KR does.
     A second invented site, in `test/second-site.js`, tests the CMS part with different names.
 
 157. **A chosen author, tag, or other entry links to its own page** (PRD, S4.2). It opens in a new tab, so nothing unsaved is left behind. An entry
@@ -601,6 +601,14 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 
 254. **A new site's dashboard says where to start:** its name and menu, a first article, the other people, and what each role may do. Only whoever can manage
     people sees it, and it goes once two articles are published. On your own computer, the admin has the name the site was made with.
+
+255. **Every kind of entry with an address has public pages,** whatever it's called: a page each, a list, and a place in the menu, search, site map, and the
+    lists of its tags and people. Its own fields are on the page only if `show` in `cms.yml` names them, since some may be notes for the CMS alone.
+256. **`dates` in `cms.yml` can be one for each collection,** and `false` where dates are only dates. Named once for all, it no longer applies to a collection that
+    hasn't that field, whose scheduled entries it would have published early.
+257. **Fields left empty, choices that aren't in the list, and names of entries that aren't there are pointed out,** by `check` and on the To fix page. They
+    don't fail the check or stop a save: a draft may be unfinished, and a choice may have been taken off the list since.
+258. **A site can add a stylesheet of its own,** named by `style` in `cms.yml`, after ours. Nothing but the pages readers see uses it, so it can't break the CMS.
 
 ## Still open
 

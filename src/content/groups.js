@@ -22,7 +22,7 @@ export function parseGroup(id, text) {
   const { values, editable, order, stray } = readYaml(text);
   if (stray !== null) throw new Error(`Group "${id}": can't read the line: ${stray.slice(0, 80)}`);
   if (order.includes('gate') && values.gate === null) throw new Error(`Group "${id}": "gate" is empty. Give its address, or take the line out.`);
-  for (const key of order) if (!editable[key]) throw new Error(`Group "${id}": can't read "${key}".`);
+  for (const key of order) if (!editable[key]) throw new Error(`Group "${id}": can't read "${key}". Check the spaces before it: each field starts at the beginning of a line.`);
   if (new Set(order).size !== order.length) throw new Error(`Group "${id}": a field is written twice.`);
   return values;
 }

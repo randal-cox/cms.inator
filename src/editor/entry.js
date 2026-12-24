@@ -5,7 +5,7 @@
 import { joinFrontMatter, splitFrontMatter } from '../content/frontmatter.js';
 import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from '../content/yaml.js';
 import { checkDetails, drawDetails } from './details.js';
-import { BUILT_IN, SERIES } from '../content/menu.js';
+import { listsOf } from '../content/menu.js';
 import { watchArrivals } from '../content/arrivals.js';
 import { figuresIn, lacking, withWords } from '../content/figure.js';
 import { changeFor } from '../content/quote.js';
@@ -50,7 +50,7 @@ export function fieldsFor(collection, { groups, people, entries, collections = [
       options: [{ value: 'public', label: 'Everyone' }, { value: 'unlisted', label: 'Anyone with the address (not listed)' }, ...groups.filter(g => g.gate !== null || [].concat(values.visibility ?? []).includes(g.slug)).map(g => ({ value: g.slug, label: `Only ${g.label}` }))] };
     if (f.name === 'editors') return { ...f, widget: 'select', label_singular: 'person or group', multiple: true,
       options: [...(entries[people] ?? []).map(p => ({ value: p.slug, label: String(p.name ?? p.title ?? p.slug) })), ...groups.map(g => ({ value: g.slug, label: `Everyone in ${g.label}` }))] };
-    if (f.name === 'menu' && collection.name === 'settings') return { ...f, label_singular: 'menu item', ordered: true, options: [...[...BUILT_IN, ...(collections.some(c => c.name === 'series') ? [SERIES] : [])].map(([value, label]) => ({ value, label, hint: value })),
+    if (f.name === 'menu' && collection.name === 'settings') return { ...f, label_singular: 'menu item', ordered: true, options: [...listsOf(collections).map(([value, label]) => ({ value, label, hint: value })),
       ...collections.filter(c => c.address).flatMap(c => (entries[c.name] ?? []).filter(e => !e.visibility || e.visibility === 'public').map(e => { const value = c.address.replaceAll('{slug}', e.slug); return { value, label: String(e.title ?? e.name ?? e.slug), hint: value }; }))] };
     // Whose name comes first, and which part comes first, are the writer's to say.
     if (f.widget === 'relation' && f.multiple && ['authors', 'parts'].includes(f.name)) return { ...f, ordered: true };
