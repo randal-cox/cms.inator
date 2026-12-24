@@ -106,6 +106,19 @@ try {
   const next = site.entries.map(e => Date.parse(/^published: (\S+)$/m.exec(e.text)?.[1])).filter(d => d > Date.now()).sort((a, b) => a - b)[0], cron = settings.triggers.crons[0], clock = async t => (await cloud.getWorker()).scheduled({ cron, scheduledTime: new Date(t) });
   if (next) { await clock(next - 300_000); const early = builds.length; await clock(next); check('a build is asked for when a scheduled article is due, and not before', !early && builds.join() === 'POST', `${early}, then ${builds}`); } else console.log('· Nothing in the demo is scheduled, so asking for a build wasn\'t tried.');
   const { problems: ajar, asked } = await checkGates({ ...readSite(demo), origins: [ORIGIN], get: (url, o) => cloud.dispatchFetch(url, { redirect: o.redirect, headers: o.headers }) }); check(`a stranger finds nothing private open, in ${asked} tries`, !ajar.length, ajar.join(' '));
+  // Changes to people, each in one batch with its log entry.
+  const roles = (form, was) => ada(was, '/account/people', 303, { form }), rowsOf = async (sql, ...v) => (await db.prepare(sql).bind(...v).all()).results;
+  await roles({ email: 'otis@example.org', name: 'Otis Fell', group: 'members' }, 'adds someone, with a role');
+  const [{ person_id: otis }] = await rowsOf("SELECT person_id FROM methods WHERE subject = 'otis@example.org'"), has = async () => (await rowsOf('SELECT group_id FROM grants WHERE person_id = ?', otis)).map(g => g.group_id).join();
+  await ada('can\'t add someone who looks the same', '/account/people', 409, { form: { email: 'other@example.org', name: 'Otis\u200b  Fell' } });
+  await roles({ person: otis, group: 'members' }, 'takes the role away'); check('and it\'s gone', await has() === ''); await roles({ person: otis, group: 'members', on: '1' }, 'gives it back'); check('and it\'s there', await has() === 'members');
+  const [{ id: adas }] = await rowsOf("SELECT id FROM people WHERE name = 'Ada Quill'");
+  await db.prepare("INSERT INTO methods (provider, subject, person_id, label, added_at) VALUES ('email', 'ada2@example.org', ?, 'ada2@example.org', 1)").bind(adas).run();
+  await ada('removes an address', '/account/remove-method', 303, { form: { provider: 'email', subject: 'ada2@example.org' } }); await ada('but not the last', '/account/remove-method', 400, { form: { provider: 'email', subject: 'ada@example.org' } });
+  await ada('can\'t leave, as the only admin', '/account/close', 409, { form: { sure: '1' } });
+  await ada('removes them', `/account/people/${otis}`, 303, { form: { sure: '1' } });
+  check('and nothing leads back to them', !(await rowsOf('SELECT id FROM people WHERE id = ?1 UNION ALL SELECT person_id FROM methods WHERE person_id = ?1 UNION ALL SELECT person_id FROM access_log WHERE person_id = ?1 OR actor = ?1 UNION ALL SELECT person_id FROM grants WHERE person_id = ?1', otis)).length);
+  check('but the log says it happened', (await rowsOf("SELECT action FROM access_log WHERE action = 'remove-person' AND actor = ?", adas)).length === 1);
   await ada('signs out', '/account/sign-out', 303, { form: {} }); await ada('and is out', '/cms/', 303);
   console.log(`Most calls to GitHub for one page, with 13 drafts open: ${most.calls}, for ${most.on}. Cloudflare allows 50 on the free plan.`);
 } catch (error) { failed++; console.error(error); } finally { await cloud.dispose(); }
