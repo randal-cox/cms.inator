@@ -6,7 +6,8 @@ import { html } from '../html.js';
 import { longDate } from './words.js';
 
 /** One marker. The same test as the Cite block's, but this also finds the directives (endnote, list…), to leave them out. */
-export const CITE = /\{\s*cite\s+((?:[^{}\\]|\\.)*?)\s*\}/g;
+//   Spaces are taken a whole run at a time: the block's own pattern tries every way to share a run out, and a few thousand take it minutes.
+export const CITE = /\{\s*cite\s+(?=\S)((?:[^{}\\\s]|\\.|\s+(?=[^\s}]))*)\s*\}/g;
 const DIRECTIVE = /^(?:(?:endnote|evidence|credit)(?=[\s|]|$)|(?:list|nocite|tags)\s)/;
 
 /** The works one marker cites: { id, cue, locator, prefix, form }[], with `old: true` where it says `note:` for `cue:`. What's between "{cite " and "}" goes in. */

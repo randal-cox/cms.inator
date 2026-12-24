@@ -477,6 +477,8 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     moved, and fields the editor can't read. draft.inator's merge can take over once it's released: it shows clashes side by side.
 194. **draft.inator 0.5.0 is what's here**, and nothing had to change. It renames a citation's `note:` to `cue:`. Pages here read both, but
     cite.inator 0.6 takes the old one for a mistake, so To fix lists articles that still have it. Nobody's text is changed for them.
+195. **More than 5,000 spaces or empty lines in a row can't be saved**, with a message saying where. Nobody writes that on purpose, and it can hold
+    up whatever reads the text. It joins the limits on brackets, asterisks, and quotes inside quotes.
 
 ## Still open
 

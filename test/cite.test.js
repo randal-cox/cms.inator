@@ -22,6 +22,12 @@ test('a marker is read the way the editor writes it', () => {
   }
 });
 
+test('a long run of spaces doesn\'t hold it up, and spaces are read as before', () => {
+  // The block's own pattern takes minutes for this, so a stray paste could have stopped a page or a build.
+  const at = performance.now(); for (const s of [' '.repeat(50_000), ' a'.repeat(25_000), `a${' '.repeat(50_000)}`, `a${'\n'.repeat(50_000)}b`]) assert.equal([...`{cite ${s}`.matchAll(CITE)].length, 0); assert.ok(performance.now() - at < 1000);
+  for (const [m, inside] of [['{cite a }', 'a'], ['{ cite  a  b\n}', 'a  b'], ['{cite a \\ }', 'a \\ '], ['{cite "a \\} b" }', '"a \\} b"'], ['{cite }', '']]) assert.equal([...m.matchAll(CITE)][0][1], inside, m);
+});
+
 test('each way a citation can read', () => {
   assert.equal(said('{cite marsh-1987 | locator:12}'), '(Marsh 1987, p. 12)'); assert.equal(said('{cite marsh-1987 | locator:4-6}'), '(Marsh 1987, pp. 4–6)'); assert.equal(said('{cite marsh-1987 | locator:"ch. 2"}'), '(Marsh 1987, ch. 2)');
   assert.equal(said('{cite marsh-1987 | form:narrative | locator:12}'), 'Marsh (1987, p. 12)'); assert.equal(said('{cite marsh-1987 | form:author-only}'), 'Marsh');

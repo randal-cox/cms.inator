@@ -13,6 +13,8 @@ const KNOTS = { quotes: '>'.repeat(5e4) + 'a', 'quotes, spaced': '> '.repeat(5e4
   'indented lists': Array.from({ length: 500 }, (_, i) => ' '.repeat(i * 2) + '- a').join('\n'), 'other line endings': '*a *a *a\r\n'.repeat(1e4) };
 
 test('tangled text is found at once, and ordinary text never is', () => {
+  for (const s of [' ', '\n', '\t', '\u00a0', ' \n']) { const t = `Then${s.repeat(6000)}this`; assert.match(tangled(t), /more than 5000 spaces or empty lines in a row, after "Then"/); assert.equal(tangled(`Then${s.repeat(2000)}this`), null); }
+  assert.match(tangled(`\`\`\`\n${' '.repeat(6000)}\n\`\`\``), /in a row/);
   const at = performance.now(); for (const [k, t] of Object.entries(KNOTS)) assert.ok(tangled(`Fine.\n\n${t}\n`), k);
   const fine = { long: 'A plain sentence, *with* a [link](/a/). '.repeat(40).concat('\n\n').repeat(500), 'a list of links': '- [One](/one/) and *two*\n'.repeat(5000), table: '| a | [b](/b/) |\n'.repeat(2000), notes: '[^n]: A note.\n'.repeat(1000), rules: '---\n\n* * *\n\n' + '-'.repeat(200) + '\n',
     code: '```\n' + '[*_'.repeat(5000) + '\n```\n', quote: '> > A quote in a quote.\n>\n'.repeat(500), 'code with a deep indent': '```\n' + ' '.repeat(200) + '- x\n```\n' };
