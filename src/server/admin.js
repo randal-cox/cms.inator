@@ -1,5 +1,6 @@
 /* cms.inator: the back office's pages: the dashboard, lists of content, people, roles, and activity. Plain HTML, links,
    and forms, with no browser JavaScript. What's shown was already narrowed to what this person may see. */
+import { readDate } from '../content/dates.js';
 import { mediumDate } from '../content/words.js';
 import { html } from '../html.js';
 import { PERMISSIONS } from '../content/groups.js';
@@ -8,7 +9,7 @@ import { queueOf } from './review-page.js';
 import { LOOK } from './pages.js';
 
 export const MAY = { 'open-drafts': 'Write drafts', 'edit-others': 'Edit others\' work', 'mark-ready': 'Approve', publish: 'Publish', 'manage-people': 'Manage people, roles, and settings' };
-export const day = v => { const t = typeof v === 'number' ? v : Date.parse(String(v ?? '')); return Number.isNaN(t) ? '' : mediumDate(t); };
+export const day = v => { const t = typeof v === 'number' ? v : readDate(v); return t === null ? '' : mediumDate(t); };
 const OWN = ['roles', 'settings'];   // these have pages of their own
 const hidden = (name, value) => html`<input type="hidden" name="${name}" value="${value}">`;
 export const at = e => `/cms/edit/${e.collection}/${e.slug}`;
@@ -38,8 +39,8 @@ export const marks = (e, groups) => html`${tag(standingOf(e))}${e.soon && !e.lat
 
 export function dashboard({ me, collections, groups, entries, now }) {
   const can = p => me.may.includes(p), partOf = e => collections.find(c => c.name === e.collection)?.part, mainly = entries.filter(e => partOf(e) === 'articles'), articles = mainly.length ? mainly : entries.filter(e => !OWN.includes(partOf(e)));
-  const waiting = entries.filter(e => e.draft && e.draft.stage !== 'draft' && e.mayEdit), mine = entries.filter(e => e.draft && (e.mine || e.working)), soon = entries.filter(e => e.onSite === 'scheduled').sort((a, b) => Date.parse(dateOf(a)) - Date.parse(dateOf(b))), late = entries.filter(e => e.late), asked = entries.filter(e => e.suggestions);
-  const latest = articles.filter(e => e.onSite === 'published' && !e.late && dateOf(e)).sort((a, b) => Date.parse(dateOf(b)) - Date.parse(dateOf(a))).slice(0, 5);
+  const waiting = entries.filter(e => e.draft && e.draft.stage !== 'draft' && e.mayEdit), mine = entries.filter(e => e.draft && (e.mine || e.working)), soon = entries.filter(e => e.onSite === 'scheduled').sort((a, b) => readDate(dateOf(a)) - readDate(dateOf(b))), late = entries.filter(e => e.late), asked = entries.filter(e => e.suggestions);
+  const latest = articles.filter(e => e.onSite === 'published' && !e.late && dateOf(e)).sort((a, b) => readDate(dateOf(b)) - readDate(dateOf(a))).slice(0, 5);
   const rows = (list, none) => list.length ? html`<ul class="lines">${list.map(e => html`<li><a href="${at(e)}">${titleOf(e)}</a> <span>${marks(e, groups)}</span>${e.note && html`<p class="said"><strong>${e.note.by}${{ return: ' sent it back', submit: ' asked for a review', approve: ' approved it' }[e.note.action] ?? ''}:</strong> ${e.note.text.length > 160 ? e.note.text.slice(0, 157) + '…' : e.note.text}</p>`}</li>`)}</ul>` : html`<p class="note">${none}</p>`;
   const n = (label, count, to) => html`<li><a href="${to}"><strong>${count}</strong> ${label === 'drafts' && count === 1 ? 'draft' : label}</a></li>`, first = collections.find(c => c.part === 'articles') ?? collections.find(c => !OWN.includes(c.part)), to = q => `/cms/content/${first?.name}${q}`;
   return shell({ me, collections, groups, active: '/cms/', title: `Hello${me.person.name ? `, ${me.person.name.split(' ')[0]}` : ''}`, tools: first?.create && html`<a class="main" href="/cms/new/${first.name}">New ${first.one.toLowerCase()}</a>`, body: html`

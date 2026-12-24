@@ -10,7 +10,9 @@ import { buildSite, inTrash, standing } from '../site/build.js';
 import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddress, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { tangled } from '../content/tangled.js';
-import { byWords, flat } from '../content/words.js';
+import { readDate } from '../content/dates.js';
+import { unclearDate } from '../content/standing.js';
+import { byWords, flat, longDate } from '../content/words.js';
 import { countWords } from '../../vendor/draft-inator/editor/words.js';
 import { alike } from '../content/alike.js';
 import { replaceInEntry, wrongWords } from '../content/replace.js';
@@ -153,7 +155,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       const waits = { submit: ['mark-ready', 'publish'], approve: ['publish'] }[event] ?? [];
       await notices.tell({ event, by: me.person, at, noted, entry: { title: entry.values.title ?? entry.values.name ?? at.slug, one: at.of.one, open: all.every(v => visibilityOf(v.entry).kind !== 'groups') },
         link: after?.gone ? '/you/contributing/' : event === 'publish' && after?.address ? after.address : `/cms/edit/${at.collection}/${encodeURIComponent(at.slug)}`,
-        on: event === 'publish' && after?.onSite === 'scheduled' ? new Date(fieldsOf(at.of, after.text)[at.of.dates]).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : null,
+        on: event === 'publish' && after?.onSite === 'scheduled' ? longDate(readDate(fieldsOf(at.of, after.text)[at.of.dates])) : null,
         kindsFor: who => (!all.every(v => mayOpen(who, v)) ? [] : [waits.some(p => who.may.includes(p)) && all.every(v => mayEdit(who, v)) && 'review', event !== 'submit' && (busy.has(who.person.id) || names.includes(who.person.entry)) && 'work'].filter(Boolean)) });
     };
     await later(work().catch(e => console.error('cms.inator: this was done, but nobody was emailed:', event, e?.name)));
@@ -232,21 +234,23 @@ export function createContent({ site, groups, repository, index, builtAt = null,
 
   /** The whole site as it would be built with these entries, and what's unfinished in any of them, as this person may know it. */
   function checker(me, entries, preview = null) {
-    const files = render ? buildSite({ site, groups, entries, render, works, cite, now: clock(), origin, preview, lazy: true }).files : null;
+    const built = render ? buildSite({ site, groups, entries, render, works, cite, now: clock(), origin, preview, lazy: true }) : null, files = built?.files ?? null;
+    const menu = built?.notes.filter(n => n.startsWith('The menu\'s ')) ?? [];
     const named = (collection, slug) => {
       const of = site.collection(collection); if (!of?.address) return null;   // a role, say, which has no page
-      const e = entries.find(x => x.collection === of && x.slug === slug), v = e?.entry.values;
-      return { label: String(e && mayOpen(me, { site, ...e }) ? v.title ?? v.name ?? slug : slug), onSite: !!e && standing(e.entry, clock()) === 'published' && visibilityOf(e.entry).kind === 'public' };
+      const e = entries.find(x => x.collection === of && x.slug === slug), v = e?.entry.values, kind = e && visibilityOf(e.entry).kind;
+      return { label: String(e && mayOpen(me, { site, ...e }) ? v.title ?? v.name ?? slug : slug), ...(on => ({ onSite: on && kind === 'public', some: on && kind !== 'public' && mayOpen(me, { site, ...e }) }))(!!e && standing(e.entry, clock()) === 'published') };
     };
     // A page can ask to be in the menu, but a menu written out in the settings is the whole menu.
     const written_ = entries.find(e => e.collection.part === 'settings' && Array.isArray(e.entry.values.menu))?.entry.values.menu.map(x => menuItem(x)?.to);
     const unlisted = e => (written_ && e.collection.part !== 'settings' && e.entry.values.menu === true && e.collection.fields.some(f => f.name === 'menu' && f.widget === 'boolean') && !written_.includes(e.collection.address?.replaceAll('{slug}', e.slug)) ? ['It asks to be in the menu, but the menu is written out in the site\'s settings. Add it there.'] : []);
     return e => {
-      const { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), told = passagesOf(e.entry).problem;
+      if (e.collection.part === 'settings') return menu;
+      const { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), told = passagesOf(e.entry).problem, unclear = e.collection.address && unclearDate(e.entry), late = unclear ? [`${unclear[0].toUpperCase()}${unclear.slice(1)}.`] : [];
       const one = (entry, address) => findUnfinished({ collection: e.collection, entry, named, render, works: cite ? null : works, ...(files && address && { place: placesIn({ files, groups, origin, address, mayRead: p => groups.mayRead(p, me.granted) }) }) });
-      if (problem || !versions.length) return [...(problem ? [`This can't go on the site: ${problem}.`] : []), ...(told ? [] : one(e.entry, null))];
+      if (problem || !versions.length) return [...(problem ? [`This can't go on the site: ${problem}.`] : []), ...late, ...(told ? [] : one(e.entry, null))];
       // What some readers get may have a mistake that others never see.
-      return [...new Set([...unlisted(e), ...versions.flatMap(v => one({ ...e.entry, body: textFor(e.entry.body, v.sees) }, v.address))])];
+      return [...new Set([...late, ...unlisted(e), ...versions.flatMap(v => one({ ...e.entry, body: textFor(e.entry.body, v.sees) }, v.address))])];
     };
   }
   const onSite = async () => (await current()).map(e => ({ collection: e.of, slug: e.slug, text: e.text })).filter(e => site.pathOf(e.collection, e.slug)).map(e => ({ ...e, entry: readEntry(e.collection, e.text) }));
@@ -260,7 +264,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
   /** The same for everything on the site, or about to be, that this person may change: [{ collection, slug, title, found }]. */
   async function unfinished(me) {
     const all = await onSite(), look = checker(me, all);
-    return all.filter(e => standing(e.entry, clock()) !== 'off' && mayEdit(me, { site, ...e })).map(e => ({ collection: e.collection.name, slug: e.slug, values: e.entry.values, found: look(e) })).filter(e => e.found.length);
+    return all.filter(e => (standing(e.entry, clock()) !== 'off' || (e.collection.address && unclearDate(e.entry))) && mayEdit(me, { site, ...e })).map(e => ({ collection: e.collection.name, slug: e.slug, values: e.entry.values, found: look(e) })).filter(e => e.found.length);
   }
 
   /** Publish an entry as it was seen, with these fields changed. The caller has asked whether they may. Gives the revision that went out. */

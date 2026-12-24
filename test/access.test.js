@@ -85,7 +85,7 @@ test('mistakes in the site\'s settings are refused, in words', () => {
 test('the command line: the demo is sound, an out-of-date file fails, and --write fixes it', t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cms-')), out = [], go = (...a) => { out.length = 0; return run([...a, '--root', dir], { log: m => out.push(m) }); };
   t.after(() => fs.rmSync(dir, { recursive: true }));
-  fs.cpSync('demo', dir, { recursive: true });
+  fs.cpSync('demo', dir, { recursive: true, filter: p => !p.includes('.cms-inator') });
   for (const c of [['check'], ['access'], ['codeowners'], ['leaks', 'demo/site']]) assert.equal(go(...c), 0, out.join('\n'));
   fs.appendFileSync(path.join(dir, 'content/groups/members.yml'), 'includes: [studio]\n');
   assert.equal(go('access'), 1); assert.match(out[0], /out of date/);

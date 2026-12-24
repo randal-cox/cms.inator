@@ -4,6 +4,7 @@
 import { CITE, readCite } from './cite.js';
 import { FIGURE, readFigure } from './figure.js';
 import { prose, readNotes, usesIn } from './footnotes.js';
+import { outsideCode } from './markdown.js';
 import { readPassages, textFor } from './passages.js';
 import { REF, tableProblems } from './tables.js';
 
@@ -21,9 +22,9 @@ function leftToDo(text) {
 
 /**
  * @param {{ collection: object, entry: object, render?: (markdown: string) => string, place?: (href: string) => string | null,
- *   named?: (collection: string, slug: string) => { label: string, onSite: boolean }, works?: { id: string }[] | null }} o
+ *   named?: (collection: string, slug: string) => { label: string, onSite: boolean, some?: boolean }, works?: { id: string }[] | null }} o
  *   `render`: the site's Markdown. Without it, only the text itself is checked. `place`: what's wrong with an address in a
- *   link, as "missing", "part", "restricted", or "cms"; or null. `named`: an entry a relation points at.
+ *   link, as "missing", "part", "restricted", or "cms"; or null. `named`: an entry a relation points at; `some`: it's there, but not for everyone.
  *   `works`: what the site can cite, if it has a list.
  * @returns {string[]}  Each in words, for the writer. Empty when there's nothing to say.
  */
@@ -33,7 +34,8 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
   // The text, and any field with Markdown in it, such as a bio.
   for (const text of [...(collection.kind !== 'data' ? [body] : []), ...longTexts(collection, values)]) read(text);
   function read(body) {
-    const figures = [...body.matchAll(FIGURE)].map(m => readFigure(m[1]));
+    // One shown as code is only an example.
+    const figures = []; outsideCode(body, FIGURE, (_, inside) => { figures.push(readFigure(inside)); return ''; });
     // An alt that's there but empty says the picture is only for show.
     for (const f of figures) if (f.alt === undefined) say(`The picture "${called(f.src)}" has no description, for people who can't see it.`);
     if (works?.length) for (const m of body.matchAll(CITE)) if (!/^(?:endnote|evidence|credit|list|nocite|tags)\b/.test(m[1])) for (const c of readCite(m[1])) if (!works.some(w => w.id === c.id)) say(`The source "${c.cue || c.id}" isn't in the site's list of works.`);
@@ -57,7 +59,7 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
     for (const text of problem ? [body] : [textFor(body, () => false), textFor(body, () => true)]) tableProblems(text).forEach(say);
     const sample = /^What (?:everyone else reads|.{1,80} read) here\.$/m.exec(body); if (sample) say(`"${sample[0]}" is still in the text, from when that part was added.`);
     if (render) {
-      const html = String(render(body.replace(FIGURE, (_, inside) => `\n\n${readFigure(inside).caption ?? ''}\n\n`).replace(CITE, '').replace(REF, ''))).replace(/<(code|pre)\b[\s\S]*?<\/\1>/g, ' ');
+      const html = String(render(outsideCode(body, FIGURE, (_, inside) => `\n\n${readFigure(inside).caption ?? ''}\n\n`).replace(CITE, '').replace(REF, ''))).replace(/<(code|pre)\b[\s\S]*?<\/\1>/g, ' ');
       for (const [tag] of html.matchAll(/<img\b[^>]*>/g)) if (!attr(tag, 'alt')?.trim()) say(`The picture "${called(attr(tag, 'src') ?? '')}" has no description, for people who can't see it.`);
       const left = leftToDo(bare(html)); if (left) say(`"${left}" is still in the text.`);
       const heads = [...html.matchAll(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/g)].map(m => ({ level: Number(m[1]), text: bare(m[2]) }));
@@ -79,7 +81,7 @@ export function findUnfinished({ collection, entry, render = null, place = () =>
     }
   }
   if (named) for (const f of collection.fields) if (f.widget === 'relation' && (f.value_field ?? '{{slug}}') === '{{slug}}') for (const slug of [].concat(values[f.name] ?? []).map(String).filter(Boolean)) {
-    const n = named(f.collection, slug); if (n && !n.onSite) say(`${f.label}: "${n.label}" isn't on the site, so readers won't see it.`);
+    const n = named(f.collection, slug); if (n && !n.onSite) say(n.some ? `${f.label}: "${n.label}" isn't for everyone, so not every reader will see it.` : `${f.label}: "${n.label}" isn't on the site, so readers won't see it.`);
   }
   return [...out];
 }
@@ -114,5 +116,5 @@ export const placesIn = ({ files, groups, origin, address, mayRead }) => href =>
 /** What's found, by kind, for choosing entries from a list: [label, which of findUnfinished()'s sentences]. */
 export const PROBLEMS = {
   any: ['Anything', /./], note: ['Footnotes', /^The (?:foot)?note \[\^/], picture: ['Pictures with no description', /^The picture /], link: ['Links that go nowhere, or shouldn\'t', /^The link /],
-  left: ['Words left to fill in, or no text', / is still in the text\.$|^There's no text yet\.$/], heading: ['Headings', /^The heading /], related: ['Sources and related entries', /^The source |isn't on the site, so readers won't see it\.$/]
+  left: ['Words left to fill in, or no text', / is still in the text\.$|^There's no text yet\.$/], heading: ['Headings', /^The heading /], related: ['Sources and related entries', /^The source |isn't on the site, so readers won't see it\.$|isn't for everyone, so not every reader will see it\.$/]
 };

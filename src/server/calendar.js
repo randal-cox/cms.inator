@@ -1,13 +1,14 @@
 /* cms.inator: the calendar: a month of what's on the site, scheduled, or planned, by its date. Works only on entries already
    narrowed to what the person may open. A plain page, with no browser JavaScript. */
 import { splitFrontMatter } from '../content/frontmatter.js';
+import { readDate } from '../content/dates.js';
 import { byWords, longDate, monthName } from '../content/words.js';
 import { readFrontMatter } from '../content/yaml.js';
 import { html } from '../html.js';
 import { at, marks, shell } from './admin.js';
 import { dateOf, titleOf } from './listing.js';
 
-const DAY = 86_400_000, iso = t => new Date(t).toISOString().slice(0, 10), dayOf = v => { const t = Date.parse(String(v ?? '')); return Number.isNaN(t) ? null : iso(t); };
+const DAY = 86_400_000, iso = t => new Date(t).toISOString().slice(0, 10), dayOf = v => { const t = readDate(v); return t === null ? null : iso(t); };
 
 /** The month asked for, "2026-12", or this one. */
 export const monthOf = (asked, now) => (/^(19|20|21)\d\d-(0[1-9]|1[0-2])$/.test(asked ?? '') ? asked : iso(now).slice(0, 7));

@@ -11,6 +11,7 @@ import { figuresIn, lacking, withWords } from '../content/figure.js';
 import { changeFor } from '../content/quote.js';
 import { combine, combineFields } from '../content/combine.js';
 import { readPassages, zonesOf } from '../content/passages.js';
+import { readDate } from '../content/dates.js';
 import { keptWork } from './kept-work.js';
 
 /** An address made from a title: "Reading the tide!" → "reading-the-tide". */
@@ -159,7 +160,7 @@ export function mountEntry(root, o) {
   const remembered = () => { try { return storage?.getItem(foldKey) === '1'; } catch { return false; } };
   const fold = !data && el('details', { class: 'cms-fold', open: isNew || remembered() }, foldSummary);
   if (fold) foldSummary.addEventListener('click', () => { try { if (fold.open) storage?.removeItem(foldKey); else storage?.setItem(foldKey, '1'); } catch { /* it opens all the same */ } });
-  const dayOf = v => { const t = Date.parse(v); return Number.isNaN(t) ? String(v) : new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium', ...(/^\d{4}-\d\d-\d\d$/.test(v) && { timeZone: 'UTC' }) }); };
+  const dayOf = v => { const t = readDate(v); return t === null ? String(v) : new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium', ...(/^\d{4}-\d\d-\d\d$/.test(v) && { timeZone: 'UTC' }) }); };
   const showFold = () => { if (fold && panel) foldLine.textContent = panel.brief(dayOf); };
   // A new entry's address. Once saved it stays: moving an entry breaks links to it.
   const address = isNew && el('input', { type: 'text', id: 'cms-slug', 'aria-describedby': 'cms-slug-error', spellcheck: 'false', autocomplete: 'off' });
@@ -492,7 +493,7 @@ export function mountEntry(root, o) {
   } else say(o.trashed ? 'In the trash. Take it out to change it.' : 'You can read this, but not change it.');
   // The page opened again after a move: say how it went, and start the keyboard at the top, which reads it out.
   if (Object.hasOwn(DONE, o.did ?? '')) {
-    say(o.did === 'publish' && Date.parse(values()[o.collection.dates ?? 'published']) > Date.now() ? 'Scheduled' : DONE[o.did]); seen = whole();
+    say(o.did === 'publish' && readDate(values()[o.collection.dates ?? 'published']) > Date.now() ? 'Scheduled' : DONE[o.did]); seen = whole();
     status.id = 'cms-status'; heading.setAttribute('aria-describedby', 'cms-status'); if (notice.hidden) heading.focus();
   }
   return api;

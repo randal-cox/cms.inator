@@ -1,5 +1,6 @@
 /* cms.inator: choosing entries from a list: words, status, tag, author, audience, dates, and problems, together. Works only
    on entries already narrowed to what the person may open. No storage or network here. */
+import { readDate } from '../content/dates.js';
 import { byWords, flat } from '../content/words.js';
 import { PROBLEMS } from '../content/check.js';
 
@@ -40,7 +41,7 @@ const DAY = /^\d{4}-\d\d-\d\d$/;
  */
 export function choose({ entries, ask, problems = new Map(), called = () => [] }) {
   const bin = ask.status === 'trash', words = flat(ask.q ?? '').split(/\s+/).filter(Boolean), kind = Object.hasOwn(PROBLEMS, ask.problem ?? '') ? PROBLEMS[ask.problem][1] : null;
-  const when = e => Date.parse(dateOf(e) ?? ''), from = DAY.test(ask.from ?? '') ? Date.parse(ask.from) : NaN, to = DAY.test(ask.to ?? '') ? Date.parse(ask.to) + 86_400_000 : NaN;
+  const when = e => readDate(dateOf(e)) ?? NaN, from = DAY.test(ask.from ?? '') ? Date.parse(ask.from) : NaN, to = DAY.test(ask.to ?? '') ? Date.parse(ask.to) + 86_400_000 : NaN;
   const fits = e => (!ask.kind || e.collection === ask.kind) && (!ask.tag || tagsOf(e).includes(ask.tag)) && (!ask.author || holds(e, 'authors', ask.author))
     && (!ask.read || (ask.read === 'everyone' ? e.visibility === 'public' : ask.read === 'unlisted' ? e.visibility === 'unlisted' : e.groups.includes(ask.read)))
     && (Number.isNaN(from) || when(e) >= from) && (Number.isNaN(to) || when(e) < to)

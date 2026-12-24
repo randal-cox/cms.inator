@@ -73,7 +73,7 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
     try { current = createGroups(Object.fromEntries(at.filter(x => x.at.collection.folder === site.groupsFolder).map(x => [x.at.slug, parseGroup(x.at.slug, String(files[x.path]))]))); }
     catch (e) { console.error('The roles have a mistake, so the last good ones still hold:', e.message); }
     const made = buildSite({ site, groups: current, entries: at.map(x => ({ ...x.at, path: x.path, entry: readEntry(x.at.collection, String(files[x.path])) })), render, works, cite, now: t, origin, pictures: Object.keys(files) });
-    made.problems.forEach(p => console.error('Building the site:', p));
+    [...made.problems, ...made.notes].forEach(p => console.error('Building the site:', p));
     return built = { key, ...made };
   }
   const pages = { fetch(request) {

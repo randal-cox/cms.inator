@@ -7,7 +7,7 @@ import path from 'node:path';
 import { run } from '../tools/cli.js';
 
 function make(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cms-')), root = path.join(dir, 'site'), out = path.join(dir, 'out'), said = []; t.after(() => fs.rmSync(dir, { recursive: true, force: true })); fs.cpSync('demo', root, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cms-')), root = path.join(dir, 'site'), out = path.join(dir, 'out'), said = []; t.after(() => fs.rmSync(dir, { recursive: true, force: true })); fs.cpSync('demo', root, { recursive: true, filter: p => !p.includes('.cms-inator') });
   const call = async (...a) => { said.length = 0; const code = await run([...a, '--root', root], { log: m => said.push(m) }); return { code, said: said.join('\n') }; };
   return { out, call, build: () => call('build', out, '--origin', 'https://example.org', '--render', 'site/cms/host.js'), edit: (f, make) => { const at = path.join(root, 'content', f); fs.writeFileSync(at, make(fs.existsSync(at) ? fs.readFileSync(at, 'utf8') : '')); } };
 }

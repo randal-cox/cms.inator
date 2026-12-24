@@ -70,7 +70,15 @@ if (me) {
   const more = lists.filter(l => l?.pages[location.pathname]);
   if (more.length) document.querySelector('.head, main > h1, main .about')?.append(make('p', { className: 'fuller' }, 'There\'s more of this for you: ', ...more.flatMap((l, i) => [...(i ? [', '] : []), make('a', { href: l.pages[location.pathname], textContent: `the version for ${l.label}` })]), '.'));
   // The way into each private area this person can open, by its own name and address.
-  me.gates.forEach((href, i) => { if (lists[i]?.label) link.before(make('a', { href, textContent: lists[i].label })); });
+  const ways = me.gates.flatMap((href, i) => (lists[i]?.label ? [make('a', { href, textContent: lists[i].label })] : []));
+  if (ways.length === 1) link.before(ways[0]);
+  else if (ways.length) {
+    const menu = make('details', { className: 'ways' }, make('summary', { textContent: 'Private areas' }), make('div', {}, ...ways)), shut = () => { menu.open = false; };
+    link.before(menu);
+    menu.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { shut(); menu.firstChild.focus(); } });
+    document.addEventListener('pointerdown', e => { if (!menu.contains(e.target)) shut(); });
+    menu.addEventListener('focusout', e => { if (e.relatedTarget && !menu.contains(e.relatedTarget)) shut(); });
+  }
 }
 
 const form = document.querySelector('#search');

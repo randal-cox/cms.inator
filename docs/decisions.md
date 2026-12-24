@@ -549,6 +549,17 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 232. **Text that another YAML reader could take for a date or a number is quoted,** as in a list of tags. A field that holds a date stays plain.
 233. **A changed comment beside a field stops two people's edits from being joined by themselves,** since only values are compared and it could be lost.
 
+234. **A date is read one strict way:** 2026-12-24, or with a time, as UTC if no zone is given. An entry whose date can't be read stays off the site, and To
+    fix, `check`, and `build` say so. The rest of the site still builds.
+235. **A menu item for a page not everyone can see is left out, with a note,** and no longer stops the build. To fix shows it to whoever can edit the settings.
+236. **The leak check reads captions, titles, credits, and fields it can't parse.** Only something on the site now can excuse words shared with a private
+    entry, so a draft can't. Licence text isn't searched, since it's the same everywhere.
+237. **A byline leaves out an id with no public page.** A name written out in full stays.
+238. **The site's header leads to the private areas a person can open.** One is a link by its own name; several are in one menu.
+239. **Undated entries aren't in feeds,** since a feed has to say when each is from.
+240. **Text runs whichever way its own language does.** There's still no language setting for a whole site.
+241. **Reading time in Chinese and Japanese** counts 500 characters a minute. Heading addresses lose accents on Latin letters, and other scripts stay as they are.
+
 ## Still open
 
 - **Suggestions from readers (167):** should only some roles be able to, such as members?

@@ -48,6 +48,7 @@ test('a link the site\'s Markdown leaves out is noticed', () => {
 test('a tag or a byline that readers won\'t see', () => {
   const named = (c, s) => ({ label: s.toUpperCase(), onSite: s === 'ok' });
   assert.deepEqual(find('Hi', { values: { tags: ['ok', 'gone'] }, named }), ['Tags: "GONE" isn\'t on the site, so readers won\'t see it.']); assert.deepEqual(find('Hi', { values: { tags: ['x'] }, named: () => null }), []);
+  assert.deepEqual(find('Hi', { values: { tags: ['x'] }, named: () => ({ label: 'X', onSite: false, some: true }) }), ['Tags: "X" isn\'t for everyone, so not every reader will see it.']);
 });
 
 test('on the site: a draft is checked as saved, by those who may open it, and it can still be published', async () => {
@@ -59,4 +60,17 @@ test('on the site: a draft is checked as saved, by those who may open it, and it
   const now = JSON.parse((await as.ada.get(`/cms/api/entry/${at}`)).text); assert.equal((await as.ada.post(`/cms/api/entry/${at}/act`, null, { json: { action: 'publish', sha: now.sha } })).status, 200);
   assert.match((await as.wren.get('/cms/to-fix')).text, /A village called Nowhere/);
   assert.match((await as.ada.get('/cms/to-fix')).text, /Small lights/); assert.match((await as.colin.get('/cms/to-fix')).text, /Nothing to fix/, 'only what\'s theirs to change'); assert.notEqual((await as.mia.get('/cms/to-fix')).status, 200);
+});
+
+test('a figure shown as code isn\'t checked as one', () => {
+  const collection = { fields: [] }, look = body => findUnfinished({ collection, entry: { values: {}, body }, render: s => s });
+  assert.equal(look('{figure /media/a.png}\n').length, 1); assert.deepEqual(look('Write this:\n\n```\n{figure /media/a.png}\n```\n'), []); assert.deepEqual(look('Write `{figure /media/a.png}` there.\n'), []);
+});
+
+test('To fix says what\'s wrong with the menu, to whoever can change it, and which date can\'t be read', async () => {
+  const site = await startDemo({ origin: ORIGIN }), ada = newBrowser(site), wren = newBrowser(site); await ada.signIn('ada@example.org'); await wren.signIn('wren@example.org');
+  const head = site.hub.branches.get('main'), files = site.hub.commits.get(head).files, menu = 'content/settings/site.yml', ferry = 'content/articles/night-ferry.md';
+  files[menu] = String(files[menu]).replace('/about/]', '/about/, /nowhere/]'); files[ferry] = String(files[ferry]).replace(/^published: .*$/m, 'published: 15 January');
+  const hers = (await ada.get('/cms/to-fix')).text; assert.match(hers, /The menu(?:'|&#39;)s (?:"|&quot;)\/nowhere\/(?:"|&quot;) isn/); assert.match(hers, /Its date, (?:"|&quot;)15 January(?:"|&quot;), can(?:'|&#39;)t be read/);
+  assert.doesNotMatch((await wren.get('/cms/to-fix')).text, /nowhere/);
 });
