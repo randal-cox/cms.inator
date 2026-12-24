@@ -82,7 +82,7 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
     if (text !== undefined) return answer(text, 200, TYPES[path.extname(page)]);
     if (copies.has(p)) return answer(hub.file(copies.get(p)), 200, TYPES[path.extname(p)] ?? 'application/octet-stream');
     if (files.has(p + '/index.html')) return new Response(null, { status: 307, headers: { location: encodeURI(p) + '/' } });
-    return Promise.resolve(assets.fetch(request)).then(r => (r.status === 404 && !p.startsWith('/cms/') ? answer(files.get('/404.html'), 404, TYPES['.html']) : r));
+    return Promise.resolve(assets.fetch(request)).then(r => (r.status === 404 && !p.startsWith('/cms/app/') ? answer(files.get('/404.html'), 404, TYPES['.html']) : r));
   } };
   const app = createApp({ origin, groups, db, mailer: mail, providers, assets: site ? withEditor(render ? pages : assets) : assets, content, now, visitorOf });
   const sim = simulatorPages({ mail, providers, hub });

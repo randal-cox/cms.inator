@@ -253,7 +253,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 106. **It advises, and never blocks.** "Publish anyway" is always there, and if the check itself fails, publishing goes ahead.
 107. **"To fix" lists the same for what's on the site or scheduled,** for the entries a person may change. Taking an article off the
     site shows up there as broken links in the others.
-108. **Links to other sites aren't checked,** as that would mean asking them. A link to an article that's only scheduled counts
+108. **The CMS doesn't check links to other sites,** as that would mean asking them (`cms-inator links` does, 246). A link to an article that's only scheduled counts
     as going nowhere until its day.
 109. **Someone who can't read a private area isn't told whether a page in it exists,** only that some readers can't open the link.
 
@@ -573,7 +573,18 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     GitHub knows the draft has both, and it can be published. If what came in has been changed or taken out by then, it asks first. An approval has to be given again. If who can read it was changed on either side, it isn't
     done here: the draft is copied, discarded, and made again.
 
+245. **`{access …}` is as private as `{only …}`.** draft.inator is moving to `{access members}`, `{access otherwise}`, and `{access end}`
+    (its pull requests 132 and 134, which say it's Randal's choice). Until now the CMS took those lines for ordinary text, and would have
+    shown the part to everyone. It now reads both. draft.inator's other forms, `{access case: …}` and one inside a sentence, stop an entry from
+    being saved or built, since they aren't read here yet. The CMS still writes `{only …}`, until Randal says to change.
+246. **`cms-inator links` finds links to other sites that no longer work.** Someone runs it, because it asks those sites. It reads only the
+    pages anyone can read, says nothing about who's asking, and never asks an address on a private network. A page that's gone is a problem.
+    One that moved, refused, or took too long is a note to look at.
+
 ## Still open
+
+- **`{access …}` or `{only …}`?** Should the CMS write draft.inator's new spelling from now on (245)?
+
 
 - **Suggestions from readers (167):** should only some roles be able to, such as members?
 

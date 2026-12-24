@@ -120,3 +120,17 @@ test('for merging, each part is a zone, in the text\'s own positions', () => {
   // When there's no telling who a text is for, all of it is "unclear", so mending its markers counts as a change of audience.
   for (const t of ['A\n{only members}\nB\n', '{only member s}\nB\n{end only}\n', 'B\n{end only}\n']) { const z = zonesOf(t); assert.deepEqual([z[0].zone, z[0].start, z[0].end, typeof z[1].problem], ['unclear', 0, t.length, 'string']); }
 });
+
+test('{access …}, draft.inator\'s way of writing it, is as private as {only …}', () => {
+  const text = 'Start.\n\n{access members, studio}\nSecret.\n{access otherwise}\nOpen.\n{access end}\n\nEnd.\n', same = text.replace('{access otherwise}', '{otherwise}').replace('{access end}', '{end only}').replace('{access ', '{only ');
+  assert.deepEqual(readPassages(text), readPassages(same)); assert.equal(textFor(text, none), textFor(same, none)); assert.ok(!textFor(text, none).includes('Secret')); assert.ok(textFor(text, all).includes('Secret'));
+  assert.deepEqual(zonesOf(text).map(z => z.zone ?? 'marker'), zonesOf(same).map(z => z.zone ?? 'marker')); assert.deepEqual(versionsOf(groups, essays, 'x', entry('x', '', '{access members}\na\n{access end}').entry).versions.map(v => v.address), ['/essays/x/', '/members/essays/x/']);
+  // The rest of its grammar isn't read here. It has to stop the entry, and not be shown to everyone.
+  for (const bad of ['{access case: members}\nSecret.\n{access end}', '{access members}\nSecret.\n{access case: studio}\nb\n{access end}', 'One {access members:"Secret" | otherwise:"b"} two.', '{access\nmembers:"Secret"}', '{access members | x:1}\nSecret.\n{access end}', '{access members}\nSecret.', '{access members}\nSecret.\n{end only}', '{only members}\nSecret.\n{access end}',
+    '{access members}\nSecret.\n{otherwise}\nb\n{access end}', '{access end}', '{access otherwise}\nSecret.', '{access}\nSecret.', '{access members, end}\nSecret.\n{access end}', '{access case}\nSecret.\n{access end}', '{access a_b}\nSecret.\n{access end}', '{end access}', '{/access}', '- {access members}\nSecret.\n{access end}', '{Access members}\nSecret.\n{access end}', '{acc\u200bess members}\nSecret.\n{access end}']) {
+    const r = readPassages(bad); assert.ok(r.problem, bad); assert.throws(() => textFor(bad, none), /The text/); assert.deepEqual(versionsOf(groups, essays, 'x', entry('x', '', bad).entry).versions, [], bad); assert.ok(zonesOf(bad).some(z => z.problem), bad);
+  }
+  assert.match(readPassages('{access members}\nSecret.').problem, /Add \{access end\}/); assert.match(readPassages('{access members}\na\n{end only}').problem, /Write \{access end\} there/); assert.match(readPassages('{access case: members}').problem, /Write \{access members\}/);
+  assert.match(versionsOf(groups, essays, 'x', entry('x', '', '{access reviewers}\na\n{access end}').entry).problem, /doesn't exist/, 'an audience that isn\'t a group here');
+  assert.equal(readPassages('Access is open. The word {accessible} is fine.').problem, null);
+});

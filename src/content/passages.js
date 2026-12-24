@@ -6,16 +6,27 @@
      What everyone else reads here instead. (This part can be left out.)
      {end only}
 
+   The same can be written the way draft.inator does: {access members}, {access otherwise}, and {access end}. A part ends as it began.
+   draft.inator's other forms, {access case: …} and one inside a sentence, aren't read here, so they're a problem.
+
    Several groups go with commas: {only members, studio}. A part is chosen before anything is rendered, so what someone
    can't read is never in the page they're sent. Whoever can open the file reads all of it, so opening it in the CMS takes
    every group it names. Anything that looks like a marker and isn't quite one is a problem, never plain text: a slip
    must not put a private part where everyone can read it. The same goes for a footnote: a note is as private as the place it's
    written, so a part that uses one written outside it is a problem too. No file or network access here; runs anywhere. */
-const NEARLY = /\{\s*(?:\/\s*)?(?:only\b|end[\s_-]*only\b|otherwise\b)/i;
+const NEARLY = /\{\s*(?:\/\s*)?(?:only\b|access\b|end[\s_-]*(?:only|access)\b|otherwise\b)/i;
 // As a reader would see it: without the characters that don't show, which come along when text is pasted.
 const HIDDEN = '\\p{Cf}\\p{Co}\\p{Cn}\\p{Mn}\\u034f\\u115f\\u1160\\u3164', UNSEEN = new RegExp(`[${HIDDEN}]`, 'u'), ALL_UNSEEN = new RegExp(`[${HIDDEN}]`, 'gu');
 const looksLikeOne = s => NEARLY.test(s.replace(ALL_UNSEEN, '').normalize('NFKC'));
-const START = /^ {0,3}\{only ([a-z][a-z0-9-]*(?:, *[a-z][a-z0-9-]*)*)\}[ \t]*$/, OTHER = /^ {0,3}\{otherwise\}[ \t]*$/, END = /^ {0,3}\{end only\}[ \t]*$/;
+const LINE = /^ {0,3}\{(?:(only|access) ([a-z][a-z0-9-]*(?:, *[a-z][a-z0-9-]*)*)|(otherwise)|(end) only)\}[ \t]*$/, OWN = ['case', 'otherwise', 'end'];
+/** What a line says, if it's a marker: { is: 'start' | 'otherwise' | 'end', way: 'only' | 'access', groups? }. Null if it isn't one, or not quite. */
+function markerOf(line) {
+  const m = LINE.exec(line); if (!m) return null;
+  if (!m[1]) return { is: m[3] ?? m[4], way: 'only' };
+  const groups = [...new Set(m[2].split(/, */))], own = m[1] === 'access' && groups.some(g => OWN.includes(g));
+  return !own ? { is: 'start', way: m[1], groups } : groups.length === 1 && groups[0] !== 'case' ? { is: groups[0], way: 'access' } : null;
+}
+const WRITE = { only: ['{only members}', '{otherwise}', '{end only}'], access: ['{access members}', '{access otherwise}', '{access end}'] };
 
 // Footnotes, read more loosely than the page does, so that nothing about how one is written can hide it from this.
 const loose = s => s.replace(ALL_UNSEEN, '').normalize('NFKC').toLowerCase(), LABEL = /\[\^((?:(?!\[\^)[^\]])*)\](\s*:)?/g;
@@ -37,15 +48,16 @@ export function readPassages(written) {
   if (!looksLikeOne(body)) return { parts: [{ text: body }], problem: null };
   const parts = [{ text: '' }], stop = problem => ({ parts: [], problem }); let open = null, line = 0;
   for (const l of body.split(/(?<=\n)/)) {
-    const at = l.replace(/\r?\n$/, ''), start = START.exec(at); line++;
-    if (start) { if (open) return stop(`has a part for some readers inside another, at line ${line} of its text`); parts.push(open = { groups: [...new Set(start[1].split(/, */))], text: '', otherwise: null }); }
-    else if (OTHER.test(at)) { if (!open || open.otherwise !== null) return stop(`has {otherwise} where it doesn't belong, at line ${line} of its text`); open.otherwise = ''; }
-    else if (END.test(at)) { if (!open) return stop(`has {end only} with nothing to end, at line ${line} of its text`); open = null; parts.push({ text: '' }); }
-    else if (looksLikeOne(at)) return stop(`has a line that isn't quite a marker, at line ${line} of its text: "${at.trim().slice(0, 60)}". Write {only members}, {otherwise}, or {end only}, on a line of its own${NEARLY.test(at) && !UNSEEN.test(at) ? '' : '. It has a character that doesn\'t show, so type it again rather than pasting it'}`);
-    else if (open?.otherwise != null) open.otherwise += l; else parts.at(-1).text += l;
+    const at = l.replace(/\r?\n$/, ''), marker = markerOf(at), way = marker?.way ?? (/\baccess\b/i.test(at) ? 'access' : 'only'); line++;
+    if (marker && open && marker.is !== 'start' && way !== open.way) return stop(`has a part that begins with {${open.way} …} and goes on with ${at.trim()}, at line ${line} of its text. Write ${WRITE[open.way][marker.is === 'end' ? 2 : 1]} there`);
+    if (marker?.is === 'start') { if (open) return stop(`has a part for some readers inside another, at line ${line} of its text`); parts.push({ groups: marker.groups, text: '', otherwise: null }); open = { ...marker, part: parts.at(-1) }; }
+    else if (marker?.is === 'otherwise') { if (!open || open.part.otherwise !== null) return stop(`has ${WRITE[way][1]} where it doesn't belong, at line ${line} of its text`); open.part.otherwise = ''; }
+    else if (marker) { if (!open) return stop(`has ${WRITE[way][2]} with nothing to end, at line ${line} of its text`); open = null; parts.push({ text: '' }); }
+    else if (looksLikeOne(at)) return stop(`has a line that isn't quite a marker, at line ${line} of its text: "${at.trim().slice(0, 60)}". Write ${WRITE[way][0]}, ${WRITE[way][1]}, or ${WRITE[way][2]}, on a line of its own${NEARLY.test(at) && !UNSEEN.test(at) ? '' : '. It has a character that doesn\'t show, so type it again rather than pasting it'}`);
+    else if (open?.part.otherwise != null) open.part.otherwise += l; else parts.at(-1).text += l;
   }
   if (parts.some(p => looksLikeOne(p.text) || looksLikeOne(p.otherwise ?? ''))) return stop('has a marker spread over more than one line. Write it on a line of its own');
-  if (open) return stop('has a part for some readers that never ends. Add {end only} after it');
+  if (open) return stop(`has a part for some readers that never ends. Add ${WRITE[open.way][2]} after it`);
   const stray = strayNote(parts); if (stray !== null) return stop(`uses the footnote [^${stray.slice(0, 40)}] in a part for some readers, but its note is outside that part, where others can read it. Move the note inside the part`);
   return { parts, problem: null };
 }
@@ -76,11 +88,11 @@ export function zonesOf(text) {
   const zones = []; let at = 0, open = null, zone = null;
   const close = end => { if (zone && text.slice(zone.start, end).trim()) zones.push({ ...zone, end }); else if (zone && zone.zone.startsWith('only ')) zones.push({ start: open.at, end, problem: 'It has a part for some readers with nothing in it.' }); zone = null; };
   for (const l of text.split(/(?<=\n|\r(?!\n))/)) {
-    const line = l.replace(/[\r\n]+$/, '').replace(/[\u2028\u2029]/g, ' '), start = START.exec(line), end = at + l.length;
-    if (start || OTHER.test(line) || END.test(line)) {
+    const line = l.replace(/[\r\n]+$/, '').replace(/[\u2028\u2029]/g, ' '), marker = markerOf(line), start = marker?.is === 'start', end = at + l.length;
+    if (marker) {
       close(at); zones.push({ start: at, end, marker: true });
-      if (start) open = { at, groups: [...new Set(start[1].split(/, */))].sort().join(', ') };
-      zone = END.test(line) ? null : { start: end, zone: `${start ? 'only' : 'all but'} ${open.groups}` };
+      if (start) open = { at, groups: marker.groups.toSorted().join(', ') };
+      zone = marker.is === 'end' ? null : { start: end, zone: `${start ? 'only' : 'all but'} ${open.groups}` };
     }
     at = end;
   }

@@ -8,7 +8,7 @@ import { readCite } from './cite.js';
 import { readFigure } from './figure.js';
 
 /** Marks that mean something here or in draft.inator. Any other word in braces is only words, and shown. */
-const KNOWN = /^\{\s*\/?\s*(figure|table|cite|refs?|break|only|otherwise|end only|list|equations)(?![\w-])/;
+const KNOWN = /^\{\s*\/?\s*(figure|table|cite|refs?|break|only|access|otherwise|end only|list|equations)(?![\w-])/;
 
 /** The text with each match of a pattern replaced, but for those in code, which stay as written, or are what `within` makes of them. */
 export function outsideCode(text, pattern, make, within = all => all) {

@@ -12,6 +12,7 @@ import { listen } from '../scripts/listen.js';
 import { importWordpress } from './import-wordpress.js';
 import { firstAdmin } from './first-admin.js';
 import { checkSettings } from './ready.js';
+import { checkLinks } from './links.js';
 import { checkGates, checklist } from './gates.js';
 import { askWithGh, checkRules, readRules } from './github-rules.js';
 import { visibilityOf } from '../src/content/entries.js';
@@ -37,6 +38,7 @@ cms-inator gates <https://...>   whether the live site's private areas are close
                                  would. Name every address the site answers at, workers.dev included
 cms-inator codeowners [--write]  .github/CODEOWNERS, from cms.yml and each entry's editors
 cms-inator leaks <built folder>  anything restricted in the built site's public files
+cms-inator links <built folder>  whether the public pages' links to other sites still work. It asks those sites
 cms-inator build <folder> --origin <https://...> --render <module> [--static <folder>] [--server <file>]
                                  the whole site, as files; nothing is written if anything restricted would leak.
                                  --static: more files to publish. --server: what the site's worker needs, written
@@ -66,7 +68,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
   };
   const told = notes => notes.forEach(n => log('· ' + n));
   const looked = paths => { const not = unread(paths); if (not.length) log(`· The leak check can't look inside ${not.length === 1 ? 'this file' : `these ${not.length} files`}, so check by hand: ${not.slice(0, 10).join(', ')}${not.length > 10 ? ', and more' : ''}`); };
-  if (!['new', 'serve', 'check', 'access', 'gates', 'codeowners', 'leaks', 'build', 'ready', 'github', 'first-admin', 'import-wordpress'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
+  if (!['new', 'serve', 'check', 'access', 'gates', 'codeowners', 'leaks', 'links', 'build', 'ready', 'github', 'first-admin', 'import-wordpress'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
     if (command === 'new') {
       if (!folder) throw new Error('Say which folder to make the site in.');
@@ -101,6 +103,12 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
     }
     if (command === 'access') return generated('access.json', JSON.stringify(accessFile(groups), null, 2) + '\n');
     if (command === 'codeowners') { const { text, notes } = codeowners({ site, groups, entries }); told(notes); return generated('.github/CODEOWNERS', text); }
+    if (command === 'links') {
+      if (!folder) throw new Error('Say which folder the built site is in.');
+      const built = path.resolve(folder), pages = listFiles(built).filter(f => f.endsWith('.html')).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
+      if (!pages.length) throw new Error(`There are no pages in ${folder}, so there was nothing to check.`);
+      return checkLinks({ files: pages, gates: groups.list.filter(g => g.gate).map(g => g.gate), get }).then(({ problems, notes, asked }) => { told(notes); return finish(problems, asked ? `None of ${asked} links to other sites is known to be broken.` : 'There are no links to other sites.'); }, e => finish([e.message]));
+    }
     if (command === 'leaks') {
       if (!folder) throw new Error('Say which folder the built site is in.');
       const built = path.resolve(folder), all = listFiles(built);

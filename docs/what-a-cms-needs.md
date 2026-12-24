@@ -11,6 +11,6 @@ A comparison with WordPress and Joomla, from memory, to choose what to build nex
 | People | Setting up a writer in one step, email, Google, or GitHub sign-in; roles; per-entry editors; a You page; removing a person, or closing your own account | | Open registration |
 | Roles | Editable, one can include another, private areas, a page showing what each person can see and change | | |
 | Public site | Front page, tags, people, search, feeds, sitemap, details for search engines, 404, an editable menu, a draft previewed in the site's design | | Themes to choose from |
-| Running it | A command that makes a new site, one that moves a WordPress site in, and one that runs any site on your own computer, settings, a log of who did what to people and content, leak check | | Plugins: no; it's a small set of modules |
+| Running it | A command that makes a new site, one that moves a WordPress site in, and one that runs any site on your own computer, one that finds links to other sites that no longer work, settings, a log of who did what to people and content, leak check | | Plugins: no; it's a small set of modules |
 | Readers | Members' articles, parts of an article for some readers only, saving for later, citing an article, keeping citations, colours and text size | | Comments: Randal's call |
 | Safety | No passwords, no database behind public pages, edits refused when out of date, limits per visitor, only the site's own scripts | A first real deployment | |
