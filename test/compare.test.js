@@ -38,3 +38,20 @@ test('fields are compared as fields, and one it can\'t read is named, not passed
   assert.deepEqual(r.unread, ['map']);
   assert.deepEqual(compareFields(readYaml('map:\n  a: 1\n'), readYaml('map: x\n')), { changes: [], unread: ['map'] }, 'not "from nothing to x"');
 });
+
+test('a line added to a list is marked as that line, wherever it goes, and nothing is lost by it', () => {
+  const list = ['- **Slub**: wet.', '- **Cotch**: holds.', '- **Sunday mud**: by the car park.'], added = '- **Glimmer**: is mud.';
+  for (let at = 0; at <= list.length; at++) {
+    const before = list.join('\n'), after = list.toSpliced(at, 0, added).join('\n'), w = compareWords(before, after), runs = w.filter(p => p.kind === 'added');
+    assert.deepEqual([runs.length, runs[0].text.trim()], [1, added], `at ${at}`);
+    assert.equal(w.filter(p => p.kind !== 'added').map(p => p.text).join(''), before); assert.equal(w.filter(p => p.kind !== 'removed').map(p => p.text).join(''), after);
+    const gone = compareWords(after, before).filter(p => p.kind === 'removed'); assert.deepEqual([gone.length, gone[0].text.trim()], [1, added], `gone from ${at}`);
+  }
+  // Any two texts at all: both can still be put together from the parts, and no two parts of a kind are side by side.
+  let seed = 7; const pick = n => (seed = (seed * 48271) % 2147483647) % n, text = () => Array.from({ length: pick(14) }, () => ['- ', '**', 'a', 'b', '\n', ' ', '\n\n', '😀'][pick(8)]).join('');
+  for (let n = 0; n < 5000; n++) {
+    const a = text(), b = text(), w = compareWords(a, b);
+    assert.equal(w.filter(p => p.kind !== 'added').map(p => p.text).join(''), a); assert.equal(w.filter(p => p.kind !== 'removed').map(p => p.text).join(''), b);
+    assert.ok(w.every((p, i) => p.text && p.kind !== w[i - 1]?.kind), JSON.stringify([a, b, w]));
+  }
+});

@@ -321,6 +321,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       if (name && !now) return sent ? respond(pages.noticePage('Not waiting any more', 'Someone has dealt with this since you opened it.', { href: '/cms/review', text: 'See what\'s waiting' }), 409) : redirect('/cms/review');
       if (!sent) return show();
       const action = String(sent.get('action')); if (!now || !['approve', 'return', 'publish'].includes(action)) return show('Choose what to do with it.', 400);
+      if (action === 'return' && !String(sent.get('note') ?? '').trim()) return show('Say in the note what needs changing, so whoever wrote it knows why it came back.', 400);
       try { if (action === 'publish' && String(sent.get('note') ?? '').trim()) throw new Refused('A note goes with approving something or sending it back. Clear it to publish.'); await content.act(me, name, slug, { action, sha: String(sent.get('sha')), ...(action !== 'publish' && { note: String(sent.get('note') ?? '') }) }); }
       catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) throw e; return show(e instanceof SaveConflict ? 'Someone saved this since you opened it. What\'s below is how it is now, so read it again first.' : e.message, e.status ?? 409); }
       return redirect(`/cms/review${next ? `/${next.collection}/${encodeURIComponent(next.slug)}` : ''}?${new URLSearchParams({ did: action, was: `${name}/${slug}` })}`);

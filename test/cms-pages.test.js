@@ -74,3 +74,13 @@ test('a member\'s own pages speak of what they can do, and signing out is on eac
   assert.doesNotMatch((await mia.get('/you/access/')).text, /Versions of what you write/); assert.match((await colin.get('/you/access/')).text, /Versions of what you write/);
   assert.doesNotMatch((await newBrowser(site).get('/you/reading/')).text, /Sign out/);
 });
+
+test('sending something back takes a word on why, and the dashboard opens a reader\'s suggestions', async () => {
+  const site = await startDemo({ origin: ORIGIN }), c = newBrowser(site); await c.signIn('colin@example.org'); const at = '/cms/api/entry/articles/geese', json = r => JSON.parse(r.text);
+  const saved = json(await c.put(at, { text: '---\ntitle: Geese\nauthors: [colin]\ntags: [weather]\n---\nOne.\n', sha: null })); await c.post(at + '/act', null, { json: { action: 'submit', sha: saved.sha } });
+  const b = newBrowser(site); await b.signIn('cleo@example.org'); const page = '/cms/review/articles/geese', { sha } = json(await b.get(at));
+  const bare = await b.post(page, { sha, action: 'return', note: ' ' }); assert.equal(bare.status, 400); assert.match(bare.text, /Say in the note what needs changing/); assert.equal(json(await b.get(at)).draft?.stage ?? json(await b.get(at)).pr.stage, 'review');
+  const told = await b.post(page, { sha, action: 'return', note: 'More geese.' }); assert.ok(told.status < 400); assert.equal(json(await b.get(at)).pr.stage, 'draft');
+  const full = await startDemo({ origin: ORIGIN, drafts: true }), d = newBrowser(full); await d.signIn('cleo@example.org'); assert.match((await d.get('/cms/')).text, /how-to-read-a-chart-by-touch#suggestions"/);
+  assert.match((await c.get('/cms/')).text, /sent it back:<\/strong> More geese\./);
+});

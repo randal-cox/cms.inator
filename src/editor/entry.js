@@ -128,15 +128,18 @@ export function mountEntry(root, o) {
     askedList.replaceChildren(...suggested.map(s => {
       const change = s.text !== s.quote, button = (label, act) => { const b = el('button', { type: 'button', 'data-id': String(s.id), 'aria-label': `${label}: ${s.quote.slice(0, 60)}` }, label); b.addEventListener('click', () => { if (saving) say('Wait for the save to finish, then try again.'); else act(b); }); return b; };
       return el('li', {}, el('strong', {}, s.by), ' ', el('time', { datetime: new Date(s.at).toISOString() }, new Date(s.at).toLocaleDateString(undefined, { dateStyle: 'medium' })), el('p', {}, change ? el('del', {}, s.quote) : s.quote, change && s.text ? ' ' : null, change && s.text ? el('ins', {}, s.text) : null), s.why ? el('p', { class: 'cms-because' }, s.why) : null,
-        used.has(s.id) ? el('p', {}, 'Marked as used. That counts once you save a change. ', button('Undo', () => unuse(s))) : el('p', { class: 'cms-answers' }, change && article ? button('Use it', () => use(s)) : null, button('I\'ve done it by hand', () => { used.set(s.id, null); showSuggested(); stayAt(s.id); say('Marked as used once you save a change'); }), button(change ? 'Decline' : 'Answer', () => turnDown(s, change))));
+        used.get(s.id) ? nowReads(used.get(s.id)) : null, used.has(s.id) ? el('p', {}, 'Marked as used. That counts once you save a change. ', button('Undo', () => unuse(s))) : el('p', { class: 'cms-answers' }, change && article ? button('Use it', () => use(s)) : null, button('I\'ve done it by hand', () => { used.set(s.id, null); showSuggested(); stayAt(s.id); say('Marked as used once you save a change'); }), button(change ? 'Decline' : 'Answer', () => turnDown(s, change))));
     }));
   }
+  /** The words around a change just made, since the text itself may be out of sight. */
+  const nowReads = ({ now, start, put }) => { const line = now.lastIndexOf('\n', start - 1) + 1, stop = now.indexOf('\n', start + put.length), a = now.slice(line, start), b = now.slice(start + put.length, stop < 0 ? undefined : stop), near = 80;
+    return el('p', { class: 'cms-reads' }, 'It now reads: ', a.length > near ? '…' + a.slice(-near).replace(/^\S*\s/, '') : a, put ? el('ins', {}, put) : null, b.length > near ? b.slice(0, near).replace(/\s\S*$/, '') + '…' : b); };
   const stayAt = id => ([...askedList.querySelectorAll('button')].find(b => b.getAttribute('data-id') === String(id)) ?? askedSummary).focus();
   function use(s) {
     const was = article.text, c = changeFor(was, s.quote, s.text);
     if (!('put' in c)) { say(c.marked ? 'There\'s a link, emphasis, a new paragraph, or a brace among those words. Make the change by hand.' : c.found ? `Those words are in the text ${c.found} times. Make the change by hand.` : 'Those words aren\'t in the text as it is now. Make the change by hand, if it still applies.', 'cms-bad'); return; }
     article.text = was.slice(0, c.start) + c.put + was.slice(c.end); arrivals.changed(article.text); if (c.put) arrivals.add({ kind: 'suggestion', text: c.put });
-    used.set(s.id, { was, now: article.text }); seen = null; check(); showSuggested(); stayAt(s.id); say('Changed in the text. Save to keep it');
+    used.set(s.id, { was, now: article.text, start: c.start, put: c.put }); seen = null; check(); showSuggested(); stayAt(s.id); say('Changed in the text. Save to keep it');
   }
   function unuse(s) {
     const did = used.get(s.id);
@@ -535,6 +538,6 @@ export function mountEntry(root, o) {
   if (Object.hasOwn(DONE, o.did ?? '')) {
     say(o.did === 'publish' && readDate(values()[o.collection.dates ?? 'published']) > Date.now() ? 'Scheduled' : DONE[o.did]); seen = whole();
     status.id = 'cms-status'; heading.setAttribute('aria-describedby', 'cms-status'); if (notice.hidden) heading.focus();
-  }
+  } else if (o.toSuggestions && suggested.length) { asked.open = true; if (notice.hidden) askedSummary.focus(); }
   return api;
 }

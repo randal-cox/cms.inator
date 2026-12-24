@@ -52,7 +52,7 @@ ${!now ? html`<p>Nothing is waiting for you.</p><p><a href="/cms/">Go to the das
 <p class="row"><a href="${at(now)}">Open in the editor</a>${seen.preview && html` <a href="/cms/preview/${one(now)}" target="_blank">Preview<span class="sr">, in a new tab</span></a>`} <a href="/cms/history/${one(now)}">History</a></p>
 ${saved.length > 0 && html`<section class="tidy"><h2>Notes</h2>${saved.map(n => html`<p><strong>${n.by ?? 'Someone who has left'}</strong> <span class="note">${longDate(n.at)}</span><br>${n.text}</p>`)}</section>`}
 <h2>${now.onSite === null ? 'What it says' : 'What would change'}</h2><div class="changes" tabindex="0" role="region" aria-label="What would change">${changesOf(of, now.onSite === null ? null : now.text, seen.text, named)}</div>
-<form method="post" class="decide" action="${to(now)}">${html`<input type="hidden" name="sha" value="${seen.sha}">`}${seen.mayNote && html`<label for="note">A note, if you're sending it back or approving it</label><textarea id="note" name="note" rows="3" maxlength="2000">${note}</textarea>`}
+<form method="post" class="decide" action="${to(now)}">${html`<input type="hidden" name="sha" value="${seen.sha}">`}${seen.mayNote && html`<label for="note">A note: needed if you're sending it back, and welcome if you're approving it</label><textarea id="note" name="note" rows="3" maxlength="2000">${note}</textarea>`}
 <div class="row">${can('publish') && html`<button name="action" value="publish" class="main">Publish</button>`}${can('approve') && html`<button name="action" value="approve"${!can('publish') && html` class="main"`}>Approve</button>`}${can('return') && html`<button name="action" value="return">Send back</button>`}</div></form>`}` });
 }
 

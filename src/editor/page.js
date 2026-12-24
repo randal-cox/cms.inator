@@ -89,7 +89,7 @@ try {
   const mountOne = (at, options) => { const was = forms.onUpload, e = mountEditor(at, options); if (was) forms.onUpload = was; return e; };
   let there = slug;   // its address, once it has one
   const versions = site.versions && collection.kind !== 'data' ? ownVersions({ ask, at: () => (there ? `${at(there)}/kept` : null) }) : null;
-  const editor = mountEntry(root, { versions, ...entry, did, collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { file: { export: false, print: false }, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, newer: to => ask(at(to)), upload, pictures,
+  const editor = mountEntry(root, { versions, ...entry, did, toSuggestions: location.hash === '#suggestions', collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { file: { export: false, print: false }, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, newer: to => ask(at(to)), upload, pictures,
     note: site.notes && (text => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })),
     decline: (id, reply) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/decline`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, reply }) }),
     check: async () => (await ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/check`)).found,

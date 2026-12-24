@@ -595,6 +595,10 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 250. **Signing out is on every one of a person's own pages,** and those pages speak of writing only to those who write.
 251. **A reader who suggests a change to words that aren't on the page is asked about it first.** They can still send it. The page asks, not the server.
 
+252. **Sending something back from the review queue needs a note,** so its writer knows why. Approving and publishing don't, and neither does "Back to
+    draft" in the editor, which writers use for their own.
+253. **After "Use it", a suggestion shows how the sentence now reads,** since the text may be out of sight and the editor can't be told to go to a place in it.
+
 ## Still open
 
 

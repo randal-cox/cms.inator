@@ -33,7 +33,25 @@ export function compareWords(before, after) {
     add('removed', a.slice(i, x).join('')); add('added', b.slice(j, y).join('')); add('same', a[x]);
     i = x + 1; j = y + 1;
   }
-  return out;
+  return wholeLines(out);
+}
+
+/**
+ * A new line of a list can be marked in several places that come to the same thing, since the lines around it begin alike: from the middle
+ * of one line to the middle of the next, say. Where one of them is the line itself, that's the one a person would mark.
+ */
+function wholeLines(parts) {
+  for (let k = 1; k < parts.length; k++) {
+    const run = parts[k], before = parts[k - 1], next = parts[k + 1];
+    if (run.kind === 'same' || before.kind !== 'same' || !run.text.includes('\n') || (next && next.kind !== 'same')) continue;
+    let by = 0; while (by < run.text.length && by < before.text.length && run.text.at(-1 - by) === before.text.at(-1 - by)) by++;
+    // The furthest it can move back is `by`. Stop where what's before it ends a line, or there's nothing before it.
+    let to = 0; while (to <= by && !((k === 1 && before.text.length === to) || before.text.at(-1 - to) === '\n')) to++;
+    if (!to || to > by) continue;
+    const moved = run.text.slice(-to); run.text = moved + run.text.slice(0, -to); before.text = before.text.slice(0, -to);
+    if (next) next.text = moved + next.text; else parts.push({ kind: 'same', text: moved });
+  }
+  return parts.filter(p => p.text);
 }
 
 /** How alike two paragraphs are, from 0 to 1: the share of their words they have in common. */

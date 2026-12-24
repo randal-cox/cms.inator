@@ -10,6 +10,7 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 .di-prop-value:has(> .cms-upload) { flex-flow: row wrap; align-items: center; gap: .3rem .5rem; } .di-prop-value:has(> .cms-upload) > p { flex: 1 1 100%; }
 .di-editor .cms-upload label { display: inline-block; margin: 0; padding: .15rem .7rem; font-size: .85rem; font-weight: 400; cursor: pointer; color: var(--di-accent, #a33d15); border: 1px dashed var(--di-line); border-radius: 99px; } .cms-upload input:focus-visible + label { outline: 3px solid currentColor; outline-offset: 2px; }
 .cms-moves { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.cms-moves > a { margin-right: .4rem; }
 .cms-more { position: relative; } .cms-more summary { cursor: pointer; padding: .3rem .5rem; }
 .cms-more > div { position: absolute; right: 0; top: 100%; z-index: 20; display: grid; gap: .3rem; min-width: 12rem; padding: .5rem; background: var(--di-surface); border: 1px solid var(--di-line); border-radius: 6px; box-shadow: 0 6px 20px #0004; }
 .di-editor .cms-publish { background: #1d6b3a; border-color: #1d6b3a; color: #fff; }

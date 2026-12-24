@@ -238,6 +238,7 @@ const asking = (t, suggestions, o) => { const text = typing(), e = open(t, { tex
 test('a reader\'s suggestion is used in the text, can be put back, and goes with the save', async t => {
   const e = asking(t, [{ quote: 'old tide came', text: 'old tide crept' }, { quote: 'the tide', text: 'it' }]); assert.match(e.asked().textContent, /readers \(2\)/);
   await e.press('Use it'); assert.equal(e.text.text, 'The *old* tide crept in, and the tide went out.\n'); assert.match(e.status(), /Save to keep it/);
+  assert.match(e.asked().textContent, /It now reads: The \*old\* tide crept in, and the tide went out\.Marked as used/);
   await e.press('Undo'); assert.equal(e.text.text, 'The *old* tide came in, and the tide went out.\n'); assert.equal(e.api.dirty, false);
   await e.press('Use it'); await e.press('Save'); assert.deepEqual(e.sent[0][4], [1]); assert.match(e.asked().textContent, /readers \(1\)/);
 });
