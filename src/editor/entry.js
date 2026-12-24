@@ -246,7 +246,7 @@ export function mountEntry(root, o) {
     if (found.length) notice.firstChild.after(el('p', { id: 'cms-found' }, `${found.length === 1 ? 'One thing' : `${found.length} things`} on the site ${found.length === 1 ? 'uses' : 'use'} it, and would show nothing there, or a link that goes nowhere:`), usedList(found.slice(0, 10)));
     const no = [...notice.querySelectorAll('button')].at(-1); if (found.length) no.setAttribute('aria-describedby', 'cms-found'); no.focus();
   }
-  const usedList = list => el('ul', {}, ...list.map(u => el('li', {}, el('a', { href: `/cms/edit/${encodeURIComponent(u.collection)}/${encodeURIComponent(u.slug)}` }, u.title), ` ${u.how.join(', ')}`)));
+  const usedList = list => el('ul', {}, ...list.map(u => el('li', {}, el('a', { href: `/cms/edit/${encodeURIComponent(u.collection)}/${encodeURIComponent(u.slug)}` }, u.title), ' ', el('span', {}, `(${u.how.join(', ')})`))));
   if (o.uses && slug) {
     const said = el('div', {}), used = el('details', { class: 'cms-access cms-uses' }, el('summary', {}, 'What uses this'), said); let asked = false;
     used.addEventListener('toggle', async () => {

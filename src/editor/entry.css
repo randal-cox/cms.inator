@@ -13,6 +13,9 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 .di-editor .cms-publish { background: #1d6b3a; border-color: #1d6b3a; color: #fff; }
 .cms-fold { border-top: 1px solid var(--di-line); margin-top: .45rem; } .cms-fold > summary { cursor: pointer; padding: .45rem 0; font-size: .85rem; overflow-wrap: anywhere; } .cms-fold > summary strong { color: var(--di-muted); margin-right: .5rem; } .cms-fold[open] .cms-fold-line { display: none; } .cms-fold > .di-props { border-top: 0; padding-top: 0; }
 .cms-asides { display: flex; flex-wrap: wrap; gap: 0 1.75rem; border-top: 1px solid var(--di-line); margin-top: .5rem; } .cms-asides:not(:has(> :not([hidden]))) { display: none; } .cms-asides > details[open] { flex: 1 1 100%; }
+.cms-uses a { color: var(--di-accent); } .cms-uses li span { color: var(--di-muted); } .cms-uses ul { margin: .3rem 0; padding-left: 1.2rem; }
+/* draft.inator's note to whoever sets the editor up, about an option. Writers can't act on it, and Preview shows citations as readers get them. */
+.di-read > .di-note { display: none; }
 .cms-access { margin-top: .4rem; font-size: .85rem; } .cms-access summary { cursor: pointer; color: var(--di-muted); font-weight: 600; } .cms-access p { margin: .3rem 0; }
 .cms-pr { display: flex; gap: 1rem; }
 .di-editor .cms-kind { font: inherit; font-weight: 600; margin: 0; }

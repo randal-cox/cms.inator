@@ -295,7 +295,7 @@ test('the fields fold into a line, and open for a new entry, a field to put righ
 
 test('before something comes off the site, what uses it is said', async t => {
   const uses = async () => [{ collection: 'articles', slug: 'tide', title: 'Tide', how: ['Tags'], onSite: true }, { collection: 'articles', slug: 'old', title: 'Old', how: ['Tags'], onSite: false }];
-  const e = open(t, { uses, actions: ['trash'], act: async () => ({}), moved() {}, onSite: 'published' }); await e.press('Move to trash'); assert.match(e.notice(), /One thing on the site uses it[\s\S]*Tide Tags/); assert.ok(!e.notice().includes('Old'));
+  const e = open(t, { uses, actions: ['trash'], act: async () => ({}), moved() {}, onSite: 'published' }); await e.press('Move to trash'); assert.match(e.notice(), /One thing on the site uses it[\s\S]*Tide \(Tags\)/); assert.ok(!e.notice().includes('Old'));
   const f = open(t, { uses: async () => { throw new Error('x'); }, actions: ['trash'], act: async () => ({}), moved() {}, onSite: 'published' }); await f.press('Move to trash'); assert.match(f.notice(), /^Move this to the trash\?/, 'not knowing doesn\'t stop it');
   const g = open(t, { actions: ['discard'], act: async () => ({}), moved() {}, onSite: null }); await g.press('Discard draft'); assert.match(g.notice(), /has never been on the site/);
 });
