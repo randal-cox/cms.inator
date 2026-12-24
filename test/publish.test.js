@@ -83,7 +83,7 @@ test('two changes that clash aren\'t merged over each other', async () => {
   await cleo.save(p, e.text + 'Mine.\n', e.sha);
   hub.push({ [`content/${p}.md`]: e.text + 'Theirs.\n' });
   const r = await cleo.act(p, 'publish');
-  assert.equal(r.status, 409); assert.match(r.error, /can't be combined/);
+  assert.equal(r.status, 409); assert.match(r.error, /changed on the site, outside this draft/);
   assert.match(hub.file(`content/${p}.md`), /Theirs/);
 });
 

@@ -239,7 +239,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return redirect('/account/sign-in?to=' + encodeURIComponent(encodeURI(path)));
     if (!me.may.includes('open-drafts')) return forbidden(me, request.method === 'GET' ? path : '/');
-    const collections = content.collections(me), url = new URL(request.url), shown = async more => ({ me, collections, groups, entries: await content.list(me), now: now(), ...more });
+    const collections = content.collections(me), url = new URL(request.url), shown = async (more = {}) => ({ me, collections, groups, now: now(), ...more, entries: more.entries ?? await content.list(me) });
     if (path === '/cms' || path === '/cms/') return respond(admin.dashboard(await shown({ entries: (await content.list(me)).filter(e => !e.trashed) })));
     const list = /^\/cms\/content\/([^/]+)$/.exec(path), of = list && collections.find(c => c.name === list[1]);
     const sent = request.method === 'POST' ? await request.formData().catch(() => { throw new Refused('That form couldn\'t be read.'); }) : null;

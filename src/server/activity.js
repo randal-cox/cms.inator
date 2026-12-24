@@ -20,6 +20,10 @@ export function createActivity({ db, now = Date.now }) {
       return (await q(`SELECT DISTINCT actor FROM content_log WHERE collection = ?1 AND slug = ?2 AND action IN ('start', 'submit')
         AND id >= (SELECT coalesce(max(id), 0) FROM content_log WHERE collection = ?1 AND slug = ?2 AND action = 'start')`, collection, slug).all()).results.map(r => r.actor);
     },
+    /** Which version of each entry was last approved here: Map of "collection/slug" to its revision. */
+    async approved() {
+      return new Map((await q(`SELECT collection, slug, revision FROM content_log WHERE id IN (SELECT max(id) FROM content_log WHERE action = 'approve' AND revision IS NOT NULL GROUP BY collection, slug)`).all()).results.map(r => [`${r.collection}/${r.slug}`, r.revision]));
+    },
     /** What was approved, sent back, or published of an entry, oldest first: [{ action, by, at, revision }]. `by` is null for someone who has left. */
     async decisions({ collection, slug }) {
       return (await q(`SELECT l.action, a.name AS by, l.at, l.revision FROM content_log l LEFT JOIN people a ON a.id = l.actor

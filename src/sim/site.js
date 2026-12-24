@@ -62,7 +62,7 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
   const hub = site && simulateGitHub({ ...site.repository, files, now, web: `${origin}/sim/github` });
   const repository = site && createRepository({ ...site.repository, fetch: hub.fetch, token: createAppToken({ ...hub.app, fetch: hub.fetch, now }) });
   // A real site's build writes this list; here it's read from the simulated repository as it stands.
-  const index = async () => Object.keys(hub.commits.get(hub.branches.get(site.repository.base)).files).map(path => ({ path, at: site.entryAt(path) })).filter(x => x.at).map(({ path, at }) => ({ collection: at.collection.name, slug: at.slug, text: hub.file(path) }));
+  const index = async () => Object.keys(hub.commits.get(hub.branches.get(site.repository.base)).files).map(path => ({ path, at: site.entryAt(path) })).filter(x => x.at).map(({ path, at }) => ({ collection: at.collection.name, slug: at.slug, text: String(hub.file(path)) }));
   const content = site && createContent({ site, groups, repository, index, now, render, works, cite, origin, notes: createNotes({ db, now }), suggestions: createSuggestions({ db, now }), kept: createKept({ db, now }), activity: createActivity({ db, now }), notices: createNotices({ db, people: createPeople({ db, groups, now }), mailer: mail, origin, now }), authorEmail: id => `${id}@users.noreply.${new URL(origin).hostname}` });
   // The public site, built from the simulated repository whenever that changes, and once a minute for what's scheduled.
   let built = { key: null, files: new Map(), copies: new Map(), problems: [] };
@@ -70,9 +70,9 @@ export function simulateSite({ origin = 'http://localhost:4330', groups: defs, a
     const head = hub.branches.get(site.repository.base), t = (now ?? Date.now)(), key = `${head} ${Math.floor(t / 60_000)}`;
     if (built.key === key) return built;
     const { files } = hub.commits.get(head), at = Object.keys(files).map(p => ({ path: p, at: site.entryAt(p) })).filter(x => x.at);
-    try { current = createGroups(Object.fromEntries(at.filter(x => x.at.collection.folder === site.groupsFolder).map(x => [x.at.slug, parseGroup(x.at.slug, files[x.path])]))); }
+    try { current = createGroups(Object.fromEntries(at.filter(x => x.at.collection.folder === site.groupsFolder).map(x => [x.at.slug, parseGroup(x.at.slug, String(files[x.path]))]))); }
     catch (e) { console.error('The roles have a mistake, so the last good ones still hold:', e.message); }
-    const made = buildSite({ site, groups: current, entries: at.map(x => ({ ...x.at, path: x.path, entry: readEntry(x.at.collection, files[x.path]) })), render, works, cite, now: t, origin, pictures: Object.keys(files) });
+    const made = buildSite({ site, groups: current, entries: at.map(x => ({ ...x.at, path: x.path, entry: readEntry(x.at.collection, String(files[x.path])) })), render, works, cite, now: t, origin, pictures: Object.keys(files) });
     made.problems.forEach(p => console.error('Building the site:', p));
     return built = { key, ...made };
   }

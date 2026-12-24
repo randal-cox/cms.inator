@@ -7,6 +7,7 @@ import { askForBuild, STEP, wantsBuild } from '../src/server/due.js';
 import { dashboard } from '../src/server/admin.js';
 import { simulateD1 } from '../src/sim/d1.js';
 import { createContent } from '../src/server/content.js';
+import { blobSha } from '../src/server/github.js';
 
 const { site, groups } = readSite('demo'), NEW_YEAR = Date.UTC(2027, 0, 1), HOOK = 'https://builds.example/hook/SECRET';
 const article = (slug, more = 'published: 2027-01-01\n') => ({ collection: 'articles', slug, text: `---\ntitle: ${slug}\nauthors: [ada]\n${more}---\n\nHello.\n` });
@@ -35,7 +36,7 @@ test('the clock posts to the hook, only if there is one, and still clears sign-i
 });
 
 test('the dashboard points out what is due and not there yet', async () => {
-  const repository = { open: async () => [], pulls: async () => [], drafts: async () => [] }, me = { person: { id: 'p', name: 'Ada', entry: 'ada' }, groups: ['admins'], granted: ['admins'], may: groups.permissions(['admins']) };
+  const repository = { drafts: async () => [], listing: async () => Promise.all(['swim', 'later'].map(async slug => ({ path: site.pathOf(site.collection('articles'), slug), sha: await blobSha(article(slug, slug === 'later' ? 'published: 2027-03-01\n' : undefined).text) }))), texts: async () => [] }, me = { person: { id: 'p', name: 'Ada', entry: 'ada' }, groups: ['admins'], granted: ['admins'], may: groups.permissions(['admins']) };
   const listed = async (builtAt, now) => createContent({ site, groups, repository, builtAt, index: async () => [article('swim'), article('later', 'published: 2027-03-01\n')], authorEmail: () => 'x@example.org', now: () => now }).list(me, Promise.resolve([]));
   const page = async (...a) => String(dashboard({ me, collections: site.collections, groups, entries: await listed(...a), now: a[1] }));
   const due = await page(NEW_YEAR - 1, NEW_YEAR + 1); assert.match(due, />Due [^<]*2027</); assert.ok(!due.includes('>Published<'), 'not called published, or listed as on the site'); assert.match(due, /Latest on the site<\/h2><p[^>]*>Nothing is published/);

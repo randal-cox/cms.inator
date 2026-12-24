@@ -47,6 +47,8 @@ export function createSuggestions({ db, now = Date.now }) {
     /** The draft they went into was published, or thrown away, which leaves them waiting again. Or the entry has a new address. */
     async published({ collection, slug }) { await q('UPDATE suggestions SET state = \'published\' WHERE collection = ? AND slug = ? AND state = \'used\'', collection, slug).run(); },
     async discarded({ collection, slug }) { await q('UPDATE suggestions SET state = \'waiting\', decided_by = NULL, decided_at = NULL, revision = NULL WHERE collection = ? AND slug = ? AND state = \'used\'', collection, slug).run(); },
+    /** The entry they were about is gone, and a new one is starting at its address. Theirs may quote what the new one's writers were never to read. */
+    async ended({ collection, slug }) { await q('UPDATE suggestions SET state = \'declined\' WHERE collection = ? AND slug = ? AND state IN (\'waiting\', \'used\')', collection, slug).run(); },
     async moved({ collection, slug }, to) { await q('UPDATE suggestions SET slug = ? WHERE collection = ? AND slug = ?', to, collection, slug).run(); }
   };
 }

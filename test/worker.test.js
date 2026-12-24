@@ -182,3 +182,16 @@ test('emails about drafts are sent after the answer, not before it', async () =>
   assert.equal((await call('ada', '/act', 'POST', { action: 'discard', sha })).gone, true); assert.equal(sent.length, 0); go(); await Promise.all(waits);
   assert.deepEqual(sent.map(m => [m.to, m.subject, m.from.email]), [['cleo@example.org', 'A draft of “Geese” was discarded', 'sign-in@low-water.example']]);
 });
+
+test('what\'s published shows in the CMS at once, before the site is built with it', async () => {
+  const { db, hub, browser } = start(), people = createPeople({ db, groups: createGroups(site.groups), now: Date.now }), id = await people.personWithEmail('cleo@example.org');
+  await people.rename(id, 'Cleo Marsh'); await people.setGrant({ actor: null, person: id, group: 'curators', on: true }); await people.setEntry({ actor: null, person: id, entry: 'cleo' }); const b = browser(); await b.signIn('cleo@example.org');
+  const api = async (p, json, method) => { const r = await b.send('/cms/api/entry/' + p, json && { json, method }); assert.equal(r.status, 200, r.text); return JSON.parse(r.text); }, page = async q => (await b.send(q)).text;
+  const s = await api('articles/brand-new', { sha: null, text: '---\ntitle: Brand new piece\nauthors: [cleo]\n---\nHello.\n' }, 'PUT'), p = await api('articles/brand-new/act', { action: 'publish', sha: s.sha }, 'POST');
+  assert.equal(p.onSite, 'published'); assert.equal(p.address, null, 'no View link to a page that isn\'t there yet'); assert.equal(p.soon, true);
+  for (const q of ['/cms/content/articles', '/cms/', '/cms/calendar', '/cms/all?q=brand+new', '/you/contributing/']) assert.match(await page(q), /Brand new piece/, q);
+  assert.match(await page('/cms/content/articles?q=brand+new'), /On the site at its next build/);
+  const pick = async q => /name="pick" value="([^"]+)"/.exec(await page(q))[1], at = '/cms/content/articles?q=night+ferry'; await b.send(at, { form: { action: 'trash', pick: await pick(at) } });
+  assert.match(await page('/cms/content/articles?status=trash'), /Night ferry/); assert.match((await b.send(at + '&status=trash', { form: { action: 'untrash', pick: await pick(at + '&status=trash') } })).text, /Done/, 'a second change from a fresh page isn\'t refused');
+  hub.calls.length = 0; await page('/cms/'); assert.ok(hub.calls.length < 8, `${hub.calls.length} calls to GitHub for the dashboard`);
+});

@@ -32,7 +32,7 @@ export function standingOf(e) {
   return { published: ['Published', 'good'], scheduled: [`Scheduled for ${day(dateOf(e))}`, 'cool'], off: ['Off the site', 'quiet'] }[e.onSite];
 }
 const tag = ([word, tone]) => html`<span class="tag ${tone}">${word}</span>`;
-export const marks = (e, groups) => html`${tag(standingOf(e))}${e.onSite && e.draft && html` ${tag([{ draft: 'Changes drafted', review: 'Changes in review', ready: 'Changes approved' }[e.draft.stage], 'warm'])}`}${e.visibility === 'unlisted' && html` ${tag(['Unlisted', 'cool'])}`}${e.visibility === 'groups' && html` ${tag([`Only ${e.groups.map(g => groups.get(g)?.label ?? g).join(', ') || 'nobody'}`, 'lock'])}`}`;
+export const marks = (e, groups) => html`${tag(standingOf(e))}${e.soon && !e.late && html` ${tag([{ on: 'On the site at its next build', off: 'Comes off at the next build', change: 'New version at the next build' }[e.soon], 'cool'])}`}${e.onSite && e.draft && html` ${tag([{ draft: 'Changes drafted', review: 'Changes in review', ready: 'Changes approved' }[e.draft.stage], 'warm'])}`}${e.visibility === 'unlisted' && html` ${tag(['Unlisted', 'cool'])}`}${e.visibility === 'groups' && html` ${tag([`Only ${e.groups.map(g => groups.get(g)?.label ?? g).join(', ') || 'nobody'}`, 'lock'])}`}`;
 
 export function dashboard({ me, collections, groups, entries, now }) {
   const can = p => me.may.includes(p), partOf = e => collections.find(c => c.name === e.collection)?.part, mainly = entries.filter(e => partOf(e) === 'articles'), articles = mainly.length ? mainly : entries.filter(e => !OWN.includes(partOf(e)));

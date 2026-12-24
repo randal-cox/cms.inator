@@ -3,10 +3,14 @@
    `cms/<collection>/<slug>`; one draft pull request on it, labelled `sveltia-cms/draft`. People review and merge; this
    merges only when someone who may publish says so. Grew from draft.inator's workflow saver. The App's key stays here, on the server. */
 
-const enc = new TextEncoder(), dec = new TextDecoder();
+import { Refused } from './people.js';
+
+const enc = new TextEncoder(), dec = new TextDecoder(), exact = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const binary = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return s; };
 export const toBase64 = content => { const b = typeof content === 'string' ? enc.encode(content) : content; return b.toBase64?.() ?? btoa(binary(b)); };   // the runtime's own is many times faster, where it has one
-const fromBase64 = b64 => dec.decode(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
+const fromBase64 = b64 => asText(Uint8Array.from(atob(b64.replace(/\s/g, '')), c => c.charCodeAt(0)));
+/** Bytes as text, exactly: saved again, it's the same bytes. A file in another encoding is refused, since each letter it can't read would be lost at the next save. */
+function asText(bytes) { try { return exact.decode(bytes); } catch { throw new UnreadableFile(); } }
 const urlSafe = b64 => b64.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 
 /** The branch for an entry's draft, as Sveltia names it. */
@@ -24,6 +28,9 @@ export class SaveConflict extends Error {
 }
 /** Publishing that can't go ahead, in words for the person. */
 export class PublishRefused extends Error { constructor(message) { super(message); this.name = 'PublishRefused'; } }
+
+/** A file that isn't UTF-8 text. */
+export class UnreadableFile extends Refused { constructor() { super('This file isn\'t saved as UTF-8 text, so it can\'t be opened here without damaging it. Save it as UTF-8 on GitHub or on a computer first.', 409); this.name = 'UnreadableFile'; } }
 
 // GitHub gives keys as PKCS#1; Web Crypto reads only PKCS#8, which is the same key with a fixed heading.
 function pkcs8(pem) {
@@ -72,6 +79,9 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     return res.status === 204 ? null : raw ? new Uint8Array(await res.arrayBuffer()) : res.json();
   }
   const file = (path, ref) => call(`/contents/${each(path)}?ref=${encodeURIComponent(ref)}`, { ok404: true });
+  /** A file with its text: { sha, text }, or null. Over 1 MB GitHub sends no content with it, so that's asked for by the same sha. */
+  const read = async (path, ref) => { const found = await file(path, ref); return found && { sha: found.sha, text: found.encoding === 'base64' ? fromBase64(found.content) : asText(await call(`/git/blobs/${found.sha}`, { raw: true })) }; };
+  const pullNow = pr => call(`/pulls/${pr.number}`);
   const head = async branch => (await call(`/git/ref/heads/${each(branch)}`, { ok404: true }))?.object.sha ?? null;
   // Someone's copy of a public repository can have a branch by the same name. Its pull requests aren't drafts here.
   const here = pr => pr.head.repo?.full_name?.toLowerCase() === `${owner}/${repo}`.toLowerCase();
@@ -106,8 +116,19 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
   }
 
   const newBranch = (branch, sha) => call('/git/refs', { method: 'POST', body: { ref: `refs/heads/${branch}`, sha }, clash: true });
-  /** Tidy a branch away. GitHub may have done it already, and nothing depends on it. */
-  const dropBranch = branch => call(`/git/refs/heads/${each(branch)}`, { method: 'DELETE' }).catch(() => {});
+  /**
+   * Tidy a branch away, if it's still at `tip`. Someone may have saved to it a moment ago, having just been told their work was
+   * saved; then it stays, and is the draft. Only GitHub's other interface can ask that and delete in one step. Nothing depends on it being gone.
+   */
+  let id = null;
+  async function dropBranch(branch, tip) {
+    try {
+      id ??= (await graphql('query($owner: String!, $repo: String!) { repository(owner: $owner, name: $repo) { id } }', { owner, repo })).data.repository.id;
+      await graphql('mutation($repo: ID!, $refs: [RefUpdate!]!) { updateRefs(input: { repositoryId: $repo, refUpdates: $refs }) { clientMutationId } }', { repo: id, refs: [{ name: `refs/heads/${branch}`, beforeOid: tip, afterOid: '0'.repeat(40) }] });
+    } catch (e) { if (await head(branch).catch(() => null) === tip) console.error('cms.inator: a finished branch wasn\'t deleted:', branch, e?.message); }
+  }
+  /** Open a pull request. A private repository on GitHub's free plan has no draft ones; its label says where it stands either way. */
+  const openPr = async o => { try { return await call('/pulls', { method: 'POST', body: { base, body: '', ...o } }); } catch (e) { if (o.draft && e.status === 422 && /draft/i.test(e.detail)) return call('/pulls', { method: 'POST', body: { base, body: '', ...o, draft: false } }); throw e; } };
   /** Start a draft's branch from the site as it is now. */
   async function startBranch(d) {
     let sha = await head(base);
@@ -135,14 +156,16 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     const { tree: was } = await call(`/git/commits/${from}`);
     const tree = await call('/git/trees', { method: 'POST', body: { base_tree: was.sha, tree: changes.map(({ path, text }) => ({ path, mode: '100644', type: 'blob', ...(text === null ? { sha: null } : { content: text }) })) } });
     const commit = await call('/git/commits', { method: 'POST', body: { message: trailer ? `${message}\n\n${trailer}` : message, tree: tree.sha, parents: [from], author } });
-    let pr = null;
-    await newBranch(branch, commit.sha);
+    let pr = null; branch += '-' + crypto.randomUUID().slice(0, 8);   // each try has its own, so what's left of one that was cut short is never in the way
     try {
-      pr = await call('/pulls', { method: 'POST', body: { title: message, head: branch, base, draft: false, body: '' } });
+      await newBranch(branch, commit.sha);
+      pr = await openPr({ title: message, head: branch, draft: false });
+      // GitHub joins changes line by line, so ask again that nobody has touched these files.
+      if (await head(base) !== from) { const then = new Map((await listing(base)).map(f => [f.path, f.sha])); if (changes.some(c => (then.get(c.path) ?? null) !== c.sha)) throw new SaveConflict(); }
       await land(pr, branch, commit.sha);
     } catch (e) {
       if (pr) await call(`/pulls/${pr.number}`, { method: 'PATCH', body: { state: 'closed' } }).catch(() => {});
-      await dropBranch(branch);
+      await dropBranch(branch, commit.sha);
       throw e;
     }
   }
@@ -150,7 +173,10 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
   /** GitHub's other interface, which can do a few things the first can't. */
   async function graphql(query, variables) {
     const res = await f(`${api}/graphql`, { method: 'POST', headers: { Authorization: `Bearer ${await token()}`, 'User-Agent': 'cms-inator', 'Content-Type': 'application/json' }, body: JSON.stringify({ query, variables }) });
-    return { status: res.status, data: (res.ok ? await res.json() : null)?.data ?? null };
+    const answer = res.ok ? await res.json() : null;
+    // It can answer in part, with nothing where something failed. That must never pass for a file that isn't there.
+    if (answer?.errors?.length) throw new Error(`GitHub answered in part: ${answer.errors[0].message ?? answer.errors[0].type}`);
+    return { status: res.status, data: answer?.data ?? null };
   }
 
   /** Merge a pull request as it was at `tip`, and tidy its branch away. */
@@ -167,15 +193,17 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
         if (!merged.merged) throw new Error('GitHub didn\'t merge it.');
         break;
       } catch (e) {
+        // It may have been merged, and only the answer been lost.
+        if ((e.status === undefined || e.status >= 500 || tries > 1) && (await pullNow(pr).catch(() => null))?.merged) break;
         // GitHub needs a moment to notice what we did just before: the last merge, or the last save.
         const soon = (e.status === 405 && /base branch was modified/i.test(e.detail)) || (e.status === 409 && await head(branch) === tip);
         if (soon && tries < 4) { await wait(tries * 400); continue; }
         if (e.status === 409) throw new SaveConflict();
-        if (e.status === 405) throw new PublishRefused(soon ? 'GitHub is busy with another change to the site. Try again in a minute.' : /review|status check|protect|rule/i.test(e.detail) ? `GitHub won't put this on the site yet: ${e.detail}` : 'The site\'s version changed in a way that can\'t be combined with this draft. Open the history to compare them.');
+        if (e.status === 405) throw new PublishRefused(/merge commits are not allowed/i.test(e.detail) ? 'The repository doesn\'t allow merge commits, and publishing needs them. Someone who manages it can turn on "Allow merge commits" in its settings on GitHub.' : soon ? 'GitHub is busy with another change to the site. Try again in a minute.' : /review|status check|protect|rule/i.test(e.detail) ? `GitHub won't put this on the site yet: ${e.detail}` : 'The site\'s version changed in a way that can\'t be combined with this draft. Open the history to compare them.');
         throw e;
       }
     }
-    await dropBranch(branch);
+    await dropBranch(branch, tip);
   }
 
   /**
@@ -192,7 +220,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       return Promise.all(group.map(async (w, i) => {
         const found = data.repository[`f${i}`]; if (!found) return null;
         if (typeof found.text === 'string' && !found.isBinary && !found.isTruncated) return found.text;
-        const bytes = await call(`/contents/${each(w.path)}?ref=${encodeURIComponent(refs[i])}`, { ok404: true, raw: true }); return bytes && dec.decode(bytes);   // too long for that interface
+        const bytes = await call(`/contents/${each(w.path)}?ref=${encodeURIComponent(refs[i])}`, { ok404: true, raw: true }); return bytes && dec.decode(bytes);   // for lists, which can show a file that open() won't. Too long for that interface
       }));
     });
   }
@@ -230,9 +258,9 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
 
     /** The entry as last saved: its open draft, or else the site's. `published` is the site's own text, or null. */
     async load({ collection, slug, path }) {
-      const d = await draftOf(collection, slug), [site, draft] = await Promise.all([file(path, base), isDraft(d) ? file(path, d.branch) : null]);
+      const d = await draftOf(collection, slug), [site, draft] = await Promise.all([read(path, base), isDraft(d) ? read(path, d.branch) : null]);
       const found = isDraft(d) ? draft : site;
-      return { text: found ? fromBase64(found.content) : null, sha: found?.sha ?? null, draft: isDraft(d), pr: shape(d.pr), published: site ? fromBase64(site.content) : null };
+      return { text: found?.text ?? null, sha: found?.sha ?? null, draft: isDraft(d), pr: shape(d.pr), published: site?.text ?? null };
     },
 
     /**
@@ -271,6 +299,10 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       const others = changed.filter(c => (c.filename !== path || (c.previous_filename ?? path) !== path) && !(media && c.status === 'added' && c.filename.startsWith(media + '/')));
       if (changed.length === 100) throw new PublishRefused('This draft changes too many files to publish here. Publish it on GitHub.');
       if (others.length) throw new PublishRefused(`This draft also changes ${others[0].filename}, so it has to be published on GitHub.`);
+      // GitHub joins two sets of changes line by line. The result could be a text nobody has read, or words for some readers whose marks
+      // are gone, so it's only for a file the site still has as it was when this draft began.
+      const began = (await call(`/compare/${each(base)}...${tip}`)).merge_base_commit.sha, [was, now] = await Promise.all([file(path, began), file(path, base)]);
+      if ((was?.sha ?? null) !== (now?.sha ?? null) && now?.sha !== sha) throw new PublishRefused('This was changed on the site, outside this draft, after the draft was started, so publishing could put out something nobody has read. Copy your changes, discard the draft, and make them again on what\'s there now. Its history shows what changed.');
       await land(pr, branch, tip);
     },
 
@@ -308,20 +340,20 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     /** Take files off the site: [{ path, sha }], as they were seen. The site's history keeps them. */
     remove: ({ files, name, author, message }) => change({ branch: `cms-inator/${name}`, changes: files.map(f => ({ ...f, text: null })), author, message }),
 
-    /** Set a draft aside. Its pull request is closed, and keeps every version on GitHub. */
+    /** Set a draft aside. Its pull request is closed, and keeps every version on GitHub. `sha` is the entry's, as the person saw it, or SaveConflict. */
     async discard(at) {
       const d = await draftOf(at.collection, at.slug);
+      if (at.sha !== undefined && ((d.tip && await file(at.path, d.tip))?.sha ?? null) !== at.sha) throw new SaveConflict();
       // One that was cut short has no pull request to keep it, so it gets one.
-      const pr = d.state === 'unsent' ? await call('/pulls', { method: 'POST', body: { title: `Edit ${at.collection} "${at.slug}"`, head: d.branch, base, draft: true, body: '' } }) : (await openPull(at)).pr;
+      const pr = d.state === 'unsent' ? await openPr({ title: `Edit ${at.collection} "${at.slug}"`, head: d.branch, draft: true }) : (await openPull(at)).pr;
       await call(`/pulls/${pr.number}`, { method: 'PATCH', body: { state: 'closed' } });
-      if (await head(d.branch) === d.tip) await dropBranch(d.branch);
+      await dropBranch(d.branch, d.tip);
     },
 
     /** The entry's text in one version, or null if it wasn't there. Ask only for an id that history() gave. */
     async version({ path }, id) {
       if (!/^[0-9a-f]{40}$/.test(id)) throw new TypeError('Not a version id.');
-      const found = await file(path, id);
-      return found ? fromBase64(found.content) : null;
+      return (await read(path, id))?.text ?? null;
     },
 
     /** The entries with an open draft: [{ collection, slug, pr }]. */
@@ -342,20 +374,27 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
      */
     async save({ collection, slug, path, text, sha, author, message = `Edit ${collection} "${slug}"`, trailer = '', body = '', pictures = [] }) {
       if (sha === undefined) throw new TypeError('save() needs the sha that load() gave (null for a new entry).');
-      const d = await draftOf(collection, slug);
-      if (((isDraft(d) ? await file(path, d.branch) : await file(path, base))?.sha ?? null) !== sha) throw new SaveConflict();
+      const d = await draftOf(collection, slug), relabel = (pr, stage) => call(`/issues/${pr.number}/labels`, { method: 'PUT', body: { labels: [...pr.labels.map(l => l.name).filter(n => !n.startsWith(labelPrefix)), labelPrefix + STAGES[stage]] } });
+      const there = (await file(path, isDraft(d) ? d.branch : base))?.sha ?? null, wanted = await blobSha(text);
+      // What's there is what's being saved: an earlier try worked, and was cut short after. Go on from where it stopped.
+      const already = there === wanted && there !== sha;
+      if (already && !isDraft(d)) return { sha: there, pr: null, created: false };
+      if (!already && there !== sha) throw new SaveConflict();
+      // An approval is for the text that was read, so it goes before the text changes. If that fails, nothing is saved.
+      if (!already && d.pr && stageOf(d.pr) === 'ready') await relabel(d.pr, 'review');
       if (!isDraft(d)) await startBranch(d);
       for (const p of pictures) if (!await file(p.path, d.branch)) await call(`/contents/${each(p.path)}`, { method: 'PUT', body: { message: `Add a picture for ${collection} "${slug}"`, content: toBase64(p.bytes), branch: d.branch, author } });
-      const put = await call(`/contents/${each(path)}`, { method: 'PUT', body: { message: trailer ? `${message}\n\n${trailer}` : message, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
-      let pr = d.pr;
-      // Changed after someone approved it: it needs looking at again.
-      if (pr && stageOf(pr) === 'ready') { pr.labels = [...pr.labels.filter(l => !l.name.startsWith(labelPrefix)), { name: labelPrefix + STAGES.review }]; await call(`/issues/${pr.number}/labels`, { method: 'PUT', body: { labels: pr.labels.map(l => l.name) } }); }
+      if (!already) await call(`/contents/${each(path)}`, { method: 'PUT', body: { message: trailer ? `${message}\n\n${trailer}` : message, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
+      // Meanwhile someone may have approved it as it was, or published or discarded it. Then this is a new draft.
+      let pr = d.pr && await pullNow(d.pr); if (pr && pr.state !== 'open') pr = null;
+      if (pr && !already && stageOf(pr) === 'ready') { await relabel(pr, 'review'); pr.labels = [{ name: labelPrefix + STAGES.review }]; }
+      const created = !pr;
       if (!pr) {
-        try { pr = await call('/pulls', { method: 'POST', body: { title: message, head: d.branch, base, draft: true, body } }); }
+        try { pr = await openPr({ title: message, head: d.branch, draft: true, body }); }
         catch (e) { pr = e.status === 422 ? (await pulls(d.branch, 'open'))[0] : null; if (!pr) throw e; }   // someone saving at the same moment made it
-        if (!pr.labels?.some(l => l.name.startsWith(labelPrefix))) await call(`/issues/${pr.number}/labels`, { method: 'POST', body: { labels: [labelPrefix + 'draft'] } });
       }
-      return { sha: put.content.sha, commit: put.commit.sha, pr: shape(pr), created: !d.pr };
+      if (!pr.labels?.some(l => l.name.startsWith(labelPrefix))) { try { await call(`/issues/${pr.number}/labels`, { method: 'POST', body: { labels: [labelPrefix + 'draft'] } }); } catch (e) { console.error('cms.inator: a draft was saved without its label, which counts as a draft:', e?.message); } }
+      return { sha: wanted, pr: shape(pr), created };
     }
   };
 }

@@ -57,8 +57,13 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     if (u.pathname === '/graphql') {
       const v = body.variables; calls.push('POST /graphql');
       if (v.id) { pulls[v.id.slice(3) - 1].draft = false; return json(200, { data: { markPullRequestReadyForReview: { pullRequest: { isDraft: false } } } }); }
+      if (v.refs) {
+        for (const { name, beforeOid, afterOid } of v.refs) { const b = name.replace(/^refs\/heads\//, ''); if (b === name || branches.get(b) !== beforeOid) return json(200, { data: { updateRefs: null }, errors: [{ message: `${name} isn't at ${beforeOid}` }] }); if (/^0+$/.test(afterOid)) branches.delete(b); else branches.set(b, afterOid); }
+        return json(200, { data: { updateRefs: { clientMutationId: null } } });
+      }
       if (v.owner !== owner || v.repo !== repo) return json(200, { data: { repository: null }, errors: [{ type: 'NOT_FOUND' }] });
       const asked = [...body.query.matchAll(/(h\d+): history\(first: 1, path: \$(p\d+)\)/g)];
+      if (/\{ id \} \}$/.test(body.query)) return json(200, { data: { repository: { id: 'R_1' } } });
       if (asked.length) return json(200, { data: { repository: { object: Object.fromEntries(asked.map(([, h, p]) => [h, { nodes: changed(v.base, v[p]).slice(0, 1).map(c => ({ message: c.message, committedDate: c.author.date, author: { name: c.author.name }, parents: { nodes: c.parents.slice(0, 1).map(oid => ({ oid })) } })) }])) } } });
       if (v.folder) {
         const of = (c, was = c?.files ?? {}) => JSON.stringify(Object.entries(was).filter(([p]) => p.startsWith(v.folder + '/'))), nodes = [];
@@ -82,7 +87,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     }
     if (method === 'PATCH' && (m = /^\/git\/refs\/heads\/(.+)$/.exec(p))) { if (!body.force && !ancestors(body.sha).has(branches.get(m[1]))) return json(422, { message: 'Update is not a fast forward' }); branches.set(m[1], body.sha); return json(200, {}); }
     if (m = /^\/contents\/(.+)$/.exec(p)) {
-      if (method === 'GET') { const text = at(q.get('ref') ?? base)?.files[m[1]]; return text === undefined ? json(404, { message: 'Not Found' }) : /raw/.test(new Headers(init.headers).get('accept')) ? new Response(text) : json(200, { path: m[1], sha: blobSha(text), encoding: 'base64', content: Buffer.from(text).toString('base64').replace(/.{60}/g, '$&\n') }); }
+      if (method === 'GET') { const text = at(q.get('ref') ?? base)?.files[m[1]]; return text === undefined ? json(404, { message: 'Not Found' }) : /raw/.test(new Headers(init.headers).get('accept')) ? new Response(text) : json(200, { path: m[1], sha: blobSha(text), ...(Buffer.byteLength(text) > 1024 * 1024 ? { encoding: 'none', content: '' } : { encoding: 'base64', content: Buffer.from(text).toString('base64').replace(/.{60}/g, '$&\n') }) }); }
       if (method === 'PUT') {
         const old = at(body.branch).files[m[1]], text = fromBytes(Buffer.from(body.content, 'base64'));
         if (old !== undefined && !body.sha) return json(422, { message: '"sha" wasn\'t supplied.' });
@@ -97,6 +102,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
         return json(200, { content: null, commit: { sha: commit(body.branch, { [m[1]]: undefined }, { message: body.message, author: body.author }) } });
       }
     }
+    if (method === 'GET' && (m = /^\/git\/blobs\/(.+)$/.exec(p))) { for (const c of commits.values()) for (const f of Object.values(c.files)) if (blobSha(f) === m[1]) return new Response(f); return json(404, { message: 'Not Found' }); }
     if (method === 'GET' && (m = /^\/git\/commits\/(.+)$/.exec(p))) return commits.has(m[1]) ? json(200, { sha: m[1], tree: { sha: treeOf(commits.get(m[1]).files) } }) : json(404, { message: 'Not Found' });
     if (method === 'POST' && p === '/git/trees') {
       const files = { ...trees.get(body.base_tree) };
@@ -111,7 +117,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     }
     if (method === 'GET' && (m = /^\/git\/trees\/(.+)$/.exec(p))) return json(200, { truncated: false, tree: Object.entries(at(m[1]).files).filter(([, f]) => f !== undefined).map(([path, f]) => ({ path, type: 'blob', size: Buffer.byteLength(f), sha: blobSha(f) })) });
     if (method === 'GET' && (m = /^\/compare\/(.+)\.\.\.(.+)$/.exec(p))) {
-      const has = ancestors(at(m[1]).sha); return json(200, { ahead_by: [...ancestors(at(m[2]).sha)].filter(s => !has.has(s)).length });
+      const has = ancestors(at(m[1]).sha); return json(200, { ahead_by: [...ancestors(at(m[2]).sha)].filter(s => !has.has(s)).length, merge_base_commit: { sha: line(at(m[2]).sha).find(s => has.has(s)) } });
     }
     if (method === 'GET' && p === '/commits') {
       const out = changed(q.get('sha') ?? base, q.get('path')).map(c => ({ sha: c.sha, parents: c.parents.map(sha => ({ sha })), commit: { message: c.message, author: c.author } }));
@@ -122,6 +128,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
       const per = Number(q.get('per_page') ?? 30), from = (Number(q.get('page') ?? 1) - 1) * per;
       return json(200, pulls.filter(x => (q.get('state') === 'all' || x.state === (q.get('state') ?? 'open')) && (!head || x.head === head) && (!q.get('base') || x.base === q.get('base'))).toReversed().slice(from, from + per).map(show));
     }
+    if (method === 'GET' && (m = /^\/pulls\/(\d+)$/.exec(p))) { const pr = pulls[m[1] - 1]; return json(200, { ...show(pr), merged: !!pr.merged_at }); }
     if (method === 'POST' && p === '/pulls') {
       if (pulls.some(x => x.state === 'open' && x.head === body.head && !x.from)) return json(422, { message: 'A pull request already exists' });
       const pr = { number: pulls.length + 1, title: body.title, body: body.body ?? '', head: body.head, base: body.base, draft: !!body.draft, state: 'open', merged_at: null, labels: [], created_at: iso() };

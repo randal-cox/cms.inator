@@ -39,6 +39,9 @@ const NEW_NAME = /^[\p{Ll}\p{Lo}\p{N}]+(-[\p{Ll}\p{Lo}\p{N}]+)*$/u;
  *   a draft in the site's design; `origin` is the site's address.
  *   `authorEmail`: the address put on commits. Never the person's real one: a repository may be public, and keeps it for good.
  */
+// What the last build holds doesn't change, so each text's id is worked out once.
+const shas = new Map(); const shaOf = async text => { let s = shas.get(text); if (!s) { if (shas.size > 5000) shas.clear(); shas.set(text, s = await blobSha(text)); } return s; };
+
 export function createContent({ site, groups, repository, index, builtAt = null, authorEmail, now: clock = Date.now, notes = null, suggestions = null, kept = null, activity = null, notices = null, later = p => p, render = null, works, cite, origin = '' }) {
   function locate(name, slug) {
     const collection = site.collection(name), path = collection && site.pathOf(collection, slug);
@@ -47,20 +50,27 @@ export function createContent({ site, groups, repository, index, builtAt = null,
   }
   // Judged by the published entry, and by the draft as well, so an unreviewed draft can't widen who may see or edit.
   const versions = (at, now) => [now.published, now.draft ? now.text : null].filter(t => t !== null).map(text => ({ site, collection: at.of, slug: at.slug, entry: readEntry(at.of, text), pictures: picturesOf(text) }));
-  const picturesOf = text => (site.media ? picturesIn(text, site.media.address) : []);
+  // A quoted field can spell any letter as an escape. The page would show the picture all the same, so look at it read that way too.
+  const spelled = text => text.replace(/\\(?:x([\da-fA-F]{2})|u([\da-fA-F]{4})|U([\da-fA-F]{8})|(\/)|\r?\n[ \t]*)/g, (m, x, u, l, slash) => { const n = parseInt(x ?? u ?? l, 16); return slash ?? (n <= 0x10ffff ? String.fromCodePoint(n) : ''); });
+  const picturesOf = text => { if (!site.media) return []; const plain = spelled(text); return [...new Set([text, ...(plain === text ? [] : [plain])].flatMap(t => picturesIn(t, site.media.address)))]; };
+  /** "Approved" is for the text that was read. One changed since, on GitHub or in the moment it was approved, is in review again. An approval given elsewhere has no record here, and stands. */
+  const stageNow = (pr, approved, sha) => (pr?.stage === 'ready' && approved && approved !== sha ? { ...pr, stage: 'review' } : pr);
 
   const open = async (me, name, slug) => (await look(me, name, slug)).seen;
   /** What open() gives, as `seen`, and the versions it was judged by. */
   async function look(me, name, slug) {
     const at = locate(name, slug), now = await repository.load(at), all = versions(at, now);
     if (now.text === null) throw new Refused('There\'s no such entry.', 404);
+    if (now.pr?.stage === 'ready' && activity) now.pr = stageNow(now.pr, (await activity.decisions(at)).findLast(d => d.action === 'approve')?.revision, now.sha);
     // The same answer as for an entry that doesn't exist, so a title in an address can't be tested for.
     if (!all.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
     const editable = all.every(v => mayEdit(me, v)), site_ = now.published === null ? null : standing(all[0].entry, clock()), trashed = now.published !== null && inTrash(all[0].entry);
-    const { address } = now.published === null ? { address: null } : addressOf(groups, at.of, slug, all[0].entry);
+    // It has a page once the site has been built with it. Until then there's nothing there to look at.
+    const built = now.published === null || site_ !== 'published' ? null : (await index()).find(e => e.collection === at.collection && e.slug === slug), was = built && readEntry(at.of, built.text);
+    const { address: next } = now.published === null ? { address: null } : addressOf(groups, at.of, slug, all[0].entry), address = was && standing(was, builtAt ?? clock()) === 'published' && addressOf(groups, at.of, slug, was).address === next ? next : null;
     const asked = suggestions && now.published !== null && editable && !trashed;
     if (asked && !now.draft) await suggestions.settle(at, now);
-    const seen = { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)),
+    const seen = { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, soon: site_ === 'published' && !!next && !address, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)),
       notes: notes && now.draft && editable ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, suggestions: asked ? await suggestions.on(at) : [], preview: !!render && previewable(at.of) };
     return { seen, all };
   }
@@ -110,7 +120,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
         // Someone may have saved in that moment. An approval is for the text that was read, so it doesn't stand for theirs.
         if (action === 'approve' && (await repository.load(at)).sha !== sha) { await repository.setStage(at, 'review'); throw new SaveConflict(); }
         if (said) await notes.add(at, { person: me.person.id, text: said, action }).catch(e => { lost = true; console.error('cms.inator: this was done, but its note wasn\'t kept:', e?.message); }); }
-      else if (action === 'discard') await repository.discard(at);
+      else if (action === 'discard') await repository.discard({ ...at, sha: seen.sha });
       else if (action === 'rename') { await rename(me, at, seen, to); slug = to; }
       else if (action === 'combine') await combine(me, at, { seen, all }, to);
       else {
@@ -124,7 +134,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     if (kept && action === 'rename') await kept.moved(at, slug).catch(e => console.error('cms.inator: kept versions weren\'t moved to the new address:', e?.message));
     if (suggestions && ['publish', 'discard', 'rename'].includes(action)) await (action === 'publish' ? suggestions.published(at) : action === 'discard' ? suggestions.discarded(at) : suggestions.moved(at, slug)).catch(e => console.error('cms.inator: suggestions weren\'t brought up to date:', action, e?.message));
     await noted(me, action, name, slug, action === 'rename' ? from : action === 'combine' ? to : '', ['approve', 'return', 'publish'].includes(action) ? decided : null);
-    const after = await open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
+    const after = await open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; console.error('cms.inator: this was done, but couldn\'t be read again:', action, e?.message); return { done: true }; });
     await tell(me, action, at, all, { after, noted: !!said && !lost });
     if (lost) throw new Refused(`${action === 'return' ? 'It was sent back' : 'That was done'}, but your note couldn't be kept. Reload, then add it again under Notes.`, 503);
     return after;
@@ -235,7 +245,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       return [...new Set(versions.flatMap(v => one({ ...e.entry, body: textFor(e.entry.body, v.sees) }, v.address)))];
     };
   }
-  const onSite = async () => (await index()).map(e => ({ collection: site.collection(e.collection), slug: e.slug, text: e.text })).filter(e => e.collection && site.pathOf(e.collection, e.slug)).map(e => ({ ...e, entry: readEntry(e.collection, e.text) }));
+  const onSite = async () => (await current()).map(e => ({ collection: e.of, slug: e.slug, text: e.text })).filter(e => site.pathOf(e.collection, e.slug)).map(e => ({ ...e, entry: readEntry(e.collection, e.text) }));
 
   /** What's unfinished in an entry as it was last saved. It only advises: act() publishes whatever this says. */
   async function check(me, name, slug) {
@@ -292,9 +302,16 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     let last = seen.sha, ours = false;
     // Roles that have changed since the last build count too, so ask about them as they are now.
     if (at.of.folder === site.groupsFolder) { const roles = await current(c => c === at.of); stillManages(me, () => Object.fromEntries(roles.map(e => [e.slug, parseGroup(e.slug, e.text)])), at.slug, withFields(at.of, seen.text, changes)); }
-    if (Object.keys(changes).length) { const saved = await save(me, at.collection, at.slug, { text: withFields(at.of, seen.text, changes), sha: last }, { ours: true }); last = saved.sha; ours = saved.created; }
-    try { await repository.publish({ ...at, sha: last, media: site.media?.folder }); }
-    catch (e) { if (ours) await repository.discard(at).catch(() => {}); throw e; }   // or the entry is left with a draft nobody wrote
+    const text = withFields(at.of, seen.text, changes);
+    try {
+      if (text !== seen.text) { ours = !seen.draft; last = await blobSha(text); await save(me, at.collection, at.slug, { text, sha: seen.sha }, { ours: true }); }
+      await repository.publish({ ...at, sha: last, media: site.media?.folder });
+    } catch (e) {
+      // Or the entry is left with a draft nobody wrote, or a draft with a date nobody gave it and its approval gone. Each asks for the version it means, so nobody else's work is touched.
+      if (ours) await repository.discard({ ...at, sha: last }).catch(() => {});
+      else if (last !== seen.sha) await save(me, at.collection, at.slug, { text: seen.text, sha: last }, { ours: true }).then(() => seen.pr && repository.setStage(at, seen.pr.stage)).catch(x => console.error('cms.inator: a draft wasn\'t put back as it was:', x?.message));
+      throw e;
+    }
     return last;
   }
 
@@ -370,11 +387,15 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     for (const { path, sha } of await repository.listing()) {
       const found = site.entryAt(path); if (!found || !wanted(found.collection)) continue;
       const text = built.get(`${found.collection.name}/${found.slug}`);
-      out.push({ path, sha, of: found.collection, slug: found.slug, text: text !== undefined && await blobSha(text) === sha ? text : null });
+      out.push({ path, sha, of: found.collection, slug: found.slug, built: text, text: text !== undefined && await shaOf(text) === sha ? text : null });
     }
     const newer = out.filter(e => e.text === null), texts = await repository.texts(newer.map(({ path }) => ({ path })));
     // A rename writes these back, so one that isn't exactly the version listed is fetched by itself.
-    for (const [i, e] of newer.entries()) e.text = texts[i] !== null && await blobSha(texts[i]) === e.sha ? texts[i] : new TextDecoder().decode(await repository.bytes(e.path));
+    for (const [i, e] of newer.entries()) {
+      if (texts[i] !== null && await blobSha(texts[i]) === e.sha) { e.text = texts[i]; continue; }
+      e.text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await repository.bytes(e.path));
+      e.damaged = await blobSha(e.text) !== e.sha;   // not UTF-8. It can be listed, but writing it back would lose letters.
+    }
     return out;
   }
 
@@ -405,7 +426,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       const entry = readEntry(e.of, e.text);
       if (relations(e.of, of).some(f => entry.unreadable.includes(f)) && e.text.includes(slug)) { unread++; continue; }
       if (!Object.keys(swapped(e.of, e.text, of, slug, '')).length) continue;
-      if (!mayEdit(me, { site, collection: e.of, slug: e.slug, entry })) closed++; else uses.push({ ...e, title: titled(e) });
+      if (e.damaged) unread++; else if (!mayEdit(me, { site, collection: e.of, slug: e.slug, entry })) closed++; else uses.push({ ...e, title: titled(e) });
     }
     const drafts = (await waiting()).filter(d => d.text !== null && !self(d) && (uses.some(u => u.path === d.path) || Object.keys(swapped(d.of, d.text, of, slug, '')).length));
     const published = await repository.texts(drafts.map(({ path }) => ({ path })));
@@ -461,8 +482,8 @@ export function createContent({ site, groups, repository, index, builtAt = null,
         }
         done.push(title);
       } catch (e) {
-        if (!(e instanceof Refused || e instanceof SaveConflict || e instanceof PublishRefused)) throw e;
-        not.push({ title, why: e instanceof SaveConflict ? 'someone changed it since you opened this page. Look again first.' : e.message });
+        const known = e instanceof Refused || e instanceof SaveConflict || e instanceof PublishRefused; if (!known) console.error('cms.inator: one of several couldn\'t be changed:', action, e?.message);
+        not.push({ title, why: !known ? 'something went wrong, so it may or may not have been changed. Open it to see.' : e instanceof SaveConflict ? 'someone changed it since you opened this page. Look again first.' : e.message });
       }
     }
     return { done, not };
@@ -666,6 +687,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       const lasting = arrived.map(a => (typeof a?.text === 'string' ? { ...a, text: Object.entries(added.renamed).reduce((t, [from, to]) => t.replaceAll(from, to), a.text) } : a));
       await activity?.arrived(saved.sha, placeArrivals(lasting, splitFrontMatter(text).body, now.text ?? ''));
     }
+    if (now.text === null && restore === undefined) await suggestions?.ended(at).catch(e => console.error('cms.inator: this was saved, but suggestions about what was here before weren\'t put away:', e?.message));
     if (restore === undefined && Array.isArray(used) && used.length) await suggestions?.used(at, { ids: used.slice(0, 100), by: me.person.id, revision: saved.sha }).catch(e => console.error('cms.inator: this was saved, but a suggestion wasn\'t marked as used:', e?.message));
     if (saved.created) await notes?.close(at).catch(e => console.error('cms.inator: this was saved, but the last draft\'s notes weren\'t put away:', e?.message));   // they were about the last draft, wherever it ended
     if (saved.created && !ours) await noted(me, 'start', at.collection, slug);
@@ -766,21 +788,31 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     return { bytes, type: TYPES[kind] };
   }
 
+  /** What the next build will do to its page, if that differs from what's there now: 'on', 'off', 'change', or null. */
+  function nextBuild(of, entry, built) {
+    const will = standing(entry, clock()) === 'published', is = built !== undefined && standing(readEntry(of, built), builtAt ?? clock()) === 'published';
+    return will ? (is ? 'change' : 'on') : is ? 'off' : null;
+  }
+
   /** The entries this person may open, with their fields and text: the published ones, and drafts of new ones. */
   async function list(me, work = waiting()) {
-    const [published, drafts, said, asked] = await Promise.all([index(), work, notes?.latest(), suggestions?.counts()]), out = [];
-    const add = (name, slug, text, pr, isNew = false) => {
+    const [published, drafts, said, asked, approved] = await Promise.all([current(), work, notes?.latest(), suggestions?.counts(), activity?.approved()]), out = [];
+    for (const d of drafts) if (d.pr?.stage === 'ready' && d.text !== null) d.pr = stageNow(d.pr, approved?.get(`${d.collection}/${d.slug}`), await blobSha(d.text));
+    const add = (name, slug, text, pr, isNew = false, { sha, built } = {}) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
       const at = { site, collection, slug, entry: readEntry(collection, text) }; if (!mayOpen(me, at)) return;
       // With a draft waiting, whose text may be for fewer people, it has to be theirs to change as well. open() asks the same.
       const all = [at, ...(isNew ? [] : drafts.filter(d => d.collection === name && d.slug === slug).map(d => d.text !== null && { ...at, entry: readEntry(collection, d.text) }))], may = who => all.every(v => v && mayEdit(who, v));
-      out.push({ collection: name, slug, values: at.entry.values, date: at.entry.values[collection.dates] ?? null, tags: collection.tagged ? [].concat(at.entry.values[collection.tagged] ?? []).map(String) : [], visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), late: !isNew && !!collection.address && isLate(at.entry, builtAt, clock()), draft: pr ?? null, mine: may({ ...me, may: me.may.filter(p => p !== 'edit-others') }), mayEdit: may(me), trashed: !isNew && inTrash(at.entry), address: standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null, note: (pr && may(me) && said?.get(`${name}/${slug}`)) || null, text });
+      if (!all.every(v => v && mayOpen(me, v))) pr = null;   // that there's a draft isn't theirs to know
+      const address = standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null;
+      out.push({ collection: name, slug, values: at.entry.values, date: at.entry.values[collection.dates] ?? null, tags: collection.tagged ? [].concat(at.entry.values[collection.tagged] ?? []).map(String) : [], visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), late: !isNew && !!collection.address && isLate(at.entry, builtAt, clock()), draft: pr ?? null, mine: may({ ...me, may: me.may.filter(p => p !== 'edit-others') }), mayEdit: may(me), trashed: !isNew && inTrash(at.entry), address, soon: isNew || !collection.address || built === text ? null : nextBuild(collection, at.entry, built), ...(sha && { sha }), note: (pr && may(me) && said?.get(`${name}/${slug}`)) || null, text });
+      if (out.at(-1).soon === 'on') out.at(-1).address = null;
     };
     // A draft of something on the site is searched too, by those who may open it.
     const texts = new Map(drafts.filter(d => d.text !== null && mayOpen(me, { site, collection: d.of, slug: d.slug, entry: readEntry(d.of, d.text) })).map(d => [`${d.collection}/${d.slug}`, d.text]));
     const draftOf = (c, s) => drafts.find(d => d.collection === c && d.slug === s)?.pr;
-    for (const e of published) add(e.collection, e.slug, e.text, draftOf(e.collection, e.slug));
-    for (const d of drafts) if (d.text !== null && !published.some(e => e.collection === d.collection && e.slug === d.slug)) add(d.collection, d.slug, d.text, d.pr, true);
+    for (const e of published) add(e.of.name, e.slug, e.text, draftOf(e.of.name, e.slug), false, e);
+    for (const d of drafts) if (d.text !== null && !published.some(e => e.of.name === d.collection && e.slug === d.slug)) add(d.collection, d.slug, d.text, d.pr, true);
     for (const e of out) { const n = asked?.get(`${e.collection}/${e.slug}`); e.suggestions = n && e.mayEdit && !e.trashed ? n.waiting + (e.draft ? 0 : n.used) : 0; }
     for (const e of out) if (e.onSite !== null && texts.has(`${e.collection}/${e.slug}`)) { e.draftText = texts.get(`${e.collection}/${e.slug}`); const c = site.collection(e.collection); e.draftDate = readEntry(c, e.draftText).values[c.dates] ?? null; }
     return out;
