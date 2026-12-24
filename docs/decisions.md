@@ -585,6 +585,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     pages anyone can read, says nothing about who's asking, and never asks an address on a private network. A page that's gone is a problem.
     One that moved, refused, or took too long is a note to look at.
 
+247. **What to do with ticked entries shows only once something is ticked,** in a bar at the bottom of the window, so the list doesn't move and
+    the bar stays in reach. A browser too old for this shows the bar all the time.
+248. **In the review queue, something new shows its headings as headings.** The rest is as it's written; Preview shows the finished page. A text
+    with a block of code in it is left as written, since `#` can mean something else there.
+
 ## Still open
 
 

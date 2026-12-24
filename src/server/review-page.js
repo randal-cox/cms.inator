@@ -32,8 +32,11 @@ function changesOf(of, before, after, named) {
   const say = (f, v) => (v == null || v === '' || (Array.isArray(v) && !v.length) ? '' : [].concat(v).map(x => (f?.widget === 'relation' ? named(f.collection, String(x)) : x === true ? 'yes' : x === false ? 'no' : typeof x === 'object' ? JSON.stringify(x) : String(x))).join(', '));
   const rows = changes.map(c => { const f = of.fields.find(x => x.name === c.name), was = say(f, c.before), is = say(f, c.after); return html`<dt>${f?.label ?? c.name}</dt><dd>${before === null ? is || 'nothing' : was && is && was.length + is.length > LONG ? changedText(compareText(was, is)) : html`${was && removed(was)} ${is && added(is)}`}</dd>`; });
   return html`${rows.length > 0 && html`<dl>${rows}</dl>`}${unread.length > 0 && html`<p class="note">Too complex to compare here: ${unread.join(', ')}. Its history shows the file itself.</p>`}
-${before === null ? b.body.split(/\n[ \t]*\n/).filter(p => p.trim()).map(p => html`<p>${p.trim()}</p>`) : text.some(p => p.kind !== 'same') ? changedText(text) : of.kind !== 'data' && html`<p class="note">The text itself is the same.</p>`}`;
+${before === null ? written(b.body) : text.some(p => p.kind !== 'same') ? changedText(text) : of.kind !== 'data' && html`<p class="note">The text itself is the same.</p>`}`;
 }
+
+/** The text of something new, to read through: its headings as headings, and everything else as it's written. With code in it, all of it is. */
+const written = body => { const code = /^ {0,3}(```|~~~)/m.test(body); return body.split(/\n[ \t]*\n/).map(p => p.trim()).filter(Boolean).map(p => { const [, h] = (!code && /^#{1,6}[ \t]+(\S[^\n]*)$/.exec(p)) || []; return h ? html`<h3>${h}</h3>` : html`<p>${p}</p>`; }); };
 
 const DID = { approve: ['Approved', e => e.draft?.stage === 'ready'], return: ['Sent back', e => e.draft?.stage === 'draft'], publish: ['Published', e => !e.draft && e.onSite !== null] };
 /**

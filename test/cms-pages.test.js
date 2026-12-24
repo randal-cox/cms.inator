@@ -56,3 +56,13 @@ test('the editor page runs only this site\'s own scripts, and its address can\'t
   assert.ok(!(await as.colin.get('/cms/edit/articles/%22%3E%3Cscript%3E')).text.includes('"><script>'));
   for (const f of ['/cms/app/editor/page.js', '/cms/app/content/yaml.js', '/cms/app/draft/editor/editor.js', '/cms/host.js']) assert.equal((await as.colin.get(f)).status, 200, f);
 });
+
+test('the activity log goes by day, and something new to review is read with its headings', async () => {
+  const site = await startDemo({ origin: ORIGIN }), b = newBrowser(site); await b.signIn('ada@example.org');
+  const log = (await b.get('/cms/activity')).text; assert.match(log, /<tbody><tr class="day"><th scope="rowgroup" colspan="3">\d+ \w+ \d{4}<\/th><\/tr><tr><td class="date"><time datetime="[^"]+Z">\d\d:\d\d<\/time>/); assert.match(log, /Times are in UTC/);
+const c = newBrowser(site); await c.signIn('colin@example.org'); const at = '/cms/api/entry/articles/geese', json = r => JSON.parse(r.text);
+  const read = async text => { const old = await c.get(at), saved = json(await c.put(at, { text, sha: old.status === 200 ? json(old).sha : null })); await c.post(at + '/act', null, { json: { action: 'submit', sha: saved.sha } }); return (await b.get('/cms/review/articles/geese')).text; }, top = '---\ntitle: Geese\nauthors: [colin]\ntags: [weather]\n---\n';
+  const review = await read(top + 'One.\n\n## A <b>hundred</b>\n\nTwo ## three.\n'); assert.match(review, /What it says/); assert.match(review, /<h3>A &lt;b&gt;hundred&lt;\/b&gt;<\/h3><p>Two ## three\.<\/p>/);
+  const code = await read(top + '```\na\n\n# not a heading\n```\n'); assert.match(code, /# not a heading/); assert.doesNotMatch(code, /<h3>/);
+  assert.match((await b.get('/cms/content/articles')).text, /Tick some to change them together/);
+});
