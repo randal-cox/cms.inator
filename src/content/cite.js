@@ -9,7 +9,7 @@ import { longDate } from './words.js';
 export const CITE = /\{\s*cite\s+((?:[^{}\\]|\\.)*?)\s*\}/g;
 const DIRECTIVE = /^(?:(?:endnote|evidence|credit)(?=[\s|]|$)|(?:list|nocite|tags)\s)/;
 
-/** The works one marker cites: { id, cue, locator, prefix, form }[]. What's between "{cite " and "}" goes in. */
+/** The works one marker cites: { id, cue, locator, prefix, form }[], with `old: true` where it says `note:` for `cue:`. What's between "{cite " and "}" goes in. */
 export function readCite(inside) {
   // Quoted and escaped pieces are set aside first, so what's in them can't be taken for a separator.
   const kept = [], back = s => s.replace(/\u0001(\d+)\u0001/g, (_, n) => kept[n]);
@@ -17,8 +17,8 @@ export function readCite(inside) {
   return bare.split(';').map(s => s.trim()).filter(Boolean).map(item => {
     const [id, ...rest] = item.split(/\s*\|\s*|\s+(?=[a-z][a-z-]*:)/), out = { id: back(id).trim().replace(/^local:/, ''), cue: '', locator: '', prefix: '', form: '' }; let cued = false;
     for (const part of rest) {
-      const m = /^(cue|note|locator|prefix|form):([\s\S]*)$/.exec(part); if (!m || (m[1] === 'note' && cued)) continue;   // with both, cue: wins
-      cued ||= m[1] === 'cue'; out[m[1] === 'note' ? 'cue' : m[1]] = back(m[2]).trim();
+      const m = /^(cue|note|locator|prefix|form):([\s\S]*)$/.exec(part); if (!m || (m[1] === 'note' && cued && (out.old = true))) continue;   // with both, cue: wins
+      cued ||= m[1] === 'cue'; if (m[1] === 'note') out.old = true; out[m[1] === 'note' ? 'cue' : m[1]] = back(m[2]).trim();
     }
     return out;
   });

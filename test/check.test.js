@@ -21,7 +21,11 @@ test('pictures nobody described, and sources the site doesn\'t have', () => {
   const P = '/uploads/old-slip-1600x1000-bd059bc52511ab77.jpg';
   assert.deepEqual(find(`{figure ${P} | caption:"C"}`), ['The picture "old slip" has no description, for people who can\'t see it.']); assert.equal(find(`Hi ![](${P})`).length, 1);
   for (const s of [`{figure ${P} | alt:"Steps"}`, `{figure ${P} | alt:""}`, `![Steps](${P})`]) assert.deepEqual(find(s), [], s);
-  assert.deepEqual(find('A {cite a | note:"A 1900"; b | note:"B 1901"}. {cite list all}', { works: [{ id: 'a' }] }), ['The source "B 1901" isn\'t in the site\'s list of works.']); assert.deepEqual(find('A {cite b}', { works: [] }), []);
+  assert.deepEqual(find('A {cite a | cue:"A 1900"; b | cue:"B 1901"}. {cite list all}', { works: [{ id: 'a' }] }), ['The source "B 1901" isn\'t in the site\'s list of works.']); assert.deepEqual(find('A {cite b}', { works: [] }), []);
+  // A marker as cite.inator wrote them before 0.6.
+  const old = 'The source "A 1900" is cited with "note:", which is now "cue:". Open that citation in the editor and save it, or change the word.';
+  for (const s of ['{cite a | note:"A 1900"}', '{cite b | cue:"B"; a | note:"A 1900"}', '{cite a | cue:"A 1900" | note:"Old"}', '{cite a | note:"Old" | cue:"A 1900"}']) assert.deepEqual(find(`Hi ${s}.`), [old], s);
+  for (const s of ['{cite a | cue:"note: this"}', '`{cite a | note:"A 1900"}`', '{cite endnote | note:"x"}', '{cite a}. Please note: it rained.']) assert.deepEqual(find(`Hi ${s}.`), [], s);
 });
 
 test('links: only the site\'s own are judged, by who can open them', () => {

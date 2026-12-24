@@ -16,7 +16,9 @@ test('a marker is read the way the editor writes it', () => {
   vm.runInNewContext(fs.readFileSync('vendor/draft-inator/blocks/citation.js', 'utf8'), { window, CMS: { registerEditorComponent: b => { block = b; } } });
   for (const m of ['{cite a-1}', '{cite a-1 | cue:"Bell 1992" | locator:12}', '{cite a-1 | note:"Old" | cue:"New"}', '{cite a-1 | cue:"New" | note:"Old"}', '{cite a-1 | note:"Bell 1992" | locator:12 | tags:x,y; b-2 | prefix:"see; also" | form:narrative}', '{cite local:list | note:"A \\"quoted\\" 1990"}', '{ cite\n  a-1 note:"Two words" locator:"pp. 4–6"\n}', '{cite a | note:"x\\{y\\}" | unresolved:yes | locator:3}']) {
     const inside = [...m.matchAll(CITE)][0][1], theirs = JSON.parse(JSON.stringify(block.fromBlock(block.pattern.exec(m)).items));
-    assert.deepEqual(readCite(inside), theirs.map(({ work, cue, locator, prefix, form }) => ({ id: work, cue, locator, prefix, form })), m);
+    // One written with note: is marked as old, and saving it in the editor puts that right, as the check says it does.
+    const ours = readCite(inside), saved = block.toBlock(block.fromBlock(block.pattern.exec(m))); assert.equal(ours.some(c => c.old), /note:/.test(m), m); assert.doesNotMatch(saved, /note:/, saved);
+    assert.deepEqual(ours.map(({ old, ...c }) => c), theirs.map(({ work, cue, locator, prefix, form }) => ({ id: work, cue, locator, prefix, form })), m);
   }
 });
 
