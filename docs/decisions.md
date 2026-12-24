@@ -560,6 +560,9 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 240. **Text runs whichever way its own language does.** There's still no language setting for a whole site.
 241. **Reading time in Chinese and Japanese** counts 500 characters a minute. Heading addresses lose accents on Latin letters, and other scripts stay as they are.
 
+242. **Moving in from WordPress drops an inner style rather than show a stray asterisk.** Where bold, italic, and struck-through text begin or end at the
+    same spot in ways Markdown can't tell apart, the inner one goes and the words stay. Bold and italic over exactly the same words are both kept.
+
 ## Still open
 
 - **Suggestions from readers (167):** should only some roles be able to, such as members?

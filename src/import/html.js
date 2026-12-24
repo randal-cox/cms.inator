@@ -36,21 +36,27 @@ export const wordsIn = html => { const read = n => n.text ?? (RAW.has(n.tag) ? '
 
 // Marks, while a paragraph is put together. Whether each can be written depends on what ends up beside it.
 const KINDS = { strong: ['\uE010', '\uE011', '**'], em: ['\uE012', '\uE013', '*'], del: ['\uE014', '\uE015', '~~'] }, TAGS = { b: 'strong', strong: 'strong', i: 'em', em: 'em', cite: 'em', dfn: 'em', var: 'em', s: 'del', strike: 'del', del: 'del' };
-const BREAK = '\uE016', OURS = /[\uE000-\uE01F]/g, PUNCT = /[\p{P}\p{S}]/u, OPENS = { '\uE010': '\uE011', '\uE012': '\uE013', '\uE014': '\uE015' }, WRITTEN = Object.fromEntries(Object.values(KINDS).flatMap(([a, z, d]) => [[a, d], [z, d]]));
+const BREAK = '\uE016', STARRED = '\uE017', CODE = '\uE018', LINK = '\uE019', OURS = /[\uE000-\uE01F]/g, PUNCT = /[\p{P}\p{S}]/u, OPENS = { '\uE010': '\uE011', '\uE012': '\uE013', '\uE014': '\uE015' }, WRITTEN = Object.fromEntries(Object.values(KINDS).flatMap(([a, z, d]) => [[a, d], [z, d]]));
 /** Words as Markdown that says just those words. */
-const quiet = t => t.replace(/[\\`*[\]<~^$|]/g, '\\$&').replace(/_/g, (c, i) => (/[\p{L}\p{N}]/u.test(t[i - 1] ?? '') && /[\p{L}\p{N}]/u.test(t[i + 1] ?? '') ? c : '\\_')).replace(/&(?=#?[a-z0-9]+;)/gi, '\\&').replace(/\]\(/g, ']\\(').replace(/\{(?=[\s/\p{Cf}\p{M}]*[\p{L}\p{N}])/gu, '&#123;').replace(/[{}]/g, '\\$&').replace(/\b(https?|ftp):(?=\/\/)/gi, '$1\\:').replace(/\bwww\./gi, m => `${m.slice(0, -1)}\\.`).replace(/@/g, '\\@');
+const quiet = t => t.replace(/[\\`*[\]<~^$|]/g, '\\$&').replace(/_/g, (c, i, s) => (/[\p{L}\p{N}]/u.test(s[i - 1] ?? '') && /[\p{L}\p{N}]/u.test(s[i + 1] ?? '') ? c : '\\_')).replace(/&(?=#?[a-z0-9]+;)/gi, '\\&').replace(/\]\(/g, ']\\(').replace(/\{(?=[\s/\p{Cf}\p{M}]*[\p{L}\p{N}])/gu, '&#123;').replace(/[{}]/g, '\\$&').replace(/\b(https?|ftp):(?=\/\/)/gi, '$1\\:').replace(/www\./gi, m => `${m.slice(0, -1)}\\.`).replace(/@/g, '\\@');
 // An address typed as words becomes a link on the page anyway, so it's written as one, or what keeps its letters plain would end up in it.
 const TYPED = /(https?:\/\/[\p{L}\p{N}][\p{L}\p{N}.-]{0,250}(?::\d{1,5})?(?:[/?#][\p{L}\p{N}/?#=&%+.,:@!_~-]{0,2000})?(?<=[\p{L}\p{N}/=_-])|(?<![\w.+-])[a-z0-9][\w.+-]{0,63}@[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,5}(?<=[a-z0-9])(?![\w@-]))/giu;
 const plain = (t, linked) => (linked ? quiet(t.replace(OURS, '')) : t.replace(OURS, '').split(TYPED).map((p, i) => (i % 2 ? `<${p}>` : quiet(p))).join(''));
 const starts = l => l.replace(/^(#{1,6}(?=\s|$)|[-+>=](?=.*)|:)/, '\\$1').replace(/^(\d{1,9})([.)])(?=\s|$)/, '$1\\$2');
 function finish(s, { flat }) {
+  // Two pieces of code side by side need a space between them, whatever marks are there too.
+  s = s.replace(/(`[\uE010-\uE015]*)\uE018/g, '$1 ').replaceAll(CODE, '').replace(/!([\uE010-\uE015]*)\uE019/g, '\\!$1').replaceAll(LINK, '');   // or "Look!" and a link make a picture
   // Spaces go outside the marks, and empty marks away.
   for (let was = null; was !== s;) { was = s; s = s.replace(/([\uE010\uE012\uE014])([ \u00a0\uE016]+)/g, '$2$1').replace(/([ \u00a0\uE016]+)([\uE011\uE013\uE015])/g, '$2$1').replace(/\uE010\uE011|\uE012\uE013|\uE014\uE015|\uE011\uE010|\uE013\uE012|\uE015\uE014/g, ''); }
   const c = [...s], pairs = [], open = []; for (let i = 0; i < c.length; i++) if (OPENS[c[i]]) open.push(i); else if (WRITTEN[c[i]]) pairs.push([open.pop(), i, open.length]);
   const mark = x => WRITTEN[x] !== undefined, beside = (i, d) => { let j = i + d; while (mark(c[j]) || c[j] === '') j += d; return c[j] ?? ' '; }, soft = x => /[\s\uE016]/.test(x) || PUNCT.test(x);
+  // Where two begin or end at one spot, readers of Markdown disagree about which is which, and leave stray asterisks. Only two that begin and end
+  // together are sure. Nor may one hold code with an asterisk or a tilde in it, which some take for the end.
+  const at = (i, d) => { let j = i + d; while (c[j] === '') j += d; return j; }, twins = new Set(pairs.map(([a, z]) => `${a} ${z}`));
+  const clear = (a, z) => { const l = at(a, -1), r = at(z, 1), i = at(a, 1), e = at(z, -1); return (!mark(c[l]) && !mark(c[r])) || (twins.has(`${l} ${r}`) && !mark(c[i]) && !mark(c[e])); };
   for (const [a, z, deep] of pairs) {
     // One inside another has to stand clear of the words around it, or a reader of Markdown pairs them up wrongly.
-    const ok = !(deep && !(soft(beside(a, -1)) && soft(beside(z, 1)))) && (!PUNCT.test(beside(a, 1)) || soft(beside(a, -1))) && (!PUNCT.test(beside(z, -1)) || soft(beside(z, 1))) && !(mark(c[a - 1]) && !OPENS[c[a - 1]]) && !(OPENS[c[z + 1]]) && !(c[a] === KINDS.del[0] && /(?<!\\)~/.test(c.slice(a, z).join('')));
+    const ok = (!deep || clear(a, z)) && !c.slice(a, z).includes(STARRED) && !(deep && ((PUNCT.test(beside(a, -1)) && PUNCT.test(beside(a, 1))) || (PUNCT.test(beside(z, -1)) && PUNCT.test(beside(z, 1))))) && !(deep && !(soft(beside(a, -1)) && soft(beside(z, 1)))) && (!PUNCT.test(beside(a, 1)) || soft(beside(a, -1))) && (!PUNCT.test(beside(z, -1)) || soft(beside(z, 1))) && !(mark(c[a - 1]) && !OPENS[c[a - 1]]) && !(OPENS[c[z + 1]]) && !(c[a] === KINDS.del[0] && /(?<!\\)~/.test(c.slice(a, z).join('')));
     if (!ok) c[a] = c[z] = '';
   }
   s = c.map(x => WRITTEN[x] ?? x).join('').replace(/ {2,}/g, ' ').replace(/ *\uE016 */g, BREAK).replace(/^[\s\uE016]+|[\s\uE016]+$/g, '');
@@ -90,13 +96,13 @@ export function htmlToMarkdown(html, { paragraphs = false, link = h => h, pictur
       else if (n.tag === 'wbr') continue;
       else if (n.tag === 'img') later.push(figure(n));
       else if (kind) { const inner = inline(n.kids, new Set([...on, kind]), lines); out += on.has(kind) || !inner.trim() ? inner : KINDS[kind][0] + inner + KINDS[kind][1]; }
-      else if (['code', 'kbd', 'samp', 'tt'].includes(n.tag)) { const t = said(n); if (t) { const ticks = '`'.repeat(Math.max(0, ...(t.match(/`+/g) ?? []).map(x => x.length)) + 1), pad = /^`|`$/.test(t) ? ' ' : ''; out += (out.endsWith('`') ? ' ' : '') + ticks + pad + t + pad + ticks; } }
+      else if (['code', 'kbd', 'samp', 'tt'].includes(n.tag)) { const t = said(n); if (t) { const ticks = '`'.repeat(Math.max(0, ...(t.match(/`+/g) ?? []).map(x => x.length)) + 1), pad = /^`|`$/.test(t) ? ' ' : ''; out += CODE + ticks + (/[*~]/.test(t) ? STARRED : '') + pad + t + pad + ticks; } }
       else if (n.tag === 'sup' || n.tag === 'sub') { const t = said(n), d = n.tag === 'sup' ? '^' : '~'; out += /^[\p{L}\p{N}]+$/u.test(t) && !on.has('a') && !find(n, 'a').length && !find(n, 'img').length && !/[\^~]$/.test(out) ? d + t + d : inline(n.kids, on, lines); }
       else if (n.tag === 'a') {
         const inner = inline(n.kids, new Set([...on, 'a']), false), raw = (n.attrs.href ?? '').trim(), to = raw && link(raw);
         if (!to || on.has('a') || !inner.replace(/[\s\uE010-\uE016]/g, '')) { out += inner; continue; }
         if (!/^(https?:\/\/|mailto:|\/(?!\/)|#)/i.test(to)) { notes.add(/^[a-z][a-z0-9+.-]*:/i.test(to) ? 'a link that isn\'t to the web or an email address' : 'a link with half an address'); out += inner; continue; }
-        const [, a, mid, z] = /^( *)([\s\S]*?)( *)$/.exec(inner.replaceAll(BREAK, ' ')); if (!a && out.endsWith('!')) out = out.slice(0, -1) + '\\!'; out += `${a}[${finish(mid, { flat: true }).replace(/^\\([-+>=:#])/, '$1')}](${address(to)})${z}`;
+        const [, a, mid, z] = /^( *)([\s\S]*?)( *)$/.exec(inner.replaceAll(BREAK, ' ')); out += `${a}${LINK}[${finish(mid, { flat: true }).replace(/^\\([-+>=:#])/, '$1')}](${address(to)})${z}`;
       }
       else if (['iframe', 'video', 'audio', 'object', 'embed'].includes(n.tag)) later.push(outside(n));
       else if (RAW.has(n.tag)) notes.add(n.tag === 'style' ? 'styling' : n.tag === 'script' ? 'a script' : `a <${n.tag}>`);
@@ -106,7 +112,7 @@ export function htmlToMarkdown(html, { paragraphs = false, link = h => h, pictur
     }
     return out;
   }
-  const line = (kids, flat = false) => finish(inline(kids, new Set(), !flat), { flat });
+  const line = (kids, flat = false) => finish(inline(kids, new Set(), !flat), { flat }).replaceAll(STARRED, '');
 
   function list(n, other) {
     const ordered = n.tag === 'ol', items = n.kids.filter(k => k.tag === 'li' || (k.tag && k.kids.length)); let no = Math.min(Math.max(parseInt(n.attrs.start, 10) || (n.attrs.start === '0' ? 0 : 1), 0), 99999999);

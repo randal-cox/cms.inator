@@ -89,3 +89,13 @@ test('a post to come with no day it comes stays off, and a reused block is told 
   const { go } = make(t), { said } = await go(wxr(item({ slug: 'soon', status: 'future', date: '0000-00-00 00:00:00' }), item({ slug: 'later', status: 'future', date: '2099-01-02 10:00:00' }), item({ slug: 'pattern', html: '<!-- wp:paragraph --><p>Hi.</p><!-- /wp:paragraph --><!-- wp:block {"ref":12} /-->' })), '--write');
   assert.match(said, /1 scheduled with no date/); assert.match(said, /articles\/pattern: a reused block/); assert.match(said, /2 articles/);
 });
+
+test('odd meetings of marks, links, and code never leave a stray mark, or make a link or a picture that wasn\'t there', () => {
+  const page = html => options.render(htmlToMarkdown(html).text).trim(), text = html => page(html).replace(/<[^>]*>/g, '');
+  assert.equal(page('<p>tidewww.z.example<br>mud</p>'), '<p>tidewww.z.example<br>mud</p>');
+  assert.equal(page('<p><b>Look!<a href="https://l.example/p">here</a></b></p>'), '<p><strong>Look!<a href="https://l.example/p">here</a></strong></p>'); assert.doesNotMatch(page('<p>Look!<b><a href="https://l.example/p">here</a></b></p>'), /<img/);
+  assert.equal(page('<p>5*3 and _x_</p>'), '<p>5*3 and _x_</p>'); assert.equal(page('<p><i><code>a</code></i><code>b</code></p>').match(/<code>/g).length, 2);
+  for (const html of ['<p><i>One <del><b>(two)</b> three</del></i> four</p>', '<p><b><i>one (b)</i> two <i>three</i></b></p>', '<p><i>one <b>(two)</b><code>three</code></i> four</p>', '<p><b><code>a***b</code> c</b> d</p>']) assert.doesNotMatch(text(html).replace('a***b', ''), /[*~]/, html);
+  // The usual ones are kept.
+  assert.equal(page('<p><b><i>both</i></b>, and <i>one <b>inside</b>, too</i></p>'), '<p><em><strong>both</strong></em>, and <em>one <strong>inside</strong>, too</em></p>');
+});
