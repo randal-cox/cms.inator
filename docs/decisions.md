@@ -542,6 +542,13 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     draft is waiting.
 228. **Search offers a near spelling** when it finds nothing. It compares letters; no language model is involved.
 
+229. **A removed person's id leaves the logs too.** Git's history has that id beside their name, so any entry with it would lead back to them. The logs
+    still show what happened, but not that one person did it all. Their name stays in Git's history, as the page for closing an account says.
+230. **A change to a person and its log entry go through together,** or neither does. A name is compared with everyone else's again if another changed meanwhile.
+231. **A way of signing in that's removed stops working at once,** even for someone halfway through using it.
+232. **Text that another YAML reader could take for a date or a number is quoted,** as in a list of tags. A field that holds a date stays plain.
+233. **A changed comment beside a field stops two people's edits from being joined by themselves,** since only values are compared and it could be lost.
+
 ## Still open
 
 - **Suggestions from readers (167):** should only some roles be able to, such as members?

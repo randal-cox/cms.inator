@@ -161,7 +161,7 @@ export function drawDetails(host, { fields, frontMatter, change, entries = {}, c
   let fm = frontMatter;
   const start = (data ? readYaml : readFrontMatter)(fm);
   const had = new Set(start.order);
-  const values = { ...start.values };
+  const values = Object.assign(Object.create(null), start.values);   // a field may be called constructor
   const shown = panelFields(fields).filter(f => f.widget !== 'hidden');
   const siblings = (collection && entries[collection] || []).filter(e => !slug || e.slug !== slug);
   const errors = {}, writers = [];

@@ -82,9 +82,9 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       return respond(admin.personPage({ me, collections: content?.collections(me) ?? [], groups, who, entries: content ? await content.reach(me, who) : [], error }), status);
     };
     // A new session for every sign-in; the one this browser had is ended, not left behind.
-    const enter = async ({ person, returnTo: to }) => {
+    const enter = async ({ person, returnTo: to, via }) => {
       if (token) await people.endSession(token);
-      return redirect(to, cookie(SESSION, await people.startSession(person), SESSION_MS), cookie(FLOW, '', 0));
+      return redirect(to, cookie(SESSION, await people.startSession(person, via), SESSION_MS), cookie(FLOW, '', 0));
     };
     // A form's own address isn't a page, so come back to the one it's on.
     const needSignIn = () => redirect('/account/sign-in?to=' + encodeURIComponent(request.method !== 'POST' ? path : path.startsWith('/account/people') ? '/account/people' : ({ '/account/name': '/you/', '/account/emails': '/you/emails/', '/account/forget-versions': '/you/access/', '/account/withdraw': '/you/suggestions/' }[path] ?? '/you/access/')));

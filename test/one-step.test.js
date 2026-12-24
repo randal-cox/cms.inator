@@ -77,3 +77,9 @@ test('another site can\'t press the simulator\'s buttons', async () => {
   for (const h of [{ origin: 'https://evil.example' }, { origin: 'null' }, {}]) { assert.equal((await press(h)).status, 403); assert.equal(pr.state, 'open'); }
   assert.equal((await press({ origin: ORIGIN })).status, 303); assert.notEqual(pr.state, 'open');
 });
+
+test('signing in says which way someone came, so one removed at that moment is refused', async () => {
+  const site = newSite(), b = newBrowser(site), real = site.people.startSession, seen = [];
+  site.people.startSession = (person, via) => { seen.push(via); return real(person, via); };
+  await b.signIn('mia@example.org'); assert.deepEqual(seen, [{ provider: 'email', subject: 'mia@example.org' }]);
+});

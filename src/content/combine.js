@@ -4,9 +4,12 @@
    part between the same marker lines, so nothing crosses one. The writer still looks it over and saves. Runs anywhere. */
 import { joinFrontMatter, splitFrontMatter } from './frontmatter.js';
 import { readPassages, zonesOf } from './passages.js';
-import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from './yaml.js';
+import { readFrontMatter, readYaml, splitComment, writeFrontMatter, writeYaml } from './yaml.js';
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), MOST = 4e6;
+
+/** How often each comment is there. */
+const comments = text => { const n = new Map(); for (const l of text.split('\n')) { const c = splitComment(l)[1].trim(); if (c) n.set(c, (n.get(c) ?? 0) + 1); } return n; };
 
 /**
  * The fields: theirs, with what I changed written in. `take`, { name: 'mine' | 'theirs' }, settles ones we both changed: someone has chosen.
@@ -21,10 +24,14 @@ export function combineFields(base, mine, theirs, data = false, take = {}) {
   const changed = names.filter(n => differ(b, m, n)), clash = changed.filter(n => differ(b, t, n) && differ(m, t, n) && (n === 'visibility' || !['mine', 'theirs'].includes(take[n])));
   if ((differ(b, m, 'visibility') || differ(b, t, 'visibility')) && !clash.includes('visibility')) clash.push('visibility');
   if (clash.length) return { clash };
+  const clashed = list => list.filter(n => take[n] === 'theirs');   // someone chose the other side's, comment and all
   const kept = changed.filter(n => !differ(b, t, n) || take[n] !== 'theirs'), changes = Object.fromEntries(kept.map(n => [n, m.values[n]]));
   try {
     const text = write(theirs, changes), now = read(text), wanted = n => (kept.includes(n) ? m : t);
     if (names.some(n => differ(now, wanted(n), n))) return { clash: changed, unsure: true };
+    // Values are what's compared, so a comment beside one that I added, changed, or took out could be dropped without a word.
+    const given = Object.fromEntries(clashed(names).map(n => [n, undefined])), [cb, cm, cn] = [base, mine, text].map(x => comments(write(x, given)));
+    if ([...new Set([...cb.keys(), ...cm.keys()])].some(c => { const was = cb.get(c) ?? 0, is = cm.get(c) ?? 0, got = cn.get(c) ?? 0; return is > was ? got < is : is < was && got >= was; })) return { clash: [], unsure: true };
     return { text, clash: [], theirs: names.filter(n => differ(b, t, n)) };
   } catch { return { clash: changed, unsure: true }; }
 }

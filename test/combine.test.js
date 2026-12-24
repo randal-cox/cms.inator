@@ -61,3 +61,12 @@ test('thousands of random pairs: nothing lost, joined, doubled, or shown to anyo
   }
   assert.ok(made > 500, `only ${made} were combined`);
 });
+
+test('a comment beside a field that one of them changed is never dropped without a word', () => {
+  const b = front('title: Fog # working title\nauthor: ada\n'), theirs = front('title: Fog # working title\nauthor: wren\n');
+  for (const mine of ['title: Fog # settled\nauthor: ada\n', 'title: Fog\nauthor: ada\n', 'title: Fog # working title\nauthor: ada # ask first\n']) {
+    const r = combine(b, front(mine), theirs); assert.equal(r.text, null, mine); assert.equal(r.clash.unsure, true, mine);
+  }
+  assert.match(both(b, front('title: Fog # working title\nauthor: ada\n', 'Mine.\n'), front('title: Fog # settled\nauthor: wren\n')), /# settled\nauthor: wren/);   // theirs is kept
+  assert.match(both(b, front('title: Mist # working title\nauthor: ada\n'), theirs), /title: Mist # working title\nauthor: wren/);
+});
