@@ -9,6 +9,7 @@ import { listFiles, readSite } from './read-site.js';
 import { typed, writeNewSite } from './new-site.js';
 import { startSite } from './serve-site.js';
 import { listen } from '../scripts/listen.js';
+import { importWordpress } from './import-wordpress.js';
 import { firstAdmin } from './first-admin.js';
 import { checkSettings } from './ready.js';
 import { checkGates, checklist } from './gates.js';
@@ -23,6 +24,11 @@ const HELP = `cms-inator new <folder> --title "Its name" --by "Your name" [--rep
 cms-inator serve [--port 4330] [--keep] [--no-open]
                                  the site on this computer, with sign-in, email, and GitHub simulated. --keep: write
                                  what's published to the site's files. Without it, nothing done there is kept
+cms-inator import-wordpress <export.xml> [--uploads <folder>] [--drafts] [--addresses <file.csv>] [--write]
+                                 posts, pages, tags, and authors from WordPress (Tools, Export, All content), as new
+                                 entries. Only says what it would do, without --write. --uploads: a copy of its
+                                 wp-content/uploads, for the pictures. --drafts: also what readers couldn't see, kept off
+                                 the site. --addresses: writes each old address and its new one
 cms-inator check                 the settings, groups, and every entry's visibility and editors
 cms-inator access [--write]      access.json: which groups open which gate
 cms-inator access --checklist <https://...>
@@ -49,7 +55,7 @@ const SHIPPED = [['theme', 'src/site/public'], ['cms/app/editor', 'src/editor'],
 
 export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = {}) {
   const args = [...argv], take = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
-  const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), extra = take('--static'), server = take('--server'), role = take('--role'), title = take('--title'), by = take('--by'), repo = take('--repo'), port = take('--port'), write = args.includes('--write'), listed = args.includes('--checklist'), [command, folder, ...more_] = args.filter(a => !['--write', '--checklist', '--keep', '--no-open'].includes(a));
+  const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), extra = take('--static'), server = take('--server'), uploads = take('--uploads'), addresses = take('--addresses'), role = take('--role'), title = take('--title'), by = take('--by'), repo = take('--repo'), port = take('--port'), write = args.includes('--write'), listed = args.includes('--checklist'), [command, folder, ...more_] = args.filter(a => !['--write', '--checklist', '--keep', '--no-open', '--drafts'].includes(a));
   const finish = (problems, fine) => { problems.forEach(p => log('✗ ' + p)); if (!problems.length) log('✓ ' + fine); return problems.length ? 1 : 0; };
   const generated = (file, text) => {
     const full = path.join(root, file), now = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : null;
@@ -59,7 +65,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
     return finish([], `Wrote ${file}.`);
   };
   const looked = paths => { const not = unread(paths); if (not.length) log(`· The leak check can't look inside ${not.length === 1 ? 'this file' : `these ${not.length} files`}, so check by hand: ${not.slice(0, 10).join(', ')}${not.length > 10 ? ', and more' : ''}`); };
-  if (!['new', 'serve', 'check', 'access', 'gates', 'codeowners', 'leaks', 'build', 'ready', 'github', 'first-admin'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
+  if (!['new', 'serve', 'check', 'access', 'gates', 'codeowners', 'leaks', 'build', 'ready', 'github', 'first-admin', 'import-wordpress'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
     if (command === 'new') {
       if (!folder) throw new Error('Say which folder to make the site in.');
@@ -72,6 +78,14 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
     }
     if (command === 'ready') return finish([...(readSite(root).site.repository.owner === 'example' ? ['The CMS config\'s backend still has an example repository. Put the site\'s own there, as owner/name.'] : []), ...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
     const { site, groups, entries, skipped } = readSite(root);
+    if (command === 'import-wordpress') {
+      if (!folder) throw new Error('Say which file WordPress exported.');
+      return importWordpress({ root, site, entries, file: path.resolve(folder), uploads: uploads && path.resolve(uploads), drafts: args.includes('--drafts'), write }).then(({ lines, moved }) => {
+        lines.forEach((l, i) => log(i ? l : '✓ ' + l));
+        if (addresses) { const cell = v => `"${(/^[=+@\t-]/.test(v) ? "'" : '') + v.replace(/"/g, '""')}"`; fs.writeFileSync(path.resolve(addresses), [['old', 'new'], ...moved].map(r => r.map(cell).join(',')).join('\n') + '\n', { flag: 'wx' }); log(`Wrote ${addresses}.`); }
+        return 0;
+      }).catch(e => finish([e.message]));
+    }
     if (command === 'github') {
       const restricted = entries.filter(e => visibilityOf(e.entry).kind === 'groups' || versionsOf(groups, e.collection, e.slug, e.entry).versions.length > 1).length, { problems, advice } = checkRules(readRules(site.repository, ask), { base: site.repository.base, restricted });
       advice.forEach(a => log('• ' + a));

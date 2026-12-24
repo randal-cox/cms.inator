@@ -509,6 +509,14 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 207. **Public pages tell search engines what they are** (schema.org, as JSON-LD): the front page, each article, and each person. It says only what the page
     already shows. Restricted pages, ones reached only by link, and previews have none, and the leak check reads it.
 208. **An article says when it was published, but not when it was last changed,** since the site doesn't keep that and a guess would be wrong.
+209. **A WordPress site can move in** with `cms-inator import-wordpress`, from WordPress's own export file: posts, pages, tags and categories (both become tags),
+    and authors. It's a command, not a page in the CMS, since it's done once and can add hundreds of files. It only adds files, never changes one, and says
+    what it would do until it's given `--write`.
+210. **What WordPress readers couldn't see stays out:** drafts, private posts, and ones behind a password. `--drafts` brings them, kept off the site, but anyone
+    who can open the repository can read them. Emails, login names, passwords, and comments never come. An author shown by their login becomes "Author 2", to rename.
+211. **Pictures come from a copy of the uploads folder** (`--uploads`), and lose what the camera added, such as the place. It never downloads anything.
+    Without a copy, pages keep showing them from the old site, and it says so.
+212. **Old addresses can be listed** (`--addresses`), old and new, but nothing sends old visitors on yet: that depends on where the old site was.
 
 ## Still open
 
