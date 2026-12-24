@@ -578,6 +578,9 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     shown the part to everyone. It now reads both. draft.inator's other forms, `{access case: …}` and one inside a sentence, stop an entry from
     being saved or built, since they aren't read here yet. The CMS writes `{access …}`: Randal's choice, passed on by the
     draft.inator session on 24 December. Entries that have `{only …}` still work.
+    A marker inside a block of code is refused, as it's not clear where the part ends. Compared with draft.inator's own code on 900,000 made-up
+    texts, the CMS never showed anything draft.inator keeps back. Some texts only draft.inator refuses: a stray `{` or an HTML comment
+    round a marker, `{access end}` in a file with Windows line endings, and a few with badly indented code. The CMS reads those as written.
 246. **`cms-inator links` finds links to other sites that no longer work.** Someone runs it, because it asks those sites. It reads only the
     pages anyone can read, says nothing about who's asking, and never asks an address on a private network. A page that's gone is a problem.
     One that moved, refused, or took too long is a note to look at.

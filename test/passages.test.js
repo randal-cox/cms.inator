@@ -132,5 +132,11 @@ test('{access â€¦}, draft.inator\'s way of writing it, is as private as {only â€
   }
   assert.match(readPassages('{access members}\nSecret.').problem, /Add \{access end\}/); assert.match(readPassages('{access members}\na\n{end only}').problem, /Write \{access end\} there/); assert.match(readPassages('{access case: members}').problem, /Write \{access members\}/);
   assert.match(versionsOf(groups, essays, 'x', entry('x', '', '{access reviewers}\na\n{access end}').entry).problem, /doesn't exist/, 'an audience that isn\'t a group here');
+  for (const line of ['{access  members ,studio }', '  {access\tmembers,\tstudio}  ']) assert.deepEqual(readPassages(`${line}\nSecret.\n{access  end }\n`).parts[1], { groups: ['members', 'studio'], text: 'Secret.\n', otherwise: null }, 'draft.inator doesn\'t mind spaces, so neither does this');
   assert.equal(readPassages('Access is open. The word {accessible} is fine.').problem, null);
+});
+
+test('a marker inside a block of code stops the entry, since it isn\'t clear where the part ends', () => {
+  for (const bad of ['{access members}\n~~~\n{access end}\nSecret.', '{only members}\na\n```js\n{end only}\nSecret.\n```\n', '```\n{access members}\nSecret.\n{access end}\n```', '{access members}\n````\n```\n{access end}', '{access members}\n- ```\n  {access end}\nSecret.', '{access members}\n> 1. ~~~\n{access end}\nSecret.', '```\n    ```\n{access members}\na\n{access end}', '{access members}\n- ```\n```\n{access end}\nSecret.', '{access members}\n- ```\nx\n  ```\n{access end}\nSecret.']) assert.match(readPassages(bad).problem, /inside a block of code/, bad);
+  for (const fine of ['{access members}\n```\ncode\n```\n{access end}\n', '- ```\n  a\n  ```\n\n{access members}\n- ```\n  a\n  ```\n{access end}', '~~~\n```\n~~~\n{access members}\na\n{access end}', '``` not a block ` here\n{access members}\na\n{access end}']) assert.equal(readPassages(fine).problem, null, fine);
 });

@@ -18,12 +18,12 @@ const NEARLY = /\{\s*(?:\/\s*)?(?:only\b|access\b|end[\s_-]*(?:only|access)\b|ot
 // As a reader would see it: without the characters that don't show, which come along when text is pasted.
 const HIDDEN = '\\p{Cf}\\p{Co}\\p{Cn}\\p{Mn}\\u034f\\u115f\\u1160\\u3164', UNSEEN = new RegExp(`[${HIDDEN}]`, 'u'), ALL_UNSEEN = new RegExp(`[${HIDDEN}]`, 'gu');
 const looksLikeOne = s => NEARLY.test(s.replace(ALL_UNSEEN, '').normalize('NFKC'));
-const LINE = /^ {0,3}\{(?:(only|access) ([a-z][a-z0-9-]*(?:, *[a-z][a-z0-9-]*)*)|(otherwise)|(end) only)\}[ \t]*$/, OWN = ['case', 'otherwise', 'end'];
+const LINE = /^ {0,3}\{(?:(only|access)[ \t]+([a-z][a-z0-9-]*(?:[ \t]*,[ \t]*[a-z][a-z0-9-]*)*)[ \t]*|(otherwise)|(end) only)\}[ \t]*$/, OWN = ['case', 'otherwise', 'end'];
 /** What a line says, if it's a marker: { is: 'start' | 'otherwise' | 'end', way: 'only' | 'access', groups? }. Null if it isn't one, or not quite. */
 function markerOf(line) {
   const m = LINE.exec(line); if (!m) return null;
   if (!m[1]) return { is: m[3] ?? m[4], way: 'only' };
-  const groups = [...new Set(m[2].split(/, */))], own = m[1] === 'access' && groups.some(g => OWN.includes(g));
+  const groups = [...new Set(m[2].split(/[ \t]*,[ \t]*/))], own = m[1] === 'access' && groups.some(g => OWN.includes(g));
   return !own ? { is: 'start', way: m[1], groups } : groups.length === 1 && groups[0] !== 'case' ? { is: groups[0], way: 'access' } : null;
 }
 const WRITE = { only: ['{only members}', '{otherwise}', '{end only}'], access: ['{access members}', '{access otherwise}', '{access end}'] };
@@ -46,9 +46,12 @@ function strayNote(parts) {
 export function readPassages(written) {
   const body = written.replace(/\r\n?/g, '\n').replace(/[\u2028\u2029]/g, ' ');   // line endings as the page reads them
   if (!looksLikeOne(body)) return { parts: [{ text: body }], problem: null };
-  const parts = [{ text: '' }], stop = problem => ({ parts: [], problem }); let open = null, line = 0;
+  const parts = [{ text: '' }], stop = problem => ({ parts: [], problem }); let open = null, line = 0, fence = null;
   for (const l of body.split(/(?<=\n)/)) {
     const at = l.replace(/\r?\n$/, ''), marker = markerOf(at), way = marker?.way ?? (/\b(only|otherwise)\b/i.test(at) && !/\baccess\b/i.test(at) ? 'only' : 'access'); line++;
+    if (marker && fence) return stop(`has ${at.trim()} inside a block of code, at line ${line} of its text. End the code before it`);   // or the writer and the reader could take it to end in different places
+    if (!marker) { if (fence?.inside && /^[^\s>]/.test(at)) fence = null;   // back at the margin, the list is over, and its code too
+      const [, before, f, rest] = /^((?:[ \t]*(?:[-*+>]|\d+[.)]))*[ \t]*)(`{3,}|~{3,})(.*)$/.exec(at) ?? [], inside = !/^ {0,3}$/.test(before ?? ''); if (f && !fence) { if (f[0] === '~' || !rest.includes('`')) fence = { f, inside }; } else if (f && f[0] === fence.f[0] && f.length >= fence.f.length && !rest.trim() && (fence.inside || !inside)) fence = null; }   // `inside` a list or a quote
     if (marker && open && marker.is !== 'start' && way !== open.way) return stop(`has a part that begins with {${open.way} …} and goes on with ${at.trim()}, at line ${line} of its text. Write ${WRITE[open.way][marker.is === 'end' ? 2 : 1]} there`);
     if (marker?.is === 'start') { if (open) return stop(`has a part for some readers inside another, at line ${line} of its text`); parts.push({ groups: marker.groups, text: '', otherwise: null }); open = { ...marker, part: parts.at(-1) }; }
     else if (marker?.is === 'otherwise') { if (!open || open.part.otherwise !== null) return stop(`has ${WRITE[way][1]} where it doesn't belong, at line ${line} of its text`); open.part.otherwise = ''; }
