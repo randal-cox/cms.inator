@@ -218,13 +218,13 @@ const parted = t => { const text = typing(), e = open(t, { collection: { ...arti
 
 test('a part for some readers goes in at the cursor, on lines of its own', async t => {
   const e = parted(t); e.text.sel = [24, 24]; await e.add();
-  assert.equal(e.text.text, 'Hello there, everyone.\n\n{only members}\n\nWhat Members read here.\n\n{otherwise}\n\nWhat everyone else reads here.\n\n{end only}\n\nThe end.\n');
+  assert.equal(e.text.text, 'Hello there, everyone.\n\n{access members}\n\nWhat Members read here.\n\n{access otherwise}\n\nWhat everyone else reads here.\n\n{access end}\n\nThe end.\n');
   e.text.sel = [50, 50]; const was = e.text.text; await e.add(); assert.equal(e.text.text, was, 'not inside another'); assert.match(e.status(), /can't go inside another/);
 });
 
 test('or around what\'s selected, and nothing selected is lost', async t => {
   const e = parted(t); e.text.sel = [6, 11]; await e.add();
-  assert.match(e.text.text, /^Hello \n\n\{only members\}\n\nthere\n\n\{end only\}\n\n, everyone\.\n\nThe end\.\n$/); assert.match(e.status(), /only for Members|kept in this browser/);
+  assert.match(e.text.text, /^Hello \n\n\{access members\}\n\nthere\n\n\{access end\}\n\n, everyone\.\n\nThe end\.\n$/); assert.match(e.status(), /only for Members|kept in this browser/);
 });
 
 test('what\'s pasted is said with the save, and survives a reload before it', async t => {

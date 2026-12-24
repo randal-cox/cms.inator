@@ -1,15 +1,15 @@
 /* cms.inator: parts of a text that only some readers get. Each marker is on a line of its own:
 
-     {only members}
+     {access members}
      What members read here.
-     {otherwise}
+     {access otherwise}
      What everyone else reads here instead. (This part can be left out.)
-     {end only}
+     {access end}
 
-   The same can be written the way draft.inator does: {access members}, {access otherwise}, and {access end}. A part ends as it began.
+   The earlier spelling, {only members}, {otherwise}, and {end only}, is read too. A part ends as it began.
    draft.inator's other forms, {access case: …} and one inside a sentence, aren't read here, so they're a problem.
 
-   Several groups go with commas: {only members, studio}. A part is chosen before anything is rendered, so what someone
+   Several groups go with commas: {access members, studio}. A part is chosen before anything is rendered, so what someone
    can't read is never in the page they're sent. Whoever can open the file reads all of it, so opening it in the CMS takes
    every group it names. Anything that looks like a marker and isn't quite one is a problem, never plain text: a slip
    must not put a private part where everyone can read it. The same goes for a footnote: a note is as private as the place it's
@@ -48,7 +48,7 @@ export function readPassages(written) {
   if (!looksLikeOne(body)) return { parts: [{ text: body }], problem: null };
   const parts = [{ text: '' }], stop = problem => ({ parts: [], problem }); let open = null, line = 0;
   for (const l of body.split(/(?<=\n)/)) {
-    const at = l.replace(/\r?\n$/, ''), marker = markerOf(at), way = marker?.way ?? (/\baccess\b/i.test(at) ? 'access' : 'only'); line++;
+    const at = l.replace(/\r?\n$/, ''), marker = markerOf(at), way = marker?.way ?? (/\b(only|otherwise)\b/i.test(at) && !/\baccess\b/i.test(at) ? 'only' : 'access'); line++;
     if (marker && open && marker.is !== 'start' && way !== open.way) return stop(`has a part that begins with {${open.way} …} and goes on with ${at.trim()}, at line ${line} of its text. Write ${WRITE[open.way][marker.is === 'end' ? 2 : 1]} there`);
     if (marker?.is === 'start') { if (open) return stop(`has a part for some readers inside another, at line ${line} of its text`); parts.push({ groups: marker.groups, text: '', otherwise: null }); open = { ...marker, part: parts.at(-1) }; }
     else if (marker?.is === 'otherwise') { if (!open || open.part.otherwise !== null) return stop(`has ${WRITE[way][1]} where it doesn't belong, at line ${line} of its text`); open.part.otherwise = ''; }

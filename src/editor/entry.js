@@ -200,19 +200,19 @@ export function mountEntry(root, o) {
   // Parts for some readers, at the cursor or around what's selected.
   const gated = (o.site.groups ?? []).filter(g => g.gate);
   if (mayEdit && !data && o.collection.address && gated.length) {
-    const who = el('select', { id: 'cms-only' }, ...gated.map(g => el('option', { value: g.slug }, g.label))), add = el('button', { type: 'button' }, 'Add a part at the cursor'), sample = el('pre'), showSample = () => { sample.textContent = `{only ${who.value || gated[0].slug}}\n…\n{otherwise}\n…\n{end only}`; };
+    const who = el('select', { id: 'cms-only' }, ...gated.map(g => el('option', { value: g.slug }, g.label))), add = el('button', { type: 'button' }, 'Add a part at the cursor'), sample = el('pre'), showSample = () => { sample.textContent = `{access ${who.value || gated[0].slug}}\n…\n{access otherwise}\n…\n{access end}`; };
     who.addEventListener('change', showSample); showSample();
     add.addEventListener('click', () => {
       if (saving) { say('Wait for the save to finish, then try again.'); return; }
       // insert() replaces what's selected, without saying what that was. So take it out first, and put it back inside the part.
       const { label, slug: group } = gated.find(g => g.slug === who.value) ?? gated[0], was = article.text, { start } = article.insert(''), after = article.text, picked = was.slice(start, start + was.length - after.length);
       const before = after.slice(0, start), rest = after.slice(start);
-      article.insert(`${!before.trim() || /\n\s*\n$/.test(before) ? '' : '\n\n'}{only ${group}}\n\n${picked.trim() || `What ${label} read here.`}${picked.trim() ? '' : '\n\n{otherwise}\n\nWhat everyone else reads here.'}\n\n{end only}${/^\s*\n\s*\n/.test(rest) ? '' : rest.trim() ? '\n\n' : '\n'}`, { at: start });
+      article.insert(`${!before.trim() || /\n\s*\n$/.test(before) ? '' : '\n\n'}{access ${group}}\n\n${picked.trim() || `What ${label} read here.`}${picked.trim() ? '' : '\n\n{access otherwise}\n\nWhat everyone else reads here.'}\n\n{access end}${/^\s*\n\s*\n/.test(rest) ? '' : rest.trim() ? '\n\n' : '\n'}`, { at: start });
       const { problem } = readPassages(article.text);
       if (problem && !readPassages(was).problem) { article.text = was; check(); say('A part can\'t go inside another one. Put the cursor outside it, then try again.', 'cms-bad'); return; }
       check(); say(picked.trim() ? `What you selected is now only for ${label}. Everyone else gets the page without it` : 'Added at the cursor');
     });
-    asides.append(el('details', { class: 'cms-access cms-only' }, el('summary', {}, 'Parts for some readers only'), el('p', {}, 'Put lines like these around part of the text, or select that part and use the button. Everyone else gets the page without it, or with what comes after {otherwise}, which you can leave out. Only people in the group, and this entry\'s authors, will be able to open it here.'),
+    asides.append(el('details', { class: 'cms-access cms-only' }, el('summary', {}, 'Parts for some readers only'), el('p', {}, 'Put lines like these around part of the text, or select that part and use the button. Everyone else gets the page without it, or with what comes after {access otherwise}, which you can leave out. Only people in the group, and this entry\'s authors, will be able to open it here.'),
       el('p', { class: 'cms-only-for' }, el('label', { for: 'cms-only' }, 'For'), who, add), sample));
   }
   if (access) asides.append(access);

@@ -16,7 +16,7 @@ The first fog signals were whatever was to hand. A bell. A kettle drum. One stat
 
 Every station needed a pattern of its own, or a ship would know only that it was near *something*. Two long, one short. One every ninety seconds. Sailors learned them as you learn the knock of a friend.
 
-{only members}
+{access members}
 
 ### From the keeper's log
 
@@ -24,11 +24,11 @@ Every station needed a pattern of its own, or a ship would know only that it was
 
 [^kettle]: He mentions the kettle eleven times that winter, and the ships twice.
 
-{otherwise}
+{access otherwise}
 
 Members can read a page of the keeper's log here.
 
-{end only}
+{access end}
 
 ## Then quiet
 

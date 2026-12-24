@@ -289,7 +289,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     once stays on each collection's own list, since what can be done differs.
 122. **The leak check looks inside private areas too.** Each file is judged by who can open it, so a members' page is searched for
     editors' or studio text as a public page is. What its readers could read anyway doesn't count.
-123. **Part of a text can be for some readers only** (PRD, 6b): `{only members}`, `{otherwise}`, and `{end only}`, each on a line of its
+123. **Part of a text can be for some readers only** (PRD, 6b): `{access members}`, `{access otherwise}`, and `{access end}`, each on a line of its
     own. The wording is my guess. It doesn't clash with draft.inator's `{cite …}` or `{figure …}`, and differs from the desk's
     `{anonymous public:"…" | review:"…"}`, which suits a few words in a line. That kind isn't built.
 124. **The text is chosen before anything is rendered.** The public page has only what everyone may read, and a fuller page is built behind
@@ -409,7 +409,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     "Table 2" and links to it, and `{ref fig:mask}` does the same for a picture with a label. Numbers are counted in what each reader gets, so a
     hidden table never leaves a gap. The check before publishing points out a mention of nothing, a label used twice, and a broken table.
     Equations still aren't drawn: that needs KaTeX. A host site's own templates need to handle `{table}` and `{ref}` too, KR's included.
-165. **A part for some readers goes in at the cursor,** or around what's selected. Around a selection there's no `{otherwise}`, so nothing meant to
+165. **A part for some readers goes in at the cursor,** or around what's selected. Around a selection there's no `{access otherwise}`, so nothing meant to
     be replaced is published by accident. Where it can't be avoided, the check before publishing points out the sample words.
 166. **History says which words were pasted, dragged in, or read from a file** (PRD 6a). Only places in an exact saved version are kept, in the
     database: not the words again, nor where they came from, nor who (the save says that). Fewer than five words don't count, nor does text moved
@@ -576,14 +576,14 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 245. **`{access …}` is as private as `{only …}`.** draft.inator is moving to `{access members}`, `{access otherwise}`, and `{access end}`
     (its pull requests 132 and 134, which say it's Randal's choice). Until now the CMS took those lines for ordinary text, and would have
     shown the part to everyone. It now reads both. draft.inator's other forms, `{access case: …}` and one inside a sentence, stop an entry from
-    being saved or built, since they aren't read here yet. The CMS still writes `{only …}`, until Randal says to change.
+    being saved or built, since they aren't read here yet. The CMS writes `{access …}`: Randal's choice, passed on by the
+    draft.inator session on 24 December. Entries that have `{only …}` still work.
 246. **`cms-inator links` finds links to other sites that no longer work.** Someone runs it, because it asks those sites. It reads only the
     pages anyone can read, says nothing about who's asking, and never asks an address on a private network. A page that's gone is a problem.
     One that moved, refused, or took too long is a note to look at.
 
 ## Still open
 
-- **`{access …}` or `{only …}`?** Should the CMS write draft.inator's new spelling from now on (245)?
 
 
 - **Suggestions from readers (167):** should only some roles be able to, such as members?
