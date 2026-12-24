@@ -170,7 +170,7 @@ test('public pages have a policy, and a site can bring its own', async () => {
   assert.equal(await policy('/theme/theme.css'), null); assert.equal((await b.send('/theme/theme.css')).headers.get('x-content-type-options'), 'nosniff');
   assert.equal((await start({ publicPolicy: 'default-src https:' }).browser().send('/')).headers.get('content-security-policy'), 'default-src https:');
   const own = start({ env: { ASSETS: { fetch: async () => new Response('x', { headers: { 'content-type': 'text/html', 'content-security-policy': 'theirs' } }) } } }); assert.equal((await own.browser().send('/')).headers.get('content-security-policy'), 'theirs');
-  for (const f of listFiles(out).filter(f => f.endsWith('.html'))) { const t = fs.readFileSync(path.join(out, f), 'utf8'); assert.ok(!/<style|\sstyle=|\son\w+=|<script(?![^>]*\ssrc=)/i.test(t), `${f} has something the policy would block`); }
+  for (const f of listFiles(out).filter(f => f.endsWith('.html'))) { const t = fs.readFileSync(path.join(out, f), 'utf8'); assert.ok(!/<style|\sstyle=|\son\w+=|<script(?![^>]*\ssrc=|\stype="application\/ld\+json">)/i.test(t), `${f} has something the policy would block`); }
 });
 
 test('emails about drafts are sent after the answer, not before it', async () => {

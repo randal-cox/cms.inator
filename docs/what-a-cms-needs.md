@@ -10,7 +10,7 @@ A comparison with WordPress and Joomla, from memory, to choose what to build nex
 | Organizing | Tags with their own articles, series to read in order, featured, a list of everything, full-text search, filters, saved views, one change to several, trash, new addresses with a redirect, for tags in use too, combining two tags | | Nested categories |
 | People | Email, Google, or GitHub sign-in; roles; per-entry editors; a You page; removing a person, or closing your own account | | Open registration |
 | Roles | Editable, one can include another, private areas, a page showing what each person can see and change | | |
-| Public site | Front page, tags, people, search, feeds, sitemap, 404, an editable menu, a draft previewed in the site's design | | Themes to choose from |
+| Public site | Front page, tags, people, search, feeds, sitemap, details for search engines, 404, an editable menu, a draft previewed in the site's design | | Themes to choose from |
 | Running it | A command that makes a new site, and one that runs any site on your own computer, settings, a log of who did what to people and content, leak check | | Plugins: no; it's a small set of modules |
 | Readers | Members' articles, parts of an article for some readers only, saving for later, citing an article, keeping citations, colours and text size | | Comments: Randal's call |
 | Safety | No passwords, no database behind public pages, edits refused when out of date, limits per visitor, only the site's own scripts | A first real deployment | |

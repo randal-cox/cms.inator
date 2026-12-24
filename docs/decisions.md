@@ -506,6 +506,9 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     says where. What's put in must be plain words too, so it can't make a link or change who reads something.
 206. **An entry with a draft waiting isn't changed.** It's listed, to change in the draft or after. If anything picked has changed since the page was
     opened, nothing is changed.
+207. **Public pages tell search engines what they are** (schema.org, as JSON-LD): the front page, each article, and each person. It says only what the page
+    already shows. Restricted pages, ones reached only by link, and previews have none, and the leak check reads it.
+208. **An article says when it was published, but not when it was last changed,** since the site doesn't keep that and a guess would be wrong.
 
 ## Still open
 
