@@ -931,8 +931,8 @@ function assemble(items, { B, M, T, alM, alT, ctx, audience }) {
 /**
  * Settle conflicts. `choices` maps a conflict's id to 'mine', 'theirs', 'base', 'both', or { text } (the person's own
  * wording, put in the conflict's first region). Conflicts not named stay as they are, with their ranges moved to fit.
- * @returns {{ text: string, clean: boolean, conflicts: Array, sources: Array }}  (sources: stretches the person chose
- *   are marked 'chosen')
+ * @returns {{ text: string, clean: boolean, conflicts: Array, sources: Array, settled: Array<{ id, start, end }> }}
+ *   (sources: stretches the person chose are marked 'chosen'; settled: where each answered region now stands)
  */
 export function resolve(result, choices = {}) {
   const pick = id => (choices instanceof Map ? choices.get(id) : choices[id]);
@@ -955,7 +955,7 @@ export function resolve(result, choices = {}) {
     else if (choice) put = r.text[choice] ?? r.text.mine;
     const start = r.start + shift;
     text += put;
-    changes.push({ from: r.start, to: r.end, delta: put.length - (r.end - r.start), start, end: start + put.length, chosen: !!choice });
+    changes.push({ id: c.id, from: r.start, to: r.end, delta: put.length - (r.end - r.start), start, end: start + put.length, chosen: !!choice });
     if (!choice) { if (!moved.has(c.id)) moved.set(c.id, { ...c, regions: [] }); moved.get(c.id).regions.push({ ...r, start, end: start + put.length }); }
     shift += put.length - (r.end - r.start);
     at = r.end;
@@ -972,7 +972,10 @@ export function resolve(result, choices = {}) {
   for (const ch of changes) if (ch.end > ch.start) sources.add(ch.start, ch.end, ch.chosen ? 'chosen' : 'conflict');
   sources.list.sort((x, y) => x.start - y.start);
   const conflicts = [...moved.values()];
-  return { ...result, text, clean: !conflicts.length, conflicts, sources: sources.list };
+  // Where each settled conflict's answer now stands (one entry per region), for the merge view: a change checkAudience
+  // lists inside an answered `audience` conflict is confirmed by that answer when its readers were shown.
+  const settled = changes.filter(ch => ch.chosen).map(ch => ({ id: ch.id, start: ch.start, end: ch.end }));
+  return { ...result, text, clean: !conflicts.length, conflicts, sources: sources.list, settled };
 }
 
 // ---------- Two ways: comparing any two versions ----------

@@ -17,7 +17,7 @@ const fromBase64 = b64 => dec.decode(Uint8Array.from(atob(b64.replace(/\s/g, '')
 export const workflowBranch = (collection, slug) => `cms/${collection}/${slug.replaceAll('%', '%25').replaceAll('/', '%2F')}`;
 
 export class SaveConflict extends Error {
-  constructor() { super('Someone else saved this page since you opened it. Copy your changes, reload, and try again.'); this.name = 'SaveConflict'; }
+  constructor() { super('Someone else saved this page since you opened it. Copy your changes, reload, and try again.'); this.name = 'SaveConflict'; this.code = 'conflict'; }
 }
 
 /**

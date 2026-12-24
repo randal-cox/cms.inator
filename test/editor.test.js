@@ -71,6 +71,35 @@ test('someone else saved first: theirs isn\'t replaced, and mine can be copied o
   const next = open(t, { storage: e.storage, text: TEXT + 'Theirs', sha: 'b2' }); assert.match(next.notice(), /saved since/); assert.match(next.body.text, /Theirs/);
 });
 
+test('someone else saved first, in the same place: the two are settled side by side', async t => {
+  const both = TEXT.replace('mood: "grey"', 'mood: "blue"').replace('Hello.', 'Hi there.').replace('title: Fog', 'title: Mist'), newer = { text: both, sha: 'b2', pr: null, mayEdit: true };
+  const clash = (more = {}, o = {}) => { const e = open(t, { newer: async () => ({ ...newer, ...more }), ...o, save: async (...a) => { e.sent.push(a); if (a[1] !== 'b2') throw new Conflict('Someone else saved this.'); return { sha: 'c3', pr: null }; } });
+    e.body.openMerge = x => { e.asked = x; return new Promise(r => { e.settle = (text, choices = {}) => { if (text !== null) e.body.text = text; for (const [k, v] of Object.entries(choices)) e.chose(k, v); r({ accepted: text !== null, text: e.body.text }); }; }); }; return e; };
+  let hook; const e_ = {}, e = clash({}, { draft: { mountEditor: (host, x) => { hook = x; e_.text = x.text; return e_; }, renderArticle: b => ({ html: b }) } }), chose = (k, v) => hook.merge.onExtraItem(k, v);
+  e.chose = chose; e.body = Object.assign(e_, { openMerge: e.body.openMerge }); e_.text = 'Goodbye.\n'; e.type('.di-lead', 'Haze');
+  await e.press('Save'); assert.match(e.notice(), /You both changed “Title”.*same place in the text.*side by side/); assert.equal(e.button('Put both together'), undefined);
+  // Left: everything is as it was, and it's offered again.
+  await e.press('Settle it side by side'); assert.equal(e.notice(), null); assert.equal(e.asked.base, 'Hello.\n'); assert.equal(e.asked.theirs, 'Hi there.\n');
+  assert.deepEqual(e.asked.extraItems.map(x => [x.id, x.choices.map(c => c.label)]), [['title', ['Yours: Haze', 'Theirs: Mist']]]);
+  e.settle(null); await tick(); assert.equal(e_.text, 'Goodbye.\n'); assert.match(e.notice(), /side by side/); assert.equal(e.sent.length, 1);
+  // Accepted: my text, their title, and the field only they changed. Saved only when I say, on top of theirs.
+  await e.press('Settle it side by side'); e_.text = 'Goodbye there.\n'; e.settle('Goodbye there.\n', { title: 'theirs' }); await tick(); await tick();
+  const all = both.replace('Hi there.', 'Goodbye there.'); assert.equal(e.api.text, all); assert.match(e.notice(), /settled, and not saved yet/); assert.equal(e.sent.length, 1); assert.equal(leaving(e), true);
+  await e.press('Undo'); assert.match(e.api.text, /title: Haze[\s\S]*mood: "grey"[\s\S]*Goodbye\.\n$/); await e.press('Save'); assert.equal(e.sent[1][1], 'a1');
+  await e.press('Settle it side by side'); e.settle('Goodbye there.\n', { title: 'mine' }); await tick(); await tick(); await e.press('Save'); assert.deepEqual(e.sent[2].slice(0, 2), [all.replace('title: Mist', 'title: Haze'), 'b2']); assert.equal(e.status(), 'Saved');
+});
+
+test('two saves aren\'t settled side by side when that could change who reads it', async t => {
+  const draft = body => ({ mountEditor: (host, x) => Object.assign(body, { text: x.text, openMerge: async () => { throw new Error('not here'); } }), renderArticle: b => ({ html: b }) }), PART = '\n{only members}\nPrivate.\n{end only}\n';
+  const offered = async (was, theirs, mine) => { const body = {}, e = open(t, { text: was, draft: draft(body), newer: async () => ({ text: theirs, sha: 'b2', pr: null, mayEdit: true }), save: async () => { throw new Conflict('Someone else saved this.'); } }); body.text = mine; await e.press('Save'); assert.ok(e.button('Copy my text')); return !!e.button('Settle it side by side'); };
+  const only = s => s.replace('title: Fog', 'title: Fog\nvisibility: members');
+  assert.equal(await offered(TEXT, TEXT.replace('Hello.', 'Hi.'), 'Bye.\n'), true);
+  assert.equal(await offered(TEXT, only(TEXT).replace('Hello.', 'Hi.'), 'Bye.\n'), false, 'they closed it'); assert.equal(await offered(only(TEXT), TEXT.replace('Hello.', 'Hi.'), 'Bye.\n'), false, 'they opened it');
+  assert.equal(await offered(only(TEXT), only(TEXT).replace('Hello.', 'Hi.'), 'Bye.\n'), true, 'one audience, the same in all three');
+  assert.equal(await offered(TEXT + PART, TEXT.replace('Hello.', 'Hi.') + PART, 'Bye.\n' + PART), true, 'the view says who reads each part');
+  assert.equal(await offered(only(TEXT) + PART, only(TEXT).replace('Hello.', 'Hi.') + PART, 'Bye.\n' + PART), false);
+});
+
 test('someone else saved first: both can go together, once looked over, or it says what clashes', async t => {
   const newer = { text: TEXT.replace('mood: "grey"', 'mood: "blue"') + '\nTheirs.\n', sha: 'b2', pr: null, mayEdit: true }; let clash = true;
   const e = open(t, { newer: async () => newer, save: async (...a) => { e.sent.push(a); if (clash) throw new Conflict('Someone else saved this.'); return { sha: 'c3', pr: null }; } });

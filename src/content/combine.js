@@ -8,19 +8,22 @@ import { readFrontMatter, readYaml, writeFrontMatter, writeYaml } from './yaml.j
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b), MOST = 4e6;
 
-/** The fields: theirs, with what I changed written in. */
-function combineFields(base, mine, theirs, data) {
+/**
+ * The fields: theirs, with what I changed written in. `take`, { name: 'mine' | 'theirs' }, settles ones we both changed: someone has chosen.
+ * Who can read the entry can't be settled that way. Gives { text, clash: [], theirs: names } or { clash: names, unsure? }.
+ */
+export function combineFields(base, mine, theirs, data = false, take = {}) {
   const read = data ? readYaml : readFrontMatter, write = data ? writeYaml : writeFrontMatter, all = [base, mine, theirs], [b, m, t] = all.map(read);
   const names = [...new Set([b, m, t].flatMap(x => x.order))], differ = (x, y, n) => x.order.includes(n) !== y.order.includes(n) || !same(x.values[n], y.values[n]);
   // What can't be read (nested values, stray lines, comments) has to be as it was on my side. Theirs is kept as it is.
   const rest = (text, x) => write(text, Object.fromEntries(x.order.filter(n => x.editable[n]).map(n => [n, undefined]))).trim();
   if ([b, m, t].some(x => x.stray || new Set(x.order).size !== x.order.length) || (rest(base, b) !== rest(mine, m) && base.trim())) return { clash: names.filter(n => differ(b, m, n)), unsure: true };
-  const changed = names.filter(n => differ(b, m, n)), clash = changed.filter(n => differ(b, t, n) && differ(m, t, n));
+  const changed = names.filter(n => differ(b, m, n)), clash = changed.filter(n => differ(b, t, n) && differ(m, t, n) && (n === 'visibility' || !['mine', 'theirs'].includes(take[n])));
   if ((differ(b, m, 'visibility') || differ(b, t, 'visibility')) && !clash.includes('visibility')) clash.push('visibility');
   if (clash.length) return { clash };
-  const changes = Object.fromEntries(changed.map(n => [n, m.values[n]]));
+  const kept = changed.filter(n => !differ(b, t, n) || take[n] !== 'theirs'), changes = Object.fromEntries(kept.map(n => [n, m.values[n]]));
   try {
-    const text = write(theirs, changes), now = read(text), wanted = n => (changed.includes(n) ? m : t);
+    const text = write(theirs, changes), now = read(text), wanted = n => (kept.includes(n) ? m : t);
     if (names.some(n => differ(now, wanted(n), n))) return { clash: changed, unsure: true };
     return { text, clash: [], theirs: names.filter(n => differ(b, t, n)) };
   } catch { return { clash: changed, unsure: true }; }

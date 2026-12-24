@@ -482,7 +482,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 196. **The activity log notes copies of what isn't public:** drafts, what only some readers get, and earlier versions that were open to more people.
     Reading isn't noted, and nor is a copy of what anyone can read on the site. The download page says so before anyone downloads. Only those who
     manage people see the log. It's a guess that Randal wants this: it records what people here do, so they may not.
-197. **draft.inator's newest is in** (6c1453a, after 0.5.0). Importing a Word file now brings its pictures too, and they're saved with the article.
+197. **draft.inator's newest is in** (bf69568, after 0.5.0). Importing a Word file now brings its pictures too, and they're saved with the article.
     Where a caption is only a guess, the writer is asked.
 198. **File → Document settings… is off for now.** Most of it is about equation numbers, and pages here don't draw equations (that needs KaTeX), so
     it would promise what readers don't get. A `document:` key somebody has written is kept as it is. When equations are drawn, pages can number
@@ -494,6 +494,12 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     change every entry it touches. Two tags for different readers can't be combined, so nothing moves from one audience to another.
 201. **The tag list points out tags that look the same,** such as "Boat" and "Boats", by plain rules: case, accents, punctuation, spaces, and English
     plurals. It never combines them itself. Saved views that ask for a combined tag come up empty; nobody's views are changed for them.
+202. **When two people change the same place, the writer can settle it side by side,** in draft.inator's merge view: theirs, yours, and what it was. Fields
+    both changed, such as the title, are listed there too. Nothing changes until they accept, nothing is saved until they save, and it can be undone.
+    Changes in different places still go together with one button (192).
+203. **It still can't settle who may read the whole article.** If either person changed that, it's refused as before (193). Inside an article, the view
+    shows who could read a passage with each choice, before the choice. It isn't offered for an article that only some may read and that has parts for
+    fewer still, because the view would call the rest of it "everyone". draft.inator has been asked for a way to name those readers.
 
 ## Still open
 

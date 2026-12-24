@@ -27,11 +27,14 @@ const isFn = v => typeof v === 'function';
  *   out; a host function wins.
  * - `export`: the formats, from EXPORT_FORMATS (default: all of them; `false` or `[]` for none). PDF needs Print.
  * - `print`: on by default; `false` leaves printing to the page (and the print stylesheet stays off).
+ * - `more`: the host's own items, after Versions…: `[{ label, run(editor) }]`, or `{ label, items: [{ label, run }] }`
+ *   for a submenu. Entries without a label and a function are left out.
  *
  * @param {object} o  mountEditor's options.
  * @returns {{ new: false|Function, open: false|Function, importFile: boolean|Function,
  *   importCitations: boolean|'disabled'|Function, save: boolean, saveVersion: boolean|Function,
- *   versions: boolean|Function, settings: boolean|Function, export: string[], print: boolean|Function }}
+ *   versions: boolean|Function, settings: boolean|Function, export: string[], print: boolean|Function,
+ *   more: Array<{ label, run } | { label, items }> }}
  */
 export function resolveFileMenu(o = {}) {
   const f = o.file && typeof o.file === 'object' ? o.file : {};
@@ -54,10 +57,16 @@ export function resolveFileMenu(o = {}) {
   if (formats === true) formats = EXPORT_FORMATS;
   if (!Array.isArray(formats)) formats = [];
   formats = EXPORT_FORMATS.filter(x => formats.includes(x) && (x !== 'pdf' || print));
+  const item = x => x && typeof x.label === 'string' && x.label && isFn(x.run);
+  const more = (Array.isArray(f.more) ? f.more : []).map(x => {
+    if (item(x)) return { label: x.label, run: x.run };
+    const items = x && typeof x.label === 'string' && x.label && Array.isArray(x.items) ? x.items.filter(item).map(y => ({ label: y.label, run: y.run })) : [];
+    return items.length ? { label: x.label, items } : null;
+  }).filter(Boolean);
   return {
     new: hostOnly('new'), open: hostOnly('open'), importFile, importCitations, save,
     saveVersion: withVersions('saveVersion'), versions: withVersions('versions'), settings: onOff('settings', true),
-    export: formats, print
+    export: formats, print, more
   };
 }
 

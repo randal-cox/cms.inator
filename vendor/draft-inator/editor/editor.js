@@ -27,6 +27,7 @@ import { findBreaks, breakChip, breakInsert, breakHTML, columnsOpen, COLUMNS_CLO
 import { resolveFileMenu, exportName, standaloneHTML } from './file-menu.js';
 import { resolveVersions, createBrowserVersions, autoVersions, versionSender, setAsideKept, troubleText, inWhere, planRestore, whenLabel, countWords } from './versions.js';
 import { createVersionsPanel } from './versions-panel.js';
+import { createMergeModel, createMergeView, MERGE_WORDS } from './merge-view.js';
 import { asSettings, describeDocument, siteLayers, readDocumentSettings, writeDocumentSettings, documentChanges, documentNames, captionSeparator } from './document.js';
 import { openDocumentSettings } from './document-dialog.js';
 import { codeFinder, codeRanges, numberDocument } from './numbering.js';
@@ -273,6 +274,11 @@ export function recoveryChoice(given, kept) {
  *   and endnotes in the preview: citation.inator's browser compiler (citation-compiler.mjs) and the site's citation
  *   cache. Without it the preview shows each work's note.
  * @param {boolean} [options.showImport]  Show the Import citations button even without an importer (disabled).
+ * @param {(text: string) => Array<object>} [options.zones]  The host's audience zones (docs/merging.md, section 3a):
+ *   merges and their audience check use them, so words never change who can read them without a person deciding.
+ * @param {(name: string) => string} [options.zoneLabel]  A zone's readers in words, for the merge view ("members only").
+ * @param {{ fetch?: Function, accepted?: Function, extraItems?: Function, onExtraItem?: Function }} [options.merge]
+ *   Merging when a Save is refused with `conflict`, or a newer version arrives (docs/editor.md, "Merging").
  * @param {object} [options.importer]  Turns on Import citations: { process, describe?, siteCache?, recordId?,
  *   onRecords? } (see src/editor/importer.js). `process` is citation.inator's processImportRequest.
  */
@@ -389,11 +395,13 @@ export function mountEditor(root, options = {}) {
       FILE.importCitations && mi('import', 'Import citations…', { extra: { disabled: FILE.importCitations === 'disabled' } }), sep(),
       FILE.save && mi('save', 'Save', { key: 'S' }), FILE.saveVersion && mi('save-version', 'Save a named version…'),
       FILE.versions && mi('versions', 'Versions…'), o.reset && mi('reset', 'Start again from the sample'), sep(),
+      ...FILE.more.map((x, i) => (x.items ? submenu(x.label, x.items.map((y, j) => mi(`more-${i}-${j}`, y.label))) : mi('more-' + i, x.label))), sep(),
       FILE.settings && mi('settings', 'Document settings…'), sep(),
       exportSub, FILE.print && mi('print', 'Print…', { key: 'P' })]],
     ['View', [arrangeSub, sep(), tidyItem, toolbarItem, grammarlyItem, sep(), mi('plain', 'Plain: just the text'), mi('proofread', 'Proofread: just the prose')]],
-    ['Insert', [cite && mi('citation', 'Citation…'), figure && mi('figure', 'Figure…'), o.math?.katex && mi('equation', 'Equation…', { key: 'M' }),
-      o.math?.katex && mi('reference', 'Cross-reference…'), sep(), mi('table', 'Table'), mi('footnote', 'Footnote'), mi('rule', 'Horizontal rule'), breakSub,
+    ['Insert', [o.math?.katex && mi('equation', 'Equation…', { key: 'M' }), figure && mi('figure', 'Figure…'), mi('table', 'Table'), sep(),
+      mi('footnote', 'Footnote'), cite && mi('citation', 'Citation…'), o.math?.katex && mi('reference', 'Cross-reference…'), sep(),
+      mi('rule', 'Horizontal rule'), breakSub,
       sep(), editItem]],
     ['Format', [mi('h1', 'Heading 1'), mi('heading', 'Heading 2'), mi('h3', 'Heading 3'), sep(),
       mi('bold', 'Bold', { key: 'B' }), mi('italic', 'Italic', { key: 'I' }), mi('strike', 'Strikethrough'), mi('sup', 'Superscript'), mi('sub', 'Subscript'), sep(),
@@ -430,9 +438,13 @@ export function mountEditor(root, options = {}) {
     el('div', { class: 'di-group' }, [ib('ul', 'Bulleted list'), ib('ol', 'Numbered list'), ib('quote', 'Quote')])
   ]);
   const insertRow = el('div', { class: 'di-toolbar di-row-insert di-blocks', role: 'toolbar', 'aria-label': 'Insert' }, [
-    el('div', { class: 'di-group' }, [cite && ib('citation', 'Citation', { show: true }), figure && ib('figure', 'Figure', { show: true }),
-      o.math?.katex && ib('equation', 'Equation', { show: true, key: 'M' }), o.math?.katex && ib('reference', 'Cross-ref', { show: true }),
-      ib('table', 'Table', { show: true }), ib('footnote', 'Footnote', { show: true }), ib('rule', 'Horizontal rule')].filter(Boolean)),
+    // Three groups (Randal): the numbered things (equation, figure, table); the things that point elsewhere (footnote,
+    // citation, cross-reference); and layout (a rule, a page break: Insert → Break has column and section breaks).
+    el('div', { class: 'di-group' }, [o.math?.katex && ib('equation', 'Equation', { show: true, key: 'M' }), figure && ib('figure', 'Figure', { show: true }),
+      ib('table', 'Table', { show: true })].filter(Boolean)),
+    el('div', { class: 'di-group' }, [ib('footnote', 'Footnote', { show: true }), cite && ib('citation', 'Citation', { show: true }),
+      o.math?.katex && ib('reference', 'Cross-ref', { show: true })].filter(Boolean)),
+    el('div', { class: 'di-group' }, [ib('rule', 'Horizontal rule'), ib('break-page', 'Page break (Insert, then Break, has column and section breaks)')]),
     el('div', { class: 'di-group' }, [editButton])
   ]);
   // Opening a file and importing citations are in File only: things done now and then, not shortcuts.
@@ -492,6 +504,12 @@ export function mountEditor(root, options = {}) {
   const doneReview = el('button', { type: 'button', class: 'di-primary di-done-review', hidden: true });
   // After cells were pasted as a table, Text (in the box by the cursor) puts back what was copied instead.
   const doneBar = el('div', { class: 'di-done', role: 'region', 'aria-label': 'Import result', hidden: true }, [doneText, el('span', { class: 'di-typed-actions' }, [doneReview, doneUndo, doneClose])]);
+  // A newer version saved elsewhere while the writer has changes of their own: offered, never forced (docs/merging.md).
+  const offerText = el('span');
+  const offerCompare = el('button', { type: 'button', class: 'di-quiet', text: 'Compare' });
+  const offerBring = el('button', { type: 'button', class: 'di-primary', text: 'Bring in their changes' });
+  const offerLater = el('button', { type: 'button', class: 'di-quiet', text: 'Not now' });
+  const offerBar = el('div', { class: 'di-done di-offer', role: 'region', 'aria-label': 'A newer version', hidden: true }, [offerText, el('span', { class: 'di-typed-actions' }, [offerCompare, offerBring, offerLater])]);
   let pastedAs = null;   // { at, inserted, original }: the table just pasted, for Text in the paste box
   const doneMode = () => {};   // the bar is for imports and files only (a paste asks in a box by the cursor)
 
@@ -508,7 +526,7 @@ export function mountEditor(root, options = {}) {
   const details = fields && el('details', { class: 'di-details' }, [el('summary', {}, [el('span', { text: 'Details' }), detailsPeek]), detailsHost]);
   // The host's own fields (options.header), where the Details panel goes, above it if both are given.
   const header = o.header && el('div', { class: 'di-host-header' }, [o.header]);
-  root.append(...[head, recover, typedBar, doneBar, header, details, toolbar, panes, status, exitPlain, dialog, nameDialog].filter(Boolean));
+  root.append(...[head, recover, typedBar, doneBar, offerBar, header, details, toolbar, panes, status, exitPlain, dialog, nameDialog].filter(Boolean));
 
   const announce = msg => { live.textContent = ''; setTimeout(() => { live.textContent = msg; }, 30); };
 
@@ -1246,6 +1264,7 @@ export function mountEditor(root, options = {}) {
   // Without o.save, Save makes a saved version only. A refused or failed Save still leaves an automatic version.
   async function doSave() {
     if ((!o.save && !VERS.on) || saving) return;
+    let refused = null;   // a conflict: the newer version is merged once Save has finished
     feed.flush();   // a host hears the last typing before the save
     const text = whole();
     if (o.save && text === base) {
@@ -1282,15 +1301,23 @@ export function mountEditor(root, options = {}) {
           const here = vstore.where === 'this browser' ? ' in this browser' : '';
           words = o.save ? `${msg || 'Saved'} · version saved${here}` : `Version saved${here}, ${hhmm(r.version.at)}`;
           nameIt.dataset.id = r.version.id; nameIt.hidden = typeof vstore.rename !== 'function';
-        } catch (e) { words = (o.save ? (msg || 'Saved') + ' · ' : '') + versionTrouble(e); }
+        } catch (e) {
+          if (!o.save && isConflict(e)) throw e;   // with versions alone, the version is the Save
+          words = (o.save ? (msg || 'Saved') + ' · ' : '') + versionTrouble(e);
+        }
       }
       saved.textContent = words; announce(saved.textContent); showSaveBlocked();
+      lastMerge = null;
     }
     catch (error) {
-      saved.textContent = 'Not saved: ' + (error?.message || error); announce(saved.textContent);
+      saved.textContent = 'Not saved: ' + (error?.message || error);
       if (VERS.on) autoVersion('save', text);   // refusing never risks the text
+      if (isConflict(error)) refused = error;
+      else if (error?.code === 'forbidden' || error?.code === 'not-found') saved.textContent = noMergeWords(error.code);
+      announce(saved.textContent);
     }
     finally { saving = false; if (saveButton) saveButton.disabled = false; }
+    if (refused) await mergeAfterRefusal(refused, text);
   }
   if (saveButton) saveButton.addEventListener('click', doSave);
 
@@ -1351,6 +1378,7 @@ export function mountEditor(root, options = {}) {
   });
   if (FILE.saveVersion === true) COMMANDS['save-version'] = () => askName({ title: 'Save a named version', action: 'Save' });
   if (FILE.versions === true) COMMANDS.versions = () => openVersions();
+  FILE.more.forEach((x, i) => { if (x.items) x.items.forEach((y, j) => { COMMANDS[`more-${i}-${j}`] = hostItem(y.run); }); else COMMANDS['more-' + i] = hostItem(x.run); });
   if (FILE.settings === true) COMMANDS.settings = () => openDocDialog();
   if (typeof FILE.importFile === 'function') COMMANDS.open = hostItem(FILE.importFile);
   if (typeof FILE.importCitations === 'function') COMMANDS.import = hostItem(FILE.importCitations);
@@ -1737,7 +1765,7 @@ export function mountEditor(root, options = {}) {
   // ---------- Versions (versions.js, versions-panel.js; docs/versions-and-save.md) ----------
   // Automatic versions after a pause, every few minutes while typing, on leaving, and around big changes; Save makes a
   // saved one; Restore keeps the current text first and is one Undo step. One add at a time, in order.
-  const BIG_CHANGES = { 'open-file': 'open-file', import: 'import', reset: 'replace' };
+  const BIG_CHANGES = { 'open-file': 'open-file', import: 'import', reset: 'replace', merge: 'merge' };
   const hhmm = iso => new Date(iso).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
   let lastWhole = '', firstChange = true, auto = null, versionsPanel = null, panelTimer = null;
   const where = () => vstore?.where || 'the store';
@@ -1761,6 +1789,7 @@ export function mountEditor(root, options = {}) {
     onElsewhere(info) {
       const m = `A newer version was saved elsewhere at ${hhmm(info.at)}: File, then Versions…, compares them.`;
       saved.textContent = m; versionsPanel?.say(m);
+      newerArrived(info);
     },
     // A version waiting in this tab was given up (refused for good, or still failing after several tries): said once.
     onGiveUp(e, entry) {
@@ -1866,12 +1895,13 @@ export function mountEditor(root, options = {}) {
   async function openVersions() {
     if (!versionsPanel) {
       versionsPanel = createVersionsPanel({
-        store: vstore, getText: whole, restore: restoreVersion, announce,
+        store: vstore, getText: whole, restore: restoreVersion, announce, undoChanges: undoVersionChanges,
         rename: v => askName({ title: 'Rename this version', action: 'Rename', value: v.name || '', job: { id: v.id } }),
         onClose: () => { root.classList.remove('di-versions-open'); source.focus(); }
       });
       panes.append(versionsPanel.element);
     }
+    if (mergeView?.isOpen) { mergeView.say('Finish or leave the merge first.'); return; }
     root.classList.add('di-versions-open');
     if (root.classList.contains('di-plain')) setPlain(false);
     await versionsPanel.open();
@@ -1887,6 +1917,159 @@ export function mountEditor(root, options = {}) {
     vstore.subscribe?.(info => { sender.heard(info); if (versionsPanel?.isOpen) versionsPanel.refresh(); });
     if (kept && kept.text !== given) autoVersion('recovered', kept.text);
   }
+
+  // ---------- Merging (merge.js, merge-view.js; docs/merging.md) ----------
+  // Three ways in: a Save refused with `conflict`; a newer version heard through `subscribe` while the writer has
+  // changes of their own (offered); and Undo this version's changes in the Versions panel. Each opens the merge view
+  // in the preview's place. The writer's text stays as it is until Accept, which replaces it as one Undo step (with a
+  // version just before and just after, reason `merge`). A clean merge is shown too, collapsed, for one click.
+  let mergeView = null, mergeCtx = null, lastMerge = null, remergeTimer = null, offered = null;
+  const isConflict = e => e?.code === 'conflict' || e?.name === 'SaveConflict';
+  const keptWhere = () => (VERS.on ? ` A version of it is kept ${inWhere(where())}.` : o.storageKey ? ' The recovery copy in this browser has it.' : '');
+  function noMergeWords(code, message) {
+    if (code === 'forbidden') return 'This entry can’t be saved here any more: you no longer have access. Your text is kept.' + keptWhere();
+    if (code === 'not-found') return 'This entry can’t be saved here any more: it was deleted or moved. Your text is kept.' + keptWhere();
+    return `This can’t be merged here${message ? ': ' + String(message).replace(/[.!?]$/, '') : ''}. Your text is kept.` + keptWhere();
+  }
+  function noMerge(code, message) {
+    if (o.storageKey) keepDraft(whole());
+    saved.textContent = noMergeWords(code, message); announce(saved.textContent);
+  }
+  const versionLabel = v => (v ? `the version saved ${v.at ? 'at ' + hhmm(v.at) : 'since'}${v.actor?.name ? ' by ' + v.actor.name : ''}` : 'the newer version');
+  const hostExtras = (trigger, extra) => {
+    if (Array.isArray(extra)) return extra;
+    try { const x = o.merge?.extraItems?.({ trigger, editor: api }); return Array.isArray(x) ? x : []; } catch { return []; }
+  };
+  const REVERT_WORDS = { mine: 'Now', theirs: 'Before that version', base: 'That version', keepMine: 'Keep it as it is now', takeTheirs: 'Put back what was before',
+    keepBoth: 'Keep both', keepBase: 'Keep that version’s words', minePlace: 'Where it is now', theirPlace: 'Where it was before', bothPlaces: 'Both places' };
+
+  /** Open the merge view. ctx: { trigger: 'save' | 'newer' | 'revert' | 'host', base, theirs, title, intro, version, extraItems, done }. */
+  function openMergeView(ctx, previous = null) {
+    feed.flush();
+    if (versionsPanel?.isOpen) versionsPanel.close();
+    if (root.classList.contains('di-plain')) setPlain(false);
+    offerBar.hidden = true;
+    mergeView?.element.remove();
+    mergeCtx = ctx;
+    const model = createMergeModel({ base: ctx.base, mine: whole(), theirs: ctx.theirs, zones: o.zones, extraItems: ctx.extraItems, previous });
+    mergeView = createMergeView({
+      model, title: ctx.title, intro: ctx.intro, words: ctx.trigger === 'revert' ? REVERT_WORDS : MERGE_WORDS, zoneLabel: o.zoneLabel,
+      acceptLabel: ctx.trigger === 'revert' ? 'Undo its changes' : 'Accept the merge',
+      onExtraItem: (id, choice) => o.merge?.onExtraItem?.(id, choice, mergeApi),
+      onAccept: text => acceptMerge(text),
+      onLeave: () => leaveMerge()
+    });
+    panes.append(mergeView.element);
+    root.classList.add('di-merge-open');
+    mergeView.open();
+  }
+  function closeMergeView() {
+    clearTimeout(remergeTimer);
+    mergeView?.close();
+    root.classList.remove('di-merge-open');
+  }
+  function leaveMerge() {
+    const ctx = mergeCtx;
+    closeMergeView(); mergeCtx = null;
+    saved.textContent = ctx?.trigger === 'save' ? 'Not saved: the merge was left. Your text is as it was; Save again to merge.' : 'The merge was left: your text is as it was.';
+    announce(saved.textContent); source.focus();
+    ctx?.done?.({ accepted: false, text: whole() });
+  }
+  async function acceptMerge(text) {
+    const ctx = mergeCtx, model = mergeView.model, before = whole();
+    // A host checks the final text too (docs/merging.md, section 3a); the view's gate already did, with confirmations.
+    if (text !== before) replaceAs('merge', 0, source.value.length, load(text));
+    closeMergeView(); mergeCtx = null;
+    source.focus();
+    const changedText = text !== before;
+    saved.textContent = (ctx.trigger === 'revert' ? 'That version’s changes are undone' : 'Merged') + (changedText ? ' · Undo puts back your text as it was' : ' · your text didn’t change');
+    announce(saved.textContent);
+    if (ctx.version && VERS.on && ctx.trigger !== 'revert') sender.adopt(ctx.version, ctx.theirs);
+    if (ctx.trigger === 'save' || ctx.trigger === 'newer') {
+      if (ctx.trigger === 'save') base = ctx.theirs;   // the next Save is against the version just merged
+      try { o.merge?.accepted?.({ trigger: ctx.trigger, text, base: ctx.base, theirs: ctx.theirs, version: ctx.version || null }); } catch (e) { console.error('draft.inator: merge.accepted failed', e); }
+    }
+    ctx.done?.({ accepted: true, text });
+    if (ctx.trigger === 'save') { lastMerge = model; await doSave(); }
+  }
+  // The writer's text, or theirs, changed while the view is open: merged again, decisions carried over where the
+  // conflict is unchanged; one whose conflict changed is asked again, with a note.
+  function remerge(message) {
+    if (!mergeView?.isOpen || !mergeCtx) return;
+    const next = createMergeModel({ base: mergeCtx.base, mine: whole(), theirs: mergeCtx.theirs, zones: o.zones, extraItems: mergeView.model.extras(), previous: mergeView.model });
+    mergeView.setModel(next, message);
+  }
+  async function mergeAfterRefusal(error, text) {
+    let got = null;
+    try {
+      if (typeof o.merge?.fetch === 'function') got = await o.merge.fetch({ reason: 'save', error, base, text, editor: api });
+      else if (error?.newer?.id && vstore) {
+        got = { base: latest.text ?? base, theirs: (await vstore.read(error.newer.id)).text, version: error.newer };
+      } else return;   // nothing to merge with: the message stands
+    } catch (e) {
+      if (e?.code === 'forbidden' || e?.code === 'not-found') noMerge(e.code);
+      else { saved.textContent = `Not saved, and the newer version couldn’t be read: ${e?.message || e}. Your text is kept.` + keptWhere(); announce(saved.textContent); }
+      return;
+    }
+    if (!got || typeof got.theirs !== 'string') { noMerge(got?.code, got?.message); return; }
+    const version = got.version || error?.newer || null;
+    openMergeView({
+      trigger: 'save', base: typeof got.base === 'string' ? got.base : base, theirs: got.theirs, version, extraItems: hostExtras('save', got.extraItems),
+      title: `Merge: your text and ${got.label || versionLabel(version)}`,
+      intro: (lastMerge ? 'Someone saved again while you merged, so your Save was refused once more. Only what changed since comes back. ' : 'Your Save was refused: a newer version was saved since you opened this. ') +
+        'Bring in its changes, then Accept the merge: Save runs again.'
+    }, lastMerge);
+  }
+  // A newer version heard through `subscribe` (another tab, person, or the host), not this window's text.
+  async function newerArrived(info) {
+    if (!info?.id) return;
+    let theirs;
+    try { theirs = (await vstore.read(info.id)).text; } catch { return; }
+    if (mergeView?.isOpen && mergeCtx && (mergeCtx.trigger === 'newer' || (mergeCtx.trigger === 'save' && !o.merge?.fetch))) {
+      mergeCtx.theirs = theirs; mergeCtx.version = info;
+      remerge(`${info.actor?.name || 'Someone'} saved again: merged again, keeping your decisions where nothing changed.`);
+      return;
+    }
+    if (mergeView?.isOpen) return;
+    let got = { base, theirs, version: info };
+    if (typeof o.merge?.fetch === 'function') {
+      try { got = await o.merge.fetch({ reason: 'newer', version: info, base, text: whole(), editor: api }); } catch { return; }
+      if (!got || typeof got.theirs !== 'string') return;
+    }
+    const mergeBase = typeof got.base === 'string' ? got.base : base;
+    if (whole() === mergeBase || whole() === got.theirs) return;   // no changes of the writer's own to merge with
+    offered = { info, base: mergeBase, theirs: got.theirs, label: got.label, extraItems: got.extraItems };
+    offerText.textContent = `${info.actor?.name || 'Someone'} saved a newer version${info.at ? ' at ' + hhmm(info.at) : ''}, and you have changes of your own.`;
+    offerCompare.hidden = FILE.versions !== true;
+    offerBar.hidden = false;
+    announce(offerText.textContent + ' Bring in their changes, or not now.');
+  }
+  offerBring.addEventListener('click', () => {
+    const x = offered;
+    if (!x) return;
+    offered = null;
+    openMergeView({
+      trigger: 'newer', base: x.base, theirs: x.theirs, version: x.info, extraItems: hostExtras('newer', x.extraItems),
+      title: `Merge: your text and ${x.label || versionLabel(x.info)}`,
+      intro: 'A newer version was saved while you were writing. Bring in its changes, or leave the merge to keep your text as it is.'
+    });
+  });
+  offerLater.addEventListener('click', () => { offerBar.hidden = true; offered = null; source.focus(); });
+  offerCompare.addEventListener('click', async () => { const x = offered; if (!x) return; await openVersions(); versionsPanel?.show(x.info.id); });
+  // Undo one version's changes (the Versions panel): revert(before, after, current) is merge3(after, current, before).
+  function undoVersionChanges({ info, before, after }) {
+    openMergeView({
+      trigger: 'revert', base: after, theirs: before, version: info, extraItems: hostExtras('revert'),
+      title: `Undo the changes of the version of ${whenLabel(info.at)}`,
+      intro: 'This takes out what that version changed and keeps everything written since. Where something written since touches the same words, you decide.'
+    });
+  }
+  // For a host: view.updateExtraItem, while the view is open.
+  const mergeApi = {
+    get isOpen() { return !!mergeView?.isOpen; },
+    updateExtraItem(id, patch) { return mergeView?.isOpen ? mergeView.updateExtraItem(id, patch) : false; },
+    leave() { if (mergeView?.isOpen) leaveMerge(); }
+  };
 
   // ---------- Start ----------
   let timer;
@@ -1905,6 +2088,7 @@ export function mountEditor(root, options = {}) {
       }
     }
     if (auto) versionsChanged(before);
+    if (mergeView?.isOpen) { clearTimeout(remergeTimer); remergeTimer = setTimeout(() => remerge('Your text changed: merged again, keeping your decisions where nothing changed.'), 600); }
     renderSoon(); clearTimeout(editTimer); editTimer = setTimeout(updateEditButton, 120); checkTypedSoon(); showSaveBlocked();
     if (!o.storageKey) return;
     clearTimeout(timer);
@@ -2003,6 +2187,18 @@ export function mountEditor(root, options = {}) {
     get documentSettings() { return docSettings(); },
     /** Open File → Document settings… (when the editor's own dialog is on). */
     openDocumentSettings() { if (FILE.settings === true) openDocDialog(); else if (typeof FILE.settings === 'function') hostItem(FILE.settings)(); },
+    /**
+     * Open the merge view on a newer text of your own (cms.inator: its draft branch moved on): `base` (default: the
+     * text as loaded or last saved), `theirs`, and optionally `label`, `extraItems`. Resolves when the writer accepts
+     * ({ accepted: true, text }) or leaves ({ accepted: false }). Nothing is saved: call your own save after.
+     */
+    openMerge({ base: from, theirs, label, extraItems } = {}) {
+      if (typeof theirs !== 'string') throw new TypeError('openMerge({ theirs }): theirs must be a string.');
+      return new Promise(done => openMergeView({ trigger: 'host', base: typeof from === 'string' ? from : base, theirs, extraItems: hostExtras('host', extraItems), done,
+        title: `Merge: your text and ${label || 'the newer version'}`, intro: 'Bring in the newer version’s changes, or leave the merge to keep your text as it is.' }));
+    },
+    /** The merge view, while open: { isOpen, updateExtraItem(id, { chosen, resolved, summary }), leave() }. */
+    get mergeView() { return mergeApi; },
     /** The versions store (the host's, or this browser's, with clear()), or null when versions are off. */
     get versions() { return vstore; },
     /** Open the Versions panel (when versions are on and the host hasn't its own Versions page). */

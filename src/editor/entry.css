@@ -24,6 +24,7 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 .di-editor .cms-slug input { max-width: 28rem; font: .85rem/1.4 var(--di-mono); }
 .cms-text.di-editor { flex: 1 1 34rem; min-height: 34rem; border-width: 1px; border-color: var(--di-line); }
 .cms-text.cms-read { display: block; overflow: auto; padding: 1.25rem 1.5rem; box-sizing: border-box; }
+.cms-text.di-merge-open { flex-basis: min(58rem, 92vh); height: min(58rem, 92vh); }   /* two versions and the choices between them need the room */
 .cms-text:empty { display: none; }
 .cms-notes { padding: .5rem .9rem; border-bottom: 1px solid var(--di-line); font-size: .9rem; } .cms-notes summary { cursor: pointer; font-weight: 600; }
 .cms-notes ul { list-style: none; margin: .4rem 0; padding: 0; } .cms-notes li { padding: .4rem 0 .4rem .8rem; border-left: 3px solid var(--di-accent); margin: .4rem 0; } .cms-notes time { color: var(--di-muted); font-size: .8rem; } .cms-notes li p { margin: .15rem 0 0; white-space: pre-wrap; }

@@ -458,6 +458,7 @@ export const RETRY = Object.freeze({ tries: 6, waits: Object.freeze([5_000, 15_0
  *   said by `onPause` instead). A final refusal on a first send is thrown to the caller, which says it.
  * - `forbidden`: automatic versions stop for the rest of the sitting (`paused`); Save's versions are still tried, and
  *   one that succeeds ends the pause. `onPause(error)` is called once.
+ * - `adopt(info, text)`: a merge with a version was accepted: it becomes `latest`.
  * - `heard(info)`: a version added elsewhere (the store's `subscribe`). If its text is the text this window has (the
  *   newest version's, or what's in the pane now), as when a body-only host adds a version for its own details, it
  *   becomes `latest`. Otherwise it is another branch: `onElsewhere(info)` is called and `latest` stays.
@@ -610,6 +611,13 @@ export function versionSender({ store, getText = () => null, sitting = () => nul
         try { onElsewhere(info); } catch { /* as above */ }
         return false;
       });
+    },
+    /**
+     * The text now descends from this version (a merge with it was accepted): it becomes the newest this window
+     * knows, so the next version names it as `base`.
+     */
+    adopt(info, text) {
+      return enqueue(async () => { if (info?.id) setLatest(info, text); });
     },
     /** Wait for every add asked for so far. */
     settled: () => tail,
