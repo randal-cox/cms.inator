@@ -51,7 +51,7 @@ test('only people who may manage people can, and there is always one left', asyn
   const { site, ids, as } = await withPeople(), ada = await as('ada'), cleo = await as('cleo');
   assert.equal((await cleo.get('/account/people')).status, 403);
   assert.equal((await cleo.post('/account/people', { person: ids.cleo, group: 'admins', on: '1' })).status, 403);
-  assert.equal((await ada.post('/account/people', { person: ids.ada, group: 'admins', on: '' })).status, 409);
+  assert.equal((await ada.post('/account/people', { person: ids.ada, group: 'admins', on: '', sure: '1' })).status, 409);
   await site.people.setGrant({ actor: null, person: ids.cleo, group: 'admins', on: true });
   const both = await Promise.allSettled([ids.ada, ids.cleo].map(person => site.people.setGrant({ actor: null, person, group: 'admins', on: false })));
   assert.deepEqual(both.map(r => r.status).sort(), ['fulfilled', 'rejected']);

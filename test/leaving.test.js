@@ -62,7 +62,7 @@ test('removing someone: signed out at once, and nothing about them is kept', asy
 
 test('an admin who gave out roles can leave, and the roles stay', async () => {
   const { site, as: { ada, cleo }, ids } = await start('ada', 'cleo');
-  await ada.post('/account/people', { person: ids.cleo, group: 'admins', on: '1' }); await ada.post('/account/people', { person: ids.nora, group: 'members', on: '1' });
+  await ada.post('/account/people', { person: ids.cleo, group: 'admins', on: '1', sure: '1' }); await ada.post('/account/people', { person: ids.nora, group: 'members', on: '1' });
   assert.match((await ada.get('/account/close')).text, /can&#39;t be undone|can't be undone/);
   assert.equal((await ada.post('/account/close')).status, 400);
   assert.equal((await ada.post('/account/close', { sure: '1' })).to, '/account/closed');

@@ -101,7 +101,7 @@ export function mountEntry(root, o) {
   const saveButton = mayEdit && el('button', { type: 'button', class: 'di-primary' }, 'Save');
   const heading = el('h1', { class: 'cms-kind', tabindex: '-1' });
   const showHeading = () => heading.replaceChildren(...(slug ? [o.collection.one, el('span', { class: 'di-sr' }, `: ${titled()}`)] : [`New ${o.collection.one.toLowerCase()}`]));
-  const bar = el('header', { class: 'cms-bar' }, el('a', { href: '/cms/' }, 'All content'), heading, prLink, status, saveButton);
+  const bar = el('header', { class: 'cms-bar' }, el('a', { href: o.collection.part === 'roles' ? '/cms/roles' : o.collection.part === 'settings' ? '/cms/' : `/cms/content/${encodeURIComponent(o.collection.name)}` }, o.collection.part === 'settings' ? 'Dashboard' : o.collection.label), heading, prLink, status, saveButton);
   // Notes go with the draft, and are for the people working on it.
   const notes = el('details', { class: 'cms-notes', hidden: true }), noteList = el('ul'), noteBox = el('textarea', { rows: 2, id: 'cms-note', maxlength: 2000 });
   const noteButton = el('button', { type: 'button' }, 'Add note'), noteForm = el('div', { class: 'cms-note-form' }, el('label', { for: 'cms-note' }, 'A note for the others working on this'), noteBox, noteButton);
@@ -220,7 +220,7 @@ export function mountEntry(root, o) {
   // The moves this person may make with it, as the server said. It asks itself again when one is pressed.
   const MOVES = { submit: 'Send for review', approve: 'Approve', return: 'Back to draft', publish: 'Publish', discard: 'Discard draft', unpublish: 'Take off the site', republish: 'Put back on the site', rename: 'Change address…', combine: 'Combine with another…', trash: 'Move to trash', untrash: 'Take out of the trash' }, MORE = ['unpublish', 'rename', 'combine', 'trash'], CHECKED = ['submit', 'approve', 'publish'];
   const DONE = { submit: 'Sent for review', approve: 'Approved', return: 'Sent back to draft', publish: 'Published', discard: 'Draft discarded', unpublish: 'Taken off the site', republish: 'Back on the site', untrash: 'Out of the trash' };
-  const ASKS = { discard: 'Set this draft aside? The site stays as it is.', unpublish: 'Take this off the site? You can put it back whenever you like.', trash: 'Move this to the trash? It comes off the site, and keeps its history. You can take it out again.' };
+  const ASKS = { discard: o.onSite === null ? 'Throw this draft away? It has never been on the site, so there\'s nothing left of it here. If you may want the words again, download a copy first.' : 'Set this draft aside? The site stays as it is.', unpublish: 'Take this off the site? You can put it back whenever you like.', trash: 'Move this to the trash? It comes off the site, and keeps its history. You can take it out again.' };
   const moves = el('span', { class: 'cms-moves' });
   let actions = o.actions ?? [];
   function showMoves() {
@@ -228,7 +228,7 @@ export function mountEntry(root, o) {
     const button = a => {
       const b = el('button', { type: 'button', class: a === 'publish' ? 'cms-publish' : null }, MOVES[a]);
       if (a === 'return' && o.mayNote) { b.addEventListener('click', () => askWhy(b)); return b; }
-      b.addEventListener('click', () => { const menu = b.closest('details'); if (menu) menu.open = false; if (a === 'rename' || a === 'combine') location.href = `/cms/${a}/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`; else if (ASKS[a]) { ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => back(b)]); [...notice.querySelectorAll('button')].at(-1).focus(); } else if (CHECKED.includes(a)) checked(a, b); else move(a); });
+      b.addEventListener('click', () => { const menu = b.closest('details'); if (menu) menu.open = false; if (a === 'rename' || a === 'combine') location.href = `/cms/${a}/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`; else if (ASKS[a]) { if (o.uses && ['trash', 'unpublish'].includes(a)) usedFirst(a, b); else { ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => back(b)]); [...notice.querySelectorAll('button')].at(-1).focus(); } } else if (CHECKED.includes(a)) checked(a, b); else move(a); });
       return b;
     };
     const more = list.filter(a => MORE.includes(a));
@@ -237,6 +237,23 @@ export function mountEntry(root, o) {
     const menu = (more.length || copy || take) && el('details', { class: 'cms-more' }, el('summary', {}, 'More'), el('div', {}, ...(copy ? [copy] : []), ...(take ? [take] : []), ...more.map(button)));
     if (menu) menu.addEventListener('keydown', e => { if (e.key === 'Escape' && menu.open) { e.preventDefault(); menu.open = false; menu.querySelector('summary').focus(); } });
     moves.replaceChildren(...(o.address ? [el('a', { href: o.address }, 'View')] : []), ...list.filter(a => !MORE.includes(a)).map(button), ...(menu ? [menu] : []));
+  }
+  /** Taking it off the site: say first what would point at nothing. Not knowing is no reason to stop. */
+  async function usedFirst(a, b) {
+    if (checking) return; checking = true; say('Looking for what uses it…');
+    const found = (await o.uses().catch(() => [])).filter(u => u.onSite); checking = false; say('Not done yet');
+    ask(ASKS[a], [MOVES[a], () => move(a)], ['Cancel', () => back(b)]);
+    if (found.length) notice.firstChild.after(el('p', { id: 'cms-found' }, `${found.length === 1 ? 'One thing' : `${found.length} things`} on the site ${found.length === 1 ? 'uses' : 'use'} it, and would show nothing there, or a link that goes nowhere:`), usedList(found.slice(0, 10)));
+    const no = [...notice.querySelectorAll('button')].at(-1); if (found.length) no.setAttribute('aria-describedby', 'cms-found'); no.focus();
+  }
+  const usedList = list => el('ul', {}, ...list.map(u => el('li', {}, el('a', { href: `/cms/edit/${encodeURIComponent(u.collection)}/${encodeURIComponent(u.slug)}` }, u.title), ` ${u.how.join(', ')}`)));
+  if (o.uses && slug) {
+    const said = el('div', {}), used = el('details', { class: 'cms-access cms-uses' }, el('summary', {}, 'What uses this'), said); let asked = false;
+    used.addEventListener('toggle', async () => {
+      if (!used.open || asked) return; asked = true; said.replaceChildren(el('p', { role: 'status' }, 'Looking…'));
+      try { const found = await o.uses(); said.replaceChildren(found.length ? usedList(found) : el('p', {}, 'Nothing you can open names it or links to it.')); } catch (e) { asked = false; said.replaceChildren(el('p', { role: 'alert' }, e.message)); }
+    });
+    asides.append(used);
   }
   /** Before others see it: save, and point out what looks unfinished. It's the writer's call, and a check that fails is no reason to wait. */
   let checking = false;

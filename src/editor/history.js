@@ -36,7 +36,7 @@ try {
   const whoBox = !history.deleted && collection.kind !== 'data' && el('input', { type: 'checkbox' }), tools = el('fieldset', {}, el('legend', {}, 'Compare with'), choice('before', 'the version before'), choice('now', history.deleted ? 'now, when it\'s gone' : 'the current version')), sourceLabel = el('label', {}, sourceBox, ' Show the file itself');
   if (whoBox) whoBox.addEventListener('change', () => { who = whoBox.checked; draw(); });
   const restore = history.mayEdit && el('button', { type: 'button', class: 'h-restore', on: offerBack }, 'Restore this version');
-  root.replaceChildren(el('header', {}, el('a', { href: '/cms/' }, 'All content'), el('h1', {}, 'History of ', history.deleted ? title : el('a', { href: editAt }, title)),
+  root.replaceChildren(el('header', {}, el('a', { href: collection.part === 'roles' ? '/cms/roles' : collection.part === 'settings' ? '/cms/' : `/cms/content/${encodeURIComponent(name)}` }, collection.part === 'settings' ? 'Dashboard' : collection.label), el('h1', {}, 'History of ', history.deleted ? title : el('a', { href: editAt }, title)),
       history.deleted && el('p', { class: 'h-gone' }, `${history.deleted.by} deleted this on GitHub on ${day(history.deleted.at)}. ${history.mayEdit ? 'To bring it back, choose a version and restore it. It comes back as a draft, so it isn\'t on the site until someone publishes it.' : ''}`)),
     el('div', { class: 'h-body' }, el('nav', { 'aria-label': 'Versions' }, list),
       el('div', {}, el('div', { class: 'h-tools' }, tools, sourceLabel, whoBox && el('label', {}, whoBox, ' Show who added what'), restore), status, shown)));
@@ -125,4 +125,4 @@ try {
   }
   document.title = `History of ${title}`;
   if (versions.length) draw(); else status.textContent = 'No versions yet.';
-} catch (e) { root.replaceChildren(el('p', { role: 'alert' }, e.message + ' ', el('a', { href: '/cms/' }, 'All content'))); }
+} catch (e) { root.replaceChildren(el('p', { role: 'alert' }, e.message + ' ', el('a', { href: '/cms/' }, 'Dashboard'))); }

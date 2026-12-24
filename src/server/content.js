@@ -10,6 +10,7 @@ import { buildSite, inTrash, standing } from '../site/build.js';
 import { BUILT_IN, SERIES, menuItem } from '../content/menu.js';
 import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddress, picturesIn, sizeIn, TYPES } from '../content/pictures.js';
 import { tangled } from '../content/tangled.js';
+import { byWords, flat } from '../content/words.js';
 import { countWords } from '../../vendor/draft-inator/editor/words.js';
 import { alike } from '../content/alike.js';
 import { replaceInEntry, wrongWords } from '../content/replace.js';
@@ -237,12 +238,15 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       const e = entries.find(x => x.collection === of && x.slug === slug), v = e?.entry.values;
       return { label: String(e && mayOpen(me, { site, ...e }) ? v.title ?? v.name ?? slug : slug), onSite: !!e && standing(e.entry, clock()) === 'published' && visibilityOf(e.entry).kind === 'public' };
     };
+    // A page can ask to be in the menu, but a menu written out in the settings is the whole menu.
+    const written_ = entries.find(e => e.collection.part === 'settings' && Array.isArray(e.entry.values.menu))?.entry.values.menu.map(x => menuItem(x)?.to);
+    const unlisted = e => (written_ && e.collection.part !== 'settings' && e.entry.values.menu === true && e.collection.fields.some(f => f.name === 'menu' && f.widget === 'boolean') && !written_.includes(e.collection.address?.replaceAll('{slug}', e.slug)) ? ['It asks to be in the menu, but the menu is written out in the site\'s settings. Add it there.'] : []);
     return e => {
       const { versions, problem } = versionsOf(groups, e.collection, e.slug, e.entry), told = passagesOf(e.entry).problem;
       const one = (entry, address) => findUnfinished({ collection: e.collection, entry, named, render, works: cite ? null : works, ...(files && address && { place: placesIn({ files, groups, origin, address, mayRead: p => groups.mayRead(p, me.granted) }) }) });
       if (problem || !versions.length) return [...(problem ? [`This can't go on the site: ${problem}.`] : []), ...(told ? [] : one(e.entry, null))];
       // What some readers get may have a mistake that others never see.
-      return [...new Set(versions.flatMap(v => one({ ...e.entry, body: textFor(e.entry.body, v.sees) }, v.address)))];
+      return [...new Set([...unlisted(e), ...versions.flatMap(v => one({ ...e.entry, body: textFor(e.entry.body, v.sees) }, v.address))])];
     };
   }
   const onSite = async () => (await current()).map(e => ({ collection: e.of, slug: e.slug, text: e.text })).filter(e => site.pathOf(e.collection, e.slug)).map(e => ({ ...e, entry: readEntry(e.collection, e.text) }));
@@ -486,7 +490,47 @@ export function createContent({ site, groups, repository, index, builtAt = null,
         not.push({ title, why: !known ? 'something went wrong, so it may or may not have been changed. Open it to see.' : e instanceof SaveConflict ? 'someone changed it since you opened this page. Look again first.' : e.message });
       }
     }
-    return { done, not };
+    const called = tagging && (await list(me)).find(e => site.collection(e.collection).part === 'tags' && e.slug === tag), name_ = called ? String(called.values.title ?? called.values.name ?? tag) : tag;
+    return { did: { unpublish: 'Taken off the site', republish: 'Put back on the site', trash: 'Moved to the trash', untrash: 'Taken out of the trash', tag: `“${name_}” added`, untag: `“${name_}” removed` }[action], done, not };
+  }
+
+  /** The few fields a list can change in one go, of something on the site that this person may publish: { entry, title, fields }. */
+  async function quick(me, name, slug) {
+    const at = locate(name, slug), entry = await open(me, name, slug), { values, unreadable } = readEntry(at.of, entry.text);
+    if (!['unpublish', 'republish'].some(a => entry.actions.includes(a))) throw new Refused(entry.draft ? 'It has a draft waiting. Publish or discard that first.' : 'You can\'t publish changes to this.', 409);
+    const lead = at.of.fields.find(f => ['title', 'name'].includes(f.name)), kind = at.of.tagged && at.of.fields.find(f => f.name === at.of.tagged), fields = [];
+    if (lead && !unreadable.includes(lead.name)) fields.push({ name: lead.name, label: lead.label ?? 'Title', value: values[lead.name] });
+    if (at.of.fields.some(f => f.name === at.of.dates) && !unreadable.includes(at.of.dates)) fields.push({ name: at.of.dates, label: at.of.fields.find(f => f.name === at.of.dates).label ?? 'Date', value: values[at.of.dates], date: true });
+    if (kind?.collection && !unreadable.includes(kind.name)) fields.push({ name: kind.name, label: kind.label ?? 'Tags', value: values[kind.name], choices: (await list(me)).filter(e => e.collection === kind.collection && !e.trashed).map(e => ({ slug: e.slug, title: String(e.values.title ?? e.values.name ?? e.slug) })).sort((a, b) => byWords(a.title, b.title)) });
+    return { entry, title: String(values[lead?.name] ?? slug), fields };
+  }
+  /** Change them and publish. `sent`: { sha, get, getAll }. Tags this person wasn't offered stay as they are. */
+  async function quickly(me, name, slug, sent) {
+    const at = locate(name, slug), { entry, fields } = await quick(me, name, slug), changes = {};
+    if (String(sent.get('sha')) !== entry.sha) throw new SaveConflict();
+    for (const f of fields) {
+      const old = [].concat(f.value ?? []).map(String);
+      if (f.choices) { const offered = new Set(f.choices.map(c => c.slug)), picked = sent.getAll(f.name).map(String).filter(t => offered.has(t)), next = [...old.filter(t => !offered.has(t) || picked.includes(t)), ...picked.filter(t => !old.includes(t))]; if (next.join('\n') !== old.join('\n')) changes[f.name] = next.length ? next : undefined; continue; }
+      const v = String(sent.get(f.name) ?? '').trim(); if (!v) throw new Refused(`${f.label} can't be empty.`);
+      if (f.date && v !== old[0] && !isDay(v)) throw new Refused(`${f.label} has to be a day, such as 2027-01-31.`);
+      if (v !== (old[0] ?? '')) changes[f.name] = v;
+    }
+    if (!Object.keys(changes).length) return;
+    try { await publishWith(me, at, entry, changes); } catch (e) { if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
+    await noted(me, 'publish', name, slug);
+  }
+  const isDay = v => /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+
+  /** What names or links to an entry, of what this person may open: [{ collection, slug, title, how }]. Asked before it's taken off the site. */
+  async function uses(me, name, slug) {
+    const at = locate(name, slug), all = (await list(me)).filter(e => !e.trashed && !(e.collection === name && e.slug === slug)), self = await open(me, name, slug), to = at.of.address?.replaceAll('{slug}', slug), out = [];
+    const links = to && new RegExp(`(?<![\\w/-])(?:[\\w.-]*)?${to.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\/$/, '')}(?![\\w-])`);
+    for (const e of all) {
+      const c = site.collection(e.collection), how = c.fields.filter(f => f.widget === 'relation' && f.collection === name && [].concat(e.values[f.name] ?? []).map(String).includes(slug)).map(f => f.label ?? f.name);
+      if (links && links.test(e.text)) how.push(c.part === 'settings' ? 'In the menu or settings' : 'A link in it');
+      if (how.length) out.push({ collection: e.collection, slug: e.slug, title: String(e.values.title ?? e.values.name ?? (c.part === 'settings' ? c.label : e.slug)), how, onSite: e.onSite === 'published' });
+    }
+    return { uses: out.sort((a, b) => byWords(a.title, b.title)), sha: self.sha };
   }
 
   /** This person's own page: { title, address, edit }, or null. */
@@ -496,6 +540,23 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       const e = await open(me, c.name, me.person.entry), v = fieldsOf(c, e.text);
       return { title: String(v.title ?? v.name ?? e.slug), address: e.address, edit: e.mayEdit && me.may.includes('open-drafts') ? `/cms/edit/${c.name}/${e.slug}` : null };
     } catch (e) { if (e instanceof Refused) return null; throw e; }
+  }
+
+  /** The people's pages an account can be linked to: [{ slug, title }], or null if this site has none. For someone who manages people. */
+  async function bylines(me) {
+    const c = site.people && site.collection(site.people); if (!c || !me.may.includes('manage-people')) return null;
+    return (await current(x => x === c)).map(e => ({ e, entry: readEntry(c, e.text) })).filter(({ entry }) => !inTrash(entry)).map(({ e, entry }) => ({ slug: e.slug, title: String(entry.values.title ?? entry.values.name ?? e.slug) })).sort((a, b) => byWords(a.title, b.title));
+  }
+  /** Make and publish a page with just this name on it, for a new writer's account. Gives its short name. */
+  async function newByline(me, name) {
+    const c = site.people && site.collection(site.people), called = c?.fields.find(f => ['name', 'title'].includes(f.name))?.name;
+    if (!called || !me.may.includes('manage-people') || !me.may.includes('publish') || !mayStart(me, c)) throw new Refused('You can\'t make pages for people here. Ask someone who can publish.', 403);
+    const base = flat(name).replace(/['.]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, ''); if (!base) throw new Refused('Their name has no letters an address can use. Make their page yourself, then choose it here.');
+    const there = new Set([...(await current(x => x === c)).map(e => e.slug.toLowerCase()), ...(await repository.drafts()).filter(d => d.collection === c.name).map(d => d.slug.toLowerCase())]);
+    let slug = base; for (let n = 2; there.has(slug) || !site.pathOf(c, slug); n++) { if (n > 50) throw new Refused('There\'s no free address like that. Make their page yourself, then choose it here.'); slug = `${base}-${n}`; }
+    const text = withFields(c, c.kind === 'data' ? '' : '---\n---\n', { [called]: String(name).trim() }), { sha } = await save(me, c.name, slug, { text, sha: null });
+    await act(me, c.name, slug, { action: 'publish', sha });
+    return slug;
   }
 
   /** An entry that was deleted on GitHub, judged by its last text, or null. Only for people who look after others' entries. */
@@ -655,9 +716,10 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     if (before.length && !before.every(v => mayOpen(me, v))) throw new Refused('There\'s no such entry.', 404);
     if (before.length && !before.every(v => mayEdit(me, v))) throw new Refused('You can\'t edit this entry. Ask one of its authors or a curator.', 403);
     if (!before.length) {
+      if (restore === undefined && !NEW_NAME.test(slug)) throw new Refused('An address has small letters, numbers, and single hyphens.');
       if (!at.of.create && restore === undefined) throw new Refused(`New entries can't be added to ${at.of.label}.`, 403);
       if (reserved(at.of, slug)) throw taken(slug);
-      if ((await index()).some(x => x.collection === name && x.slug !== slug && x.slug.toLowerCase() === slug.toLowerCase())) throw new Refused('Another entry has that address, in other capitals. Choose another.', 409);
+      if ((await current(c => c === at.of)).some(x => x.slug !== slug && x.slug.toLowerCase() === slug.toLowerCase())) throw new Refused('Another entry has that address, in other capitals. Choose another.', 409);
       if (restore === undefined && !mayStart(me, at.of) && !(site.people === at.of.name && me.person.entry === slug)) throw new Refused(`You can't add new entries to ${at.of.label}. Ask an editor.`, 403);
       if (!mayEdit(me, after)) throw new Refused('Add yourself to the authors, so you can go on editing this. If you can\'t find yourself there, ask an admin to link your account to your page.', 403);
     }
@@ -796,7 +858,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
 
   /** The entries this person may open, with their fields and text: the published ones, and drafts of new ones. */
   async function list(me, work = waiting()) {
-    const [published, drafts, said, asked, approved] = await Promise.all([current(), work, notes?.latest(), suggestions?.counts(), activity?.approved()]), out = [];
+    const [published, drafts, said, asked, approved, under] = await Promise.all([current(), work, notes?.latest(), suggestions?.counts(), activity?.approved(), activity?.under(me.person.id)]), out = [];
     for (const d of drafts) if (d.pr?.stage === 'ready' && d.text !== null) d.pr = stageNow(d.pr, approved?.get(`${d.collection}/${d.slug}`), await blobSha(d.text));
     const add = (name, slug, text, pr, isNew = false, { sha, built } = {}) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
@@ -805,7 +867,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       const all = [at, ...(isNew ? [] : drafts.filter(d => d.collection === name && d.slug === slug).map(d => d.text !== null && { ...at, entry: readEntry(collection, d.text) }))], may = who => all.every(v => v && mayEdit(who, v));
       if (!all.every(v => v && mayOpen(me, v))) pr = null;   // that there's a draft isn't theirs to know
       const address = standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null;
-      out.push({ collection: name, slug, values: at.entry.values, date: at.entry.values[collection.dates] ?? null, tags: collection.tagged ? [].concat(at.entry.values[collection.tagged] ?? []).map(String) : [], visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), late: !isNew && !!collection.address && isLate(at.entry, builtAt, clock()), draft: pr ?? null, mine: may({ ...me, may: me.may.filter(p => p !== 'edit-others') }), mayEdit: may(me), trashed: !isNew && inTrash(at.entry), address, soon: isNew || !collection.address || built === text ? null : nextBuild(collection, at.entry, built), ...(sha && { sha }), note: (pr && may(me) && said?.get(`${name}/${slug}`)) || null, text });
+      out.push({ collection: name, slug, values: at.entry.values, date: at.entry.values[collection.dates] ?? null, tags: collection.tagged ? [].concat(at.entry.values[collection.tagged] ?? []).map(String) : [], visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), late: !isNew && !!collection.address && isLate(at.entry, builtAt, clock()), draft: pr ?? null, working: !!pr && !!under?.has(`${name}/${slug}`), mine: may({ ...me, may: me.may.filter(p => p !== 'edit-others') }), mayEdit: may(me), trashed: !isNew && inTrash(at.entry), address, soon: isNew || !collection.address || built === text ? null : nextBuild(collection, at.entry, built), ...(sha && { sha }), note: (pr && may(me) && said?.get(`${name}/${slug}`)) || null, text });
       if (out.at(-1).soon === 'on') out.at(-1).address = null;
     };
     // A draft of something on the site is searched too, by those who may open it.
@@ -848,5 +910,5 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     return { me: { person: me.person, may: me.may }, notes: !!notes, versions: !!kept, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft, ...told(p) })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address, part, dates }) => ({ name, label, one, kind, fields, create, address, part, dates, preview: !!render && previewable({ name, address }) })) };
   }
-  return { suggest, decline, suggested, withdraw, open, renaming, combining, replacing, replaceAll, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, ownList, ownVersion, ownAdd, ownChange, list, reach, describe, collections };
+  return { quick, quickly, uses, suggest, decline, suggested, withdraw, open, renaming, combining, replacing, replaceAll, removePictures, byline, bylines, newByline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, ownList, ownVersion, ownAdd, ownChange, list, reach, describe, collections };
 }

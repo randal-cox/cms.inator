@@ -192,6 +192,6 @@ test('what\'s published shows in the CMS at once, before the site is built with 
   for (const q of ['/cms/content/articles', '/cms/', '/cms/calendar', '/cms/all?q=brand+new', '/you/contributing/']) assert.match(await page(q), /Brand new piece/, q);
   assert.match(await page('/cms/content/articles?q=brand+new'), /On the site at its next build/);
   const pick = async q => /name="pick" value="([^"]+)"/.exec(await page(q))[1], at = '/cms/content/articles?q=night+ferry'; await b.send(at, { form: { action: 'trash', pick: await pick(at) } });
-  assert.match(await page('/cms/content/articles?status=trash'), /Night ferry/); assert.match((await b.send(at + '&status=trash', { form: { action: 'untrash', pick: await pick(at + '&status=trash') } })).text, /Done/, 'a second change from a fresh page isn\'t refused');
+  assert.match(await page('/cms/content/articles?status=trash'), /Night ferry/); assert.match((await b.send(at + '&status=trash', { form: { action: 'untrash', pick: await pick(at + '&status=trash') } })).text, /Taken out of the trash:/, 'a second change from a fresh page isn\'t refused');
   hub.calls.length = 0; await page('/cms/'); assert.ok(hub.calls.length < 8, `${hub.calls.length} calls to GitHub for the dashboard`);
 });

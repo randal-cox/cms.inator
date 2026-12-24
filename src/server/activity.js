@@ -20,6 +20,11 @@ export function createActivity({ db, now = Date.now }) {
       return (await q(`SELECT DISTINCT actor FROM content_log WHERE collection = ?1 AND slug = ?2 AND action IN ('start', 'submit')
         AND id >= (SELECT coalesce(max(id), 0) FROM content_log WHERE collection = ?1 AND slug = ?2 AND action = 'start')`, collection, slug).all()).results.map(r => r.actor);
     },
+    /** The drafts this person started, or asked for a review of: a Set of "collection/slug". Each still has to be asked whether it's a draft. */
+    async under(person) {
+      return new Set((await q(`SELECT DISTINCT l.collection, l.slug FROM content_log l WHERE l.actor = ? AND l.action IN ('start', 'submit')
+        AND l.id >= (SELECT coalesce(max(id), 0) FROM content_log WHERE collection = l.collection AND slug = l.slug AND action = 'start')`, person).all()).results.map(r => `${r.collection}/${r.slug}`));
+    },
     /** Which version of each entry was last approved here: Map of "collection/slug" to its revision. */
     async approved() {
       return new Map((await q(`SELECT collection, slug, revision FROM content_log WHERE id IN (SELECT max(id) FROM content_log WHERE action = 'approve' AND revision IS NOT NULL GROUP BY collection, slug)`).all()).results.map(r => [`${r.collection}/${r.slug}`, r.revision]));

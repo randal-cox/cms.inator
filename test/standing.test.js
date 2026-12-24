@@ -24,7 +24,7 @@ test('someone can be taken out of a role that\'s gone, so they aren\'t back in i
   await site.db.prepare("INSERT INTO grants (person_id, group_id, granted_at) VALUES (?, 'old-role', 1)").bind(mia).run();
   assert.match((await ada.get('/account/people')).text, /Still in "old-role"/);
   assert.equal((await ada.post('/account/people', { person: mia, group: 'old-role', on: '1' })).status, 404);
-  assert.equal((await ada.post('/account/people', { person: mia, group: 'old-role', on: '' })).to, '/account/people');
+  assert.equal((await ada.post('/account/people', { person: mia, group: 'old-role', on: '' })).status, 303);
   assert.ok(!(await ada.get('/account/people')).text.includes('old-role'));
 });
 
@@ -32,7 +32,7 @@ test('an admin who has never signed in doesn\'t count as someone to take over', 
   const { site, as: { ada }, id } = await start('ada'), me = await id('ada');
   for (const p of await site.people.list()) if (p.id !== me && p.granted.includes('admins')) await site.people.remove({ actor: me, person: p.id });
   await ada.post('/account/people', { name: 'Typo', email: 'cleo@exmaple.org', group: 'admins' });
-  assert.equal((await ada.post('/account/close', { sure: '1' })).status, 409); assert.equal((await ada.post('/account/people', { person: me, group: 'admins', on: '' })).status, 409);
+  assert.equal((await ada.post('/account/close', { sure: '1' })).status, 409); assert.equal((await ada.post('/account/people', { person: me, group: 'admins', on: '', sure: '1' })).status, 409);
   await newBrowser(site).signIn('cleo@exmaple.org'); assert.equal((await ada.post('/account/close', { sure: '1' })).to, '/account/closed');
 });
 

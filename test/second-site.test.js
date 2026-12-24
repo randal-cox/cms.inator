@@ -45,7 +45,7 @@ test('a writer starts an essay, an editor publishes it, and it gets today\'s dat
 
 test('tagging several uses the site\'s own field', async () => {
   const { sha } = await api(dov, '/cms/api/entry/essays/on-waiting');
-  assert.match((await dov.post('/cms/content/essays', new URLSearchParams([['action', 'tag'], ['tag', 'houses'], ['pick', `${sha} on-waiting`]]))).text, /Done:<\/strong> On waiting/);
+  assert.match((await dov.post('/cms/content/essays', new URLSearchParams([['action', 'tag'], ['tag', 'houses'], ['pick', `${sha} on-waiting`]]))).text, /added:<\/strong> On waiting/);
   assert.match(site.hub.file('src/essays/on-waiting.md'), /^topics: \[time, houses\]$/m); assert.doesNotMatch(site.hub.file('src/essays/on-waiting.md'), /^tags:/m);
 });
 

@@ -147,10 +147,12 @@ test('saving from another site is refused; so is saving with no name', async () 
 });
 
 test('only admins say whose page is whose, and a page has one owner', async () => {
-  const { as, ids } = await start();
+  const { as, ids, hub } = await start();
   assert.equal((await as.colin.post('/account/people', { person: ids.colin, entry: 'ada' })).status, 403);
   assert.equal((await as.ada.post('/account/people', { person: ids.mia, entry: 'colin' })).status, 409);
-  assert.equal((await as.ada.post('/account/people', { person: ids.mia, entry: 'mia' })).status, 303);
+  assert.equal((await as.ada.post('/account/people', { person: ids.mia, entry: 'nobody' })).status, 400, 'a page that isn\'t there');
+  assert.equal((await as.ada.post('/account/people', { person: ids.mia, entry: ':new' })).status, 403, 'nor may someone who can\'t publish make one');
+  hub.push({ 'content/people/mia.yml': 'name: Mia\n' }); assert.equal((await as.ada.post('/account/people', { person: ids.mia, entry: 'mia' })).status, 303);
   assert.equal((await as.mia.whoami()).person.entry, 'mia');
 });
 

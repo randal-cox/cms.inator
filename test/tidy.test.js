@@ -129,7 +129,7 @@ test('one change to several entries, each asked about on its own', async () => {
   assert.ok(!(await out.get('/articles/small-lights/')).text.includes('Unseen words'), 'a draft is never published this way');
   await cleo.several('articles', 'untag', ['night-ferry'], { tag: 'maps' });
   assert.ok(!(await out.get('/tags/maps/')).text.includes('/articles/night-ferry/"'));
-  assert.match((await cleo.several('articles', 'trash', ['night-ferry', 'reading-the-tide'])).text, /2 done/);
+  assert.match((await cleo.several('articles', 'trash', ['night-ferry', 'reading-the-tide'])).text, /Moved to the trash, 2 of them:/);
   assert.equal((await out.get(PAGE)).status, 404);
   assert.match((await wren.several('articles', 'unpublish', ['the-lamp-room'])).text, /you can&#39;t publish|you can't publish/);
   assert.equal((await out.get('/articles/the-lamp-room/')).status, 200);

@@ -8,7 +8,7 @@
    serves the built site. Every page request goes through the gate here; a host must not serve gated files any other way
    (on Workers that means run_worker_first). */
 import { canonicalPath } from '../content/groups.js';
-import { blobSha, SaveConflict } from './github.js';
+import { SaveConflict } from './github.js';
 import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
 import { createActivity } from './activity.js';
@@ -16,7 +16,8 @@ import { COPY_CSP, exportPage } from './export.js';
 import { calendarPage, monthOf } from './calendar.js';
 import { contentPage } from './list-page.js';
 import { MAX_AT_ONCE } from './content.js';
-import { askOf } from './listing.js';
+import { askOf, titleOf } from './listing.js';
+import { queueOf, quickPage, reviewPage } from './review-page.js';
 import { createViews } from './views.js';
 import { createKept } from './kept.js';
 import * as pages from './pages.js';
@@ -34,6 +35,9 @@ export const PUBLIC_CSP = "default-src 'none'; script-src 'self'; style-src 'sel
  * `mayAsk(request)`: whether this visitor may ask for another code yet, where the host can count.
  * `visitorOf(request, email)`: a mark for this visitor asking about this address, that can't be turned back into either.
  */
+/** What the People page sends as a byline when the page is still to be made. No address can have a colon in it. */
+export const NEW_PAGE = ':new';
+
 export function createApp({ origin, groups, db, mailer, providers = [], assets, content = null, now = Date.now, publicPolicy = PUBLIC_CSP, mayAsk = null, visitorOf = null }) {
   const site = new URL(origin), local = ['localhost', '127.0.0.1'].includes(site.hostname);
   if (site.origin !== origin) throw new Error('`origin` must be only the site\'s address, such as https://example.org.');
@@ -72,7 +76,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       return respond(pages.signInPage({ providers, to: back, error, closed }), status);
     };
     const codePage = async (error, status) => respond(pages.codePage({ error, email: await signIn.sentTo(flow) }), status);
-    const peoplePage = async (error, status) => respond(admin.peoplePage({ me, collections: content?.collections(me) ?? [], people: await people.list(), groups, error }), status);
+    const peoplePage = async (error, status, form = null) => respond(admin.peoplePage({ me, collections: content?.collections(me) ?? [], people: await people.list(), groups, error, bylines: await content?.bylines(me) ?? null, did: Object.fromEntries(['did', 'who', 'group'].map(k => [k, form ? '' : url.searchParams.get(k) ?? ''])), form, origin }), status);
     const personPage = async (id, error, status) => {
       const who = await people.get(id); if (!who) return notFound();
       return respond(admin.personPage({ me, collections: content?.collections(me) ?? [], groups, who, entries: content ? await content.reach(me, who) : [], error }), status);
@@ -145,12 +149,30 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       if (path === '/account/people') {
         if (!me.may.includes('manage-people')) return forbidden(me);
         try {
-          if (form.has('email')) await people.add({ actor: me.person.id, email: form.get('email'), name: form.get('name'), group: String(form.get('group') ?? '') });
-          else if (form.has('entry')) await people.setEntry({ actor: me.person.id, person: String(form.get('person')), entry: form.get('entry') });
-          else await people.setGrant({ actor: me.person.id, person: String(form.get('person')), group: String(form.get('group')), on: !!form.get('on') });
-          return redirect('/account/people');
+          const actor = me.person.id, group = String(form.get('group') ?? ''), said = (did, who, more = {}) => redirect('/account/people?' + new URLSearchParams({ did, who, ...more }));
+          let who = String(form.get('person') ?? ''), entry = form.has('entry') ? String(form.get('entry') ?? '').trim() : null;
+          if (entry !== null && entry !== NEW_PAGE && entry && entry !== (await people.get(who))?.person.entry && !(await content?.bylines(me) ?? []).some(b => b.slug === entry)) throw new Refused('There\'s no such page. Choose one from the list, or make a new one.');
+          if (form.has('email')) {
+            who = await people.add({ actor, email: form.get('email'), name: form.get('name'), group });
+            // They're here by now, so a page that can't be made mustn't say they aren't.
+            try { if (entry) await people.setEntry({ actor, person: who, entry: entry === NEW_PAGE ? await content.newByline(me, form.get('name')) : entry }); }
+            catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) console.error('cms.inator: someone was added, but not their page:', e?.message); return peoplePage(`They're added, but without a byline. ${e instanceof Refused ? e.message : 'Their page couldn\'t be made.'} Try again beside their name.`, e.status ?? 500); }
+            return said('add', who);
+          }
+          if (entry !== null) {
+            const was = await people.get(who); if (!was) throw new Refused('There\'s no such person.', 404);
+            if (entry === NEW_PAGE && !was.person.name) throw new Refused('They haven\'t given a name yet, so their page can\'t be made.');
+            await people.setEntry({ actor, person: who, entry: entry === NEW_PAGE ? await content.newByline(me, was.person.name) : entry }); return said('byline', who);
+          }
+          // Two changes one click shouldn't make: letting someone run the whole site, and giving that up.
+          const runs = groups.permissions([group]).includes('manage-people'), on = !!form.get('on'), leaves = !on && who === actor && !groups.permissions(me.granted.filter(g => g !== group)).includes('manage-people');
+          if (!form.get('sure') && (on ? runs : leaves)) {
+            const them = await people.get(who); if (them && groups.get(group)) return respond(admin.surePage({ me, collections: content?.collections(me) ?? [], groups, them, group: groups.get(group), on }));
+          }
+          await people.setGrant({ actor, person: who, group, on });
+          return leaves ? redirect('/you/roles/') : said(on ? 'in' : 'out', who, { group });
         }
-        catch (e) { if (!(e instanceof Refused)) throw e; return peoplePage(e.message, e.status); }
+        catch (e) { if (!(e instanceof Refused)) throw e; return peoplePage(e.message, e.status, form.has('email') ? form : null); }
       }
       return notFound();
     }
@@ -195,7 +217,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
   async function api(request, path) {
     const json = (body, status = 200) => respond(JSON.stringify(body), status, 'application/json; charset=utf-8');
     if (path !== '/cms/api/site' && !path.startsWith('/cms/api/entry/')) return json({ error: 'There\'s nothing at this address.' }, 404);
-    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|credit|check|act|note|suggest|decline|version\/([0-9a-f]{40})))?$/.exec(path);
+    const m = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)(?:\/(history|credit|check|uses|act|note|suggest|decline|version\/([0-9a-f]{40})))?$/.exec(path);
     const own = /^\/cms\/api\/entry\/([^/]+)\/([^/]+)\/kept(?:\/([0-9a-f-]{36}))?$/.exec(path);
     if (!m && !own && path !== '/cms/api/site') return json({ error: 'There\'s nothing at this address.' }, 404);
     const me = await people.whoami(cookies(request)[SESSION]);
@@ -234,6 +256,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     } catch (e) { if (e instanceof Refused) return notFound(); throw e; }
   }
 
+  const changedOf = (entries, of, slug) => { const e = slug && of && entries.find(e => e.collection === of.name && e.slug === slug && e.onSite !== null); return e ? `“${titleOf(e)}” is saved.` : ''; };
+
   /** The CMS's pages: the list of entries, and the editor, which is drawn in the browser. */
   async function cms(request, path) {
     const me = await people.whoami(cookies(request)[SESSION]);
@@ -259,13 +283,15 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       catch (e) { if (!(e instanceof Refused)) throw e; return respond(pages.noticePage('Not saved', e.message, { href: to, text: 'Back to the list' }), e.status); }
     }
     if (of || path === '/cms/all') {
-      const ask = askOf(url.searchParams); let result = null, error = null;
-      if (sent) try { result = await content.several(me, of.name, { action: String(sent.get('action') ?? ''), tag: String(sent.get('tag') ?? ''), picks: sent.getAll('pick').map(p => { const [sha, slug] = String(p).split(/ (.*)/s); return { sha, slug }; }) }); }
-      catch (e) { if (!(e instanceof Refused)) throw e; error = e.message; }
+      const ask = askOf(url.searchParams); let result = null, error = null, kept = null;
+      if (sent) {
+        const asked = { action: String(sent.get('action') ?? ''), tag: String(sent.get('tag') ?? ''), picks: sent.getAll('pick').map(p => { const [sha, slug] = String(p).split(/ (.*)/s); return { sha, slug }; }) };
+        try { result = await content.several(me, of.name, asked); delete ask.all; }
+        catch (e) { if (!(e instanceof Refused)) throw e; error = e.message; kept = { ...asked, slugs: asked.picks.map(p => p.slug) }; }
+      }
       const entries = await content.list(me);
-      if (of) for (const e of entries) if (e.collection === of.name && e.onSite !== null) e.sha = await blobSha(e.text);
-      return respond(contentPage(await shown({ of, entries, result, error, ask, gone: of && ask.status === 'trash' ? await content.deleted(me, of.name) : [], views: await views.list(me.person.id),
-        saved: { yes: 'Saved. It\'s at the top of this list from now on.', no: 'The view is deleted. What was in it isn\'t touched.' }[url.searchParams.get('kept')] ?? '',
+      return respond(contentPage(await shown({ of, entries, result, error, sent: kept, ask, gone: of && ask.status === 'trash' ? await content.deleted(me, of.name) : [], views: await views.list(me.person.id),
+        saved: { yes: 'Saved. It\'s at the top of this list from now on.', no: 'The view is deleted. What was in it isn\'t touched.' }[url.searchParams.get('kept')] ?? changedOf(entries, of, url.searchParams.get('changed')),
         ...(ask.problem && { problems: new Map((await content.unfinished(me)).map(e => [`${e.collection}/${e.slug}`, e.found])) }) })), error ? 400 : 200);
     }
     if (path === '/cms/replace') {
@@ -275,6 +301,27 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       if (sent) did = await tried(() => content.replaceAll(me, asked, sent.getAll('pick').map(p => { const [sha, id] = String(p).split(/ (.*)/s); return { sha, id }; })));
       if (asked.find || asked.put) { const said = error; found = await tried(() => content.replacing(me, asked)); error = said ?? error; }
       return respond(admin.replacePage({ me, collections, groups, asked, found, did, error, most: MAX_AT_ONCE }), status);
+    }
+    const waits = /^\/cms\/review(?:\/([^/]+)\/([^/]+))?$/.exec(path);
+    if (waits) {
+      const entries = await content.list(me), queue = queueOf(me, entries), [, name, slug] = waits, now = name ? queue.find(e => e.collection === name && e.slug === slug) : queue[0], next = queue[queue.indexOf(now) + 1] ?? queue.find(e => e !== now);
+      const show = async (error = null, status = 200) => respond(reviewPage({ me, collections, groups, entries, queue, now: now ?? null, seen: now ? await content.open(me, now.collection, now.slug) : null, did: url.searchParams.get('did'), was: url.searchParams.get('was'), error, note: String(sent?.get('note') ?? '') }), status);
+      if (name && !now) return sent ? respond(pages.noticePage('Not waiting any more', 'Someone has dealt with this since you opened it.', { href: '/cms/review', text: 'See what\'s waiting' }), 409) : redirect('/cms/review');
+      if (!sent) return show();
+      const action = String(sent.get('action')); if (!now || !['approve', 'return', 'publish'].includes(action)) return show('Choose what to do with it.', 400);
+      try { if (action === 'publish' && String(sent.get('note') ?? '').trim()) throw new Refused('A note goes with approving something or sending it back. Clear it to publish.'); await content.act(me, name, slug, { action, sha: String(sent.get('sha')), ...(action !== 'publish' && { note: String(sent.get('note') ?? '') }) }); }
+      catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) throw e; return show(e instanceof SaveConflict ? 'Someone saved this since you opened it. What\'s below is how it is now, so read it again first.' : e.message, e.status ?? 409); }
+      return redirect(`/cms/review${next ? `/${next.collection}/${encodeURIComponent(next.slug)}` : ''}?${new URLSearchParams({ did: action, was: `${name}/${slug}` })}`);
+    }
+    const quick = /^\/cms\/quick\/([^/]+)\/([^/]+)$/.exec(path);
+    if (quick) {
+      const [, name, slug] = quick, back = { href: `/cms/content/${name}`, text: 'Back to the list' };
+      let error = null, status = 200;
+      try {
+        if (sent) try { await content.quickly(me, name, slug, sent); return redirect(`/cms/content/${name}?changed=${encodeURIComponent(slug)}`); }
+        catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) throw e; error = e instanceof SaveConflict ? 'Someone changed this since you opened it. Look again, then save.' : e.message; status = e.status ?? 409; }
+        return respond(quickPage({ me, collections, groups, ...await content.quick(me, name, slug), error, sent: status === 400 ? sent : null }), status);
+      } catch (e) { if (!(e instanceof Refused)) throw e; return e.status === 404 ? notFound() : respond(pages.noticePage('Not now', e.message, back), e.status); }
     }
     if (path === '/cms/calendar') return respond(calendarPage(await shown({ month: monthOf(url.searchParams.get('month'), now()) })));
     if (path === '/cms/to-fix') return respond(admin.toFixPage({ me, collections, groups, list: await content.unfinished(me) }));
@@ -350,8 +397,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (content && path.startsWith('/cms/api/')) return api(request, path);
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
-    if (content && request.method === 'POST' && /^\/cms\/((media|views|replace)$|(content|rename|combine)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
-    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|combine|preview|export)\/.*|\/(roles|activity|media|to-fix|replace|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && request.method === 'POST' && /^\/cms\/((media|views|replace)$|(content|rename|combine|review|quick)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
+    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|combine|preview|export|review|quick)\/.*|\/(roles|review|activity|media|to-fix|replace|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);
