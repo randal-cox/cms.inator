@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { folderAssets, simulateSite } from '../src/sim/site.js';
+import { titleOf } from '../src/server/listing.js';
 import { readSite, sourceFiles } from './read-site.js';
 
 const same = (a, b) => (a === undefined || b === undefined ? a === b : Buffer.from(a).equals(Buffer.from(b)));
@@ -25,8 +26,9 @@ export async function startSite(root, { origin, keep = false, statics = 'site', 
   const admin = groups.list.find(g => groups.permissions([g.id]).includes('manage-people')), bylines = entries.filter(e => e.collection.name === settings.people), who = [];
   for (const g of [admin, ...groups.list.filter(g => g !== admin)]) {
     const email = `${g.id}@example.org`, id = await site.people.personWithEmail(email);
-    await site.people.rename(id, `Someone in ${g.label}`); await site.people.setGrant({ actor: null, person: id, group: g.id, on: true });
-    if (g === admin && bylines.length === 1) await site.people.setEntry({ actor: null, person: id, entry: bylines[0].slug });
+    const own = g === admin && bylines.length === 1 ? bylines[0] : null;
+    await site.people.rename(id, own ? titleOf({ slug: own.slug, values: own.entry.values }) : `Someone in ${g.label}`); await site.people.setGrant({ actor: null, person: id, group: g.id, on: true });
+    if (own) await site.people.setEntry({ actor: null, person: id, entry: own.slug });
     who.push([email, g.label]);
   }
   if (!keep) return { ...site, who };

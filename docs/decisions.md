@@ -599,6 +599,9 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     draft" in the editor, which writers use for their own.
 253. **After "Use it", a suggestion shows how the sentence now reads,** since the text may be out of sight and the editor can't be told to go to a place in it.
 
+254. **A new site's dashboard says where to start:** its name and menu, a first article, the other people, and what each role may do. Only whoever can manage
+    people sees it, and it goes once two articles are published. On your own computer, the admin has the name the site was made with.
+
 ## Still open
 
 

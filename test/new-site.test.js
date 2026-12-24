@@ -65,7 +65,9 @@ const publish = (b, p, sha) => b.post(`/cms/api/entry/${p}/act`, undefined, { fo
 
 test('its CMS works: the admin edits and publishes, and by default the files stay as they were', async t => {
   const { root, read } = make(t), site = await startSite(root, { origin: ORIGIN }), b = newBrowser(site), was = read('content/articles/hello.md');
-  assert.deepEqual(site.who[0], ['admins@example.org', 'Admins']); await b.signIn('admins@example.org'); assert.equal((await b.get('/')).status, 200); assert.equal((await b.get('/cms/')).status, 200);
+  assert.deepEqual(site.who[0], ['admins@example.org', 'Admins']); await b.signIn('admins@example.org'); assert.equal((await b.get('/')).status, 200);
+  const first = (await b.get('/cms/')).text; assert.match(first, /<h1>Hello, Zoë/); assert.match(first, /Getting started/); assert.match(first, /href="\/cms\/edit\/settings\/site">Set the site&#39;s name/);
+  const w = newBrowser(site); await w.signIn('writers@example.org'); assert.doesNotMatch((await w.get('/cms/')).text, /Getting started/);
   const sha = await saveAs(b, 'articles/hello', x => x.replace('title: Hello', 'title: Good morning')), r = await publish(b, 'articles/hello', sha); assert.equal(r.status, 200, r.text);
   assert.match((await b.get('/articles/hello/')).text, /Good morning/); assert.equal(read('content/articles/hello.md'), was);
 });
@@ -79,7 +81,7 @@ test('with --keep, what\'s published is written to the files, but never over a c
 });
 
 test('serve answers on this computer, and says who can sign in', async t => {
-  const { root } = make(t), port = 40000 + Math.floor(Math.random() * 20000), p = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.resolve('tools/cli.js'), 'serve', '--no-open', '--port', String(port)], { cwd: root }); t.after(() => p.kill());
+  const { root } = make(t), port = 40000 + Math.floor(Math.random() * 20000), p = spawn(process.execPath, [path.resolve('tools/cli.js'), 'serve', '--no-open'], { cwd: root, env: { ...process.env, PORT: String(port) } }); t.after(() => p.kill());
   const said = await new Promise((done, fail) => { let s = ''; p.stdout.on('data', d => { s += d; if (s.includes('Ctrl+C')) done(s); }); p.stderr.on('data', d => { s += d; }); p.on('exit', () => fail(new Error(s))); });
-  assert.match(said, /admins@example\.org {2}Admins/); assert.match(said, /Nothing done here is kept/); assert.equal((await fetch(`http://localhost:${port}/`)).status, 200);
+  assert.match(said, /admins@example\.org {2}Admins/); assert.doesNotMatch(said, /Warning/); assert.match(said, /Nothing done here is kept/); assert.equal((await fetch(`http://localhost:${port}/`)).status, 200);
 });

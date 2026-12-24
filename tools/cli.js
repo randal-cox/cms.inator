@@ -7,7 +7,6 @@ import { codeowners } from '../src/content/codeowners.js';
 import { findLeaks, isText, unread } from '../src/content/leaks.js';
 import { listFiles, readSite } from './read-site.js';
 import { typed, writeNewSite } from './new-site.js';
-import { startSite } from './serve-site.js';
 import { listen } from '../scripts/listen.js';
 import { importWordpress } from './import-wordpress.js';
 import { firstAdmin } from './first-admin.js';
@@ -55,6 +54,13 @@ Without --write, a command fails if its file is out of date. --root <folder> say
 /** What the build copies from here into a site: where to, and from where. The first is for readers, the rest for the CMS. */
 const SHIPPED = [['theme', 'src/site/public'], ['cms/app/editor', 'src/editor'], ['cms/app/content', 'src/content'], ['cms/app/draft', 'vendor/draft-inator']];
 
+/** The simulator, only when it's wanted. Its database is Node's own SQLite, which Node warns is an experiment each time. That says nothing about the site. */
+async function simulator() {
+  const shown = process.listeners('warning'); process.removeAllListeners('warning');
+  process.on('warning', w => { if (w.name !== 'ExperimentalWarning') shown.forEach(show => show.call(process, w)); });
+  return import('./serve-site.js');
+}
+
 export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = {}) {
   const args = [...argv], take = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
   const root = path.resolve(take('--root') ?? '.'), origin = take('--origin'), renderer = take('--render'), extra = take('--static'), server = take('--server'), uploads = take('--uploads'), addresses = take('--addresses'), role = take('--role'), title = take('--title'), by = take('--by'), repo = take('--repo'), port = take('--port'), write = args.includes('--write'), listed = args.includes('--checklist'), [command, folder, ...more_] = args.filter(a => !['--write', '--checklist', '--keep', '--no-open', '--drafts'].includes(a));
@@ -76,8 +82,8 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       log(`✓ Made ${title.trim()}: ${files.size} files in ${folder}. Now, to look at it:\n  cd ${typed(folder)}\n  node ${typed(path.relative(fs.realpathSync(made), fileURLToPath(new URL('./cli.js', import.meta.url))))} serve`); return 0;
     }
     if (command === 'serve') {
-      const at = port === null ? 4330 : Number(port), keep = args.includes('--keep'); if (!Number.isInteger(at) || at < 1 || at > 65535) throw new Error('--port is a number, such as 4331.');
-      return startSite(root, { origin: `http://localhost:${at}`, keep, log, ...(extra && { statics: extra }), ...(renderer && { render: renderer }) }).then(site => { listen(site, { port: at, open: !args.includes('--no-open'), busy: `Port ${at} is in use. Try --port ${at + 1}.`, say: url => log(`✓ ${url}\n\nSign in as any of these. The code is at ${url}sim/mail\n${site.who.map(([email, label]) => `  ${email}  ${label}`).join('\n')}\n\n${keep ? 'What you publish is written to this site\'s files. Drafts, people, and roles given here are gone when you stop.' : 'Nothing done here is kept. To have what you publish written to this site\'s files, add --keep.'}\nPress Ctrl+C to stop.`) }); return 0; }).catch(e => finish([e.message]));
+      const at = Number(port ?? (process.env.PORT || 4330)), keep = args.includes('--keep'); if (!Number.isInteger(at) || at < 1 || at > 65535) throw new Error('--port is a number, such as 4331.');
+      return simulator().then(({ startSite }) => startSite(root, { origin: `http://localhost:${at}`, keep, log, ...(extra && { statics: extra }), ...(renderer && { render: renderer }) })).then(site => { listen(site, { port: at, open: !args.includes('--no-open'), busy: `Port ${at} is in use. Try --port ${at + 1}.`, say: url => log(`✓ ${url}\n\nSign in as any of these. The code is at ${url}sim/mail\n${site.who.map(([email, label]) => `  ${email}  ${label}`).join('\n')}\n\n${keep ? 'What you publish is written to this site\'s files. Drafts, people, and roles given here are gone when you stop.' : 'Nothing done here is kept. To have what you publish written to this site\'s files, add --keep.'}\nPress Ctrl+C to stop.`) }); return 0; }).catch(e => finish([e.message]));
     }
     if (command === 'ready') return finish([...(readSite(root).site.repository.owner === 'example' ? ['The CMS config\'s backend still has an example repository. Put the site\'s own there, as owner/name.'] : []), ...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
     const { site, groups, entries, skipped } = readSite(root), whole = () => entries.map(e => ({ ...e, text: fs.readFileSync(path.join(root, e.path), 'utf8') }));
