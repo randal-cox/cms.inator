@@ -38,6 +38,8 @@ export function simulatorPages({ mail, providers, hub = null }) {
   const respond = (body, status = 200) => new Response(String(body), { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
   return async request => {
     const url = new URL(request.url);
+    // As on the site itself: another site's form can't press the buttons in here.
+    if (request.method === 'POST' && request.headers.get('origin') !== url.origin) return respond(page('Not allowed', html`<p>That request didn't come from this site.</p>`), 403);
     if (url.pathname === '/sim/mail') return respond(page('Simulated mailbox', html`<p>Codes the site has "sent", newest first. <a href="/account/code">Back to entering the code</a></p>
 ${mail.sent.length ? html`<ul class="plain">${mail.sent.toReversed().map(m => html`<li><strong>${m.code.slice(0, 4)} ${m.code.slice(4)}</strong> to ${m.to}</li>`)}</ul>` : html`<p>Nothing yet.</p>`}
 <h2>Other emails</h2>${mail.notices.length ? mail.notices.toReversed().map(m => html`<details><summary>${m.subject} <span class="note">to ${m.to}</span></summary><p>${m.text.split(/(https?:\/\/\S+)/).map((s, i) => (i % 2 ? html`<a href="${s}">${s}</a>` : s.split('\n').map((l, n) => html`${n > 0 && html`<br>`}${l}`)))}</p></details>`) : html`<p>Nothing yet.</p>`}`));

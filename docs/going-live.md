@@ -82,7 +82,14 @@ Do these in the site's folder. Keys are typed into Cloudflare's own prompt: neve
 9. **Set the rules on GitHub.** The CMS checks its own people, but anyone who can write to the repository can go round it
    unless GitHub stops them. Under Settings, Rules, for `main`: require a pull request with a review from code owners, block
    force pushes, and restrict deletions. Let only the site's App bypass that. If some entries are for certain readers only, the repository has to
-   be private. Then check it, with GitHub's `gh` command signed in as you:
+   be private.
+
+   Under Settings, General, for pull requests: keep *Allow merge commits* on, since that's how the CMS publishes, and *Automatically
+   delete head branches* off. The CMS deletes its own branches, after checking that nothing was added to them meanwhile. A private
+   repository on GitHub's free plan has no draft pull requests, so the CMS opens ordinary ones there. On GitHub, an unfinished draft then looks
+   ready to merge: merge only from the CMS.
+
+   Then check it, with GitHub's `gh` command signed in as you:
 
    ```sh
    node ../tools/cli.js github

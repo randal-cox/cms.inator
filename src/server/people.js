@@ -14,9 +14,14 @@ export function normalEmail(text) {
   return s.length <= 254 && /^[^\s@<>"',;:\\()[\]]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(s) ? s : null;
 }
 
+// What can't be seen, or looks like a space: control and format characters, fillers, joiners, variation selectors, and the blank Braille pattern.
+const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\u2800]/gu;
+
 export function createPeople({ db, groups, now = Date.now }) {
   const q = (sql, ...args) => db.prepare(sql).bind(...args);
-  const log = (actor, action, person, detail) => q('INSERT INTO access_log (at, actor, action, person_id, detail) VALUES (?, ?, ?, ?, ?)', now(), actor, action, person, detail);
+  /** The log entry for a change to `args[0]`, a person, where `when` (SQL over args) holds. It goes in the change's own batch, before it, so there's never one without the other. */
+  const log = (actor, action, detail, when, ...args) => { const n = args.length; return q(`INSERT INTO access_log (at, actor, action, person_id, detail) SELECT ?${n + 1}, ?${n + 2}, ?${n + 3}, ?1, ?${n + 4} WHERE ${when}`, ...args, now(), actor, action, detail); };
+  const THERE = 'EXISTS (SELECT 1 FROM people WHERE id = ?1)';
 
   const personFor = async (provider, subject) => q('SELECT person_id FROM methods WHERE provider = ? AND subject = ?', provider, subject).first('person_id');
   const addMethod = (m, person) => q('INSERT INTO methods (provider, subject, person_id, label, added_at) VALUES (?, ?, ?, ?, ?)', m.provider, m.subject, person, m.label, now());
@@ -26,7 +31,7 @@ export function createPeople({ db, groups, now = Date.now }) {
     const owner = await personFor(method.provider, method.subject);
     if (owner === person) return;
     if (owner) throw new Refused('That sign-in already belongs to another account here, so it can\'t be added to this one.', 409);
-    try { await db.batch([addMethod(method, person), log(person, 'add-method', person, method.provider)]); }
+    try { await db.batch([addMethod(method, person), log(person, 'add-method', method.provider, THERE, person)]); }
     catch (error) { if (await personFor(method.provider, method.subject) !== person) throw error; }   // two tabs at once
   }
 
@@ -49,20 +54,28 @@ export function createPeople({ db, groups, now = Date.now }) {
 
   /** Remove a way of signing in. The last email stays: it's everyone's way back in. */
   async function unlink(person, provider, subject, token = null) {
-    const r = await q(`DELETE FROM methods WHERE person_id = ?1 AND provider = ?2 AND subject = ?3
-      AND (provider <> 'email' OR (SELECT count(*) FROM methods WHERE person_id = ?1 AND provider = 'email') > 1)`, person, provider, subject).run();
-    if (!r.meta.changes) throw new Refused('Keep at least one email address, so there\'s always a way back in.');
-    // Whoever got in that way is out too. `token` is the browser that asked, which stays.
-    await db.batch([q('DELETE FROM sessions WHERE person_id = ? AND token_hash <> ?', person, token ? await sha256(token) : ''), log(person, 'remove-method', person, provider)]);
+    const free = `EXISTS (SELECT 1 FROM methods WHERE person_id = ?1 AND provider = ?2 AND subject = ?3)
+      AND (?2 <> 'email' OR (SELECT count(*) FROM methods WHERE person_id = ?1 AND provider = 'email') > 1)`, it = [person, provider, subject];
+    // Whoever got in that way is out too, in the same step. `token` is the browser that asked, which stays.
+    const steps = await db.batch([
+      q(`DELETE FROM sessions WHERE person_id = ?1 AND token_hash <> ?4 AND ${free}`, ...it, token ? await sha256(token) : ''),
+      log(person, 'remove-method', provider, free, ...it),
+      q(`DELETE FROM methods WHERE person_id = ?1 AND provider = ?2 AND subject = ?3 AND ${free}`, ...it)]);
+    if (!steps.at(-1).meta.changes) throw new Refused('Keep at least one email address, so there\'s always a way back in.');
   }
 
-  async function startSession(person) {
-    const token = randomToken();
-    await db.batch([
-      q('UPDATE people SET signed_in = 1 WHERE id = ?', person),
+  /**
+   * Sign a person in. `via`, { provider, subject }, is the way they came: if it was removed while they were signing in, they're not let in.
+   * Without it, they need only have some way to sign in.
+   */
+  async function startSession(person, via = null) {
+    const token = randomToken(), still = `EXISTS (SELECT 1 FROM methods WHERE person_id = ?1${via ? ' AND provider = ?2 AND subject = ?3' : ''})`, it = via ? [person, via.provider, via.subject] : [person], n = it.length;
+    const steps = await db.batch([
+      q(`UPDATE people SET signed_in = 1 WHERE id = ?1 AND ${still}`, ...it),
       q('DELETE FROM sessions WHERE expires_at <= ?', now()),
-      q('INSERT INTO sessions (token_hash, person_id, created_at, expires_at) VALUES (?, ?, ?, ?)', await sha256(token), person, now(), now() + SESSION_MS)
+      q(`INSERT INTO sessions (token_hash, person_id, created_at, expires_at) SELECT ?${n + 1}, ?1, ?${n + 2}, ?${n + 3} WHERE ${still}`, ...it, await sha256(token), now(), now() + SESSION_MS)
     ]);
+    if (!steps.at(-1).meta.changes) throw new Refused('That way of signing in was just removed. Please start again.', 403);
     return token;
   }
   const endSession = async token => { await q('DELETE FROM sessions WHERE token_hash = ?', await sha256(token)).run(); };
@@ -79,26 +92,37 @@ export function createPeople({ db, groups, now = Date.now }) {
     return { person: { id: p.id, name: p.name, entry: p.entry }, granted, groups: groups.expand(granted), may: groups.permissions(granted) };
   }
 
-  /** A name as it's kept, or a refusal: too long, or someone else's here. Names say who did what, so two people can't share one. */
+  /** A name as it's kept, or a refusal: too long, nothing anyone could see, or someone else's here. Names say who did what, so two people can't share one. */
   async function nameFor(name, person = null) {
-    const s = String(name ?? '').replace(/\s+/g, ' ').replace(/\p{C}/gu, '').trim(), same = x => x.normalize('NFKC').toUpperCase().toLowerCase().replace(/[\p{C}\s]/gu, '');
-    if (!s || s.length > 100) throw new Refused('Enter a name of up to 100 characters.');
-    if ((await q('SELECT id, name FROM people').all()).results.some(p => p.id !== person && same(p.name) === same(s))) throw new Refused('Someone here already has that name. Add something to tell you apart, such as a middle initial.', 409);
-    return s;
+    const s = String(name ?? '').replace(/\s+/g, ' ').replace(UNSEEN, '').replace(/ +/g, ' ').trim(), same = x => x.normalize('NFKC').toUpperCase().toLowerCase().replace(UNSEEN, '').replace(/\s/g, '');
+    if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(s) || s.length > 100) throw new Refused('Enter a name of up to 100 characters.');
+    const others = (await q('SELECT id, name FROM people').all()).results.filter(p => p.id !== person).map(p => p.name);
+    if (others.some(n => same(n) === same(s))) throw new Refused('Someone here already has that name. Add something to tell you apart, such as a middle initial.', 409);
+    return { name: s, others: JSON.stringify(others) };
   }
-  const rename = async (person, name) => {
-    const s = await nameFor(name, person), was = await q('SELECT name FROM people WHERE id = ?', person).first('name');
-    await db.batch([q('UPDATE people SET name = ? WHERE id = ?', s, person), ...(was && was !== s ? [log(person, 'rename', person, '')] : [])]);
-  };
+  // SQL can't tell that two names look alike. So a name is written only while everyone else's are ones it was compared with (JSON in `n`), and
+  // compared again if they aren't: two people taking one name at the same moment can't both have it.
+  const compared = n => `NOT EXISTS (SELECT 1 FROM people WHERE id <> ?1 AND name NOT IN (SELECT value FROM json_each(${n})))`;
+  /** Do `step`, which says whether it went through, again if something changed under it. */
+  async function settle(step) { for (let i = 0; i < 5; i++) if (await step()) return; throw new Refused('Several people are changing names at once. Please try again.', 409); }
+  const rename = (person, name) => settle(async () => {
+    const { name: s, others } = await nameFor(name, person);
+    const steps = await db.batch([
+      log(person, 'rename', '', `EXISTS (SELECT 1 FROM people WHERE id = ?1 AND name NOT IN ('', ?2)) AND ${compared('?3')}`, person, s, others),
+      q(`UPDATE people SET name = ?2 WHERE id = ?1 AND ${compared('?3')}`, person, s, others)]);
+    if (steps.at(-1).meta.changes) return true;
+    if (!await exists(person)) throw new Refused('There\'s no such person.', 404);
+  });
+  const exists = async person => !!await q('SELECT 1 AS yes FROM people WHERE id = ?', person).first();
 
   /** Say which public entry is this person's own page ('' for none). Only for admins: it lets them edit that page. */
   async function setEntry({ actor, person, entry }) {
-    const s = String(entry ?? '').trim();
+    const s = String(entry ?? '').trim(), taken = async () => { if (s && await q('SELECT 1 AS yes FROM people WHERE entry = ? AND id <> ?', s, person).first()) throw new Refused('That page already belongs to someone else\'s account.', 409); };
     if (s && !SLUG.test(s)) throw new Refused('Enter the page\'s short name, as in its address: letters, digits, and hyphens.');
-    if (s && await q('SELECT 1 AS yes FROM people WHERE entry = ? AND id <> ?', s, person).first()) throw new Refused('That page already belongs to someone else\'s account.', 409);
-    const r = await q('UPDATE people SET entry = ? WHERE id = ?', s || null, person).run();
-    if (!r.meta.changes) throw new Refused('There\'s no such person.', 404);
-    await log(actor, 'set-entry', person, s).run();
+    await taken();
+    let steps; try { steps = await db.batch([log(actor, 'set-entry', s, THERE, person), q('UPDATE people SET entry = ?2 WHERE id = ?1', person, s || null)]); }
+    catch (error) { await taken(); throw error; }   // two admins at once
+    if (!steps.at(-1).meta.changes) throw new Refused('There\'s no such person.', 404);
   }
 
   // An admin who has never signed in may be a mistyped address, so they don't count as someone who can take over.
@@ -107,20 +131,18 @@ export function createPeople({ db, groups, now = Date.now }) {
   async function setGrant({ actor, person, group, on }) {
     // Taking someone out works for a role that's gone as well: were it made again, they'd be back in it.
     if (on && !groups.get(group)) throw new Refused('There\'s no such group.', 404);
-    if (!await q('SELECT 1 AS yes FROM people WHERE id = ?', person).first()) throw new Refused('There\'s no such person.', 404);
-    let r;
-    if (on) r = await q('INSERT INTO grants (person_id, group_id, granted_by, granted_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING', person, group, actor, now()).run();
-    else {
-      const admin = groups.groupsThatMay('manage-people');
-      if (!admin.includes(group)) r = await q('DELETE FROM grants WHERE person_id = ? AND group_id = ?', person, group).run();
-      else {
-        // One statement, so two admins removing each other at the same moment can't leave nobody.
-        r = await q(`DELETE FROM grants WHERE person_id = ?1 AND group_id = ?2 AND EXISTS (SELECT 1 FROM grants
-          WHERE group_id IN (${admin.map((_, i) => '?' + (i + 3)).join(', ')}) AND NOT (person_id = ?1 AND group_id = ?2) AND ${HERE})`, person, group, ...admin).run();
-        if (!r.meta.changes && (await grantsOf(person)).includes(group)) throw new Refused('That would leave nobody able to manage people. Add another admin first.', 409);
-      }
+    if (!await exists(person)) throw new Refused('There\'s no such person.', 404);
+    const has = 'EXISTS (SELECT 1 FROM grants WHERE person_id = ?1 AND group_id = ?2)';
+    if (on) {
+      await db.batch([log(actor, 'grant', group, `NOT ${has} AND ${THERE}`, person, group),
+        q(`INSERT INTO grants (person_id, group_id, granted_by, granted_at) SELECT ?1, ?2, ?3, ?4 WHERE NOT ${has} AND ${THERE}`, person, group, actor, now())]);
+      return;
     }
-    if (r.meta.changes) await log(actor, on ? 'grant' : 'revoke', person, group).run();
+    // Asked in the same step as the change, so two admins removing each other at the same moment can't leave nobody.
+    const admin = groups.groupsThatMay('manage-people'), guarded = admin.includes(group), it = [person, group, ...(guarded ? admin : [])];
+    const free = guarded ? `${has} AND EXISTS (SELECT 1 FROM grants WHERE group_id IN (${admin.map((_, i) => '?' + (i + 3)).join(', ')}) AND NOT (person_id = ?1 AND group_id = ?2) AND ${HERE})` : has;
+    const steps = await db.batch([log(actor, 'revoke', group, free, ...it), q(`DELETE FROM grants WHERE person_id = ?1 AND group_id = ?2 AND ${free}`, ...it)]);
+    if (!steps.at(-1).meta.changes && (await grantsOf(person)).includes(group)) throw new Refused('That would leave nobody able to manage people. Add another admin first.', 409);
   }
 
   /** One person as whoami() gives them, with their emails, for an admin looking at what they can do. Null if there's nobody. */
@@ -132,11 +154,12 @@ export function createPeople({ db, groups, now = Date.now }) {
 
   /**
    * Remove a person, and everything kept about them: how they sign in, where they're signed in, their roles, and their
-   * notes. The log keeps that it happened, under an id that no longer leads to a name. `actor` may be the person.
+   * notes. The logs keep that things happened, but not that it was them: their id is also in the history of what they wrote, beside
+   * their name, so it's taken out of every entry. `actor` may be the person.
    * The last admin can't go. That's asked in the same step as the removal, so two leaving at once can't leave nobody.
    */
   async function remove({ actor, person }) {
-    if (!await q('SELECT 1 AS yes FROM people WHERE id = ?', person).first()) throw new Refused('There\'s no such person.', 404);
+    const gone = async () => { if (!await exists(person)) throw new Refused('There\'s no such person.', 404); }; await gone();
     const admin = groups.groupsThatMay('manage-people'), of = admin.map((_, i) => '?' + (i + 2)).join(', ') || 'NULL';
     const free = 'NOT EXISTS (SELECT 1 FROM grants WHERE person_id = ?1)';   // true once the first step has gone through
     const steps = await db.batch([
@@ -146,10 +169,13 @@ export function createPeople({ db, groups, now = Date.now }) {
       q(`UPDATE grants SET granted_by = NULL WHERE granted_by = ?1 AND ${free}`, person),
       q(`UPDATE suggestions SET decided_by = NULL WHERE decided_by = ?1 AND ${free}`, person),
       q(`UPDATE access_log SET detail = '' WHERE person_id = ?1 AND action = 'set-entry' AND ${free}`, person),   // a byline is as good as a name
+      log(actor, actor === person ? 'close-account' : 'remove-person', '', `${free} AND ${THERE}`, person),
+      ...[['access_log', 'person_id'], ['access_log', 'actor'], ['content_log', 'actor']].map(([t, c]) => q(`UPDATE ${t} SET ${c} = '' WHERE ${c} = ?1 AND ${free}`, person)),
       q(`DELETE FROM people WHERE id = ?1 AND ${free}`, person)
     ]);
-    if (!steps.at(-1).meta.changes) throw new Refused(actor === person ? 'You\'re the only one who can manage people. Make someone else an admin first.' : 'That would leave nobody able to manage people. Add another admin first.', 409);
-    await log(actor, actor === person ? 'close-account' : 'remove-person', person, '').run();
+    if (steps.at(-1).meta.changes) return;
+    await gone();   // someone else removed them a moment ago
+    throw new Refused(actor === person ? 'You\'re the only one who can manage people. Make someone else an admin first.' : 'That would leave nobody able to manage people. Add another admin first.', 409);
   }
 
   /** Everyone, for the people page: their name, emails, and the groups they were put in. */
@@ -179,13 +205,19 @@ export function createPeople({ db, groups, now = Date.now }) {
   async function add({ actor, email, name, group }) {
     const e = normalEmail(email);
     if (!e) throw new Refused('Enter an email address, such as name@example.org.');
-    if (await personFor('email', e)) throw new Refused('Someone with that address is already here.', 409);
+    const known = async () => { if (await personFor('email', e)) throw new Refused('Someone with that address is already here.', 409); }; await known();
     if (group && !groups.get(group)) throw new Refused('There\'s no such role.', 404);
     if (!String(name ?? '').trim()) throw new Refused('Enter their name.');
-    await nameFor(name);
-    const id = await personWithEmail(e);
-    await rename(id, name); await log(actor, 'add-person', id, '').run();
-    if (group) await setGrant({ actor, person: id, group, on: true });
+    const id = 'p_' + randomToken().slice(0, 20);
+    await settle(async () => {
+      const { name: s, others } = await nameFor(name); await known();
+      const steps = await db.batch([
+        q(`INSERT INTO people (id, name, created_at) SELECT ?1, ?2, ?3 WHERE ${compared('?4')} AND NOT EXISTS (SELECT 1 FROM methods WHERE provider = 'email' AND subject = ?5)`, id, s, now(), others, e),
+        q(`INSERT INTO methods (provider, subject, person_id, label, added_at) SELECT 'email', ?2, ?1, ?2, ?3 WHERE ${THERE}`, id, e, now()),
+        log(actor, 'add-person', '', THERE, id),
+        ...(group ? [log(actor, 'grant', group, THERE, id), q(`INSERT INTO grants (person_id, group_id, granted_by, granted_at) SELECT ?1, ?2, ?3, ?4 WHERE ${THERE}`, id, group, actor, now())] : [])]);
+      return steps[0].meta.changes > 0;
+    });
     return id;
   }
 
@@ -197,7 +229,7 @@ export function createPeople({ db, groups, now = Date.now }) {
 
   /** Everything kept about one person, for them. Who else did something is left out: that's about someone else. */
   async function about(person, token) {
-    const at = t => new Date(t).toISOString(), [p, ways, grants, log, notes, work, suggested, versions] = await Promise.all([
+    const at = t => new Date(t).toISOString(), [p, ways, grants, log, notes, work, suggested, versions, views] = await Promise.all([
       q('SELECT name, entry, created_at FROM people WHERE id = ?', person).first(),
       q('SELECT provider, label, added_at FROM methods WHERE person_id = ? ORDER BY added_at', person).all(),
       q('SELECT group_id, granted_at FROM grants WHERE person_id = ? ORDER BY granted_at', person).all(),
@@ -205,10 +237,12 @@ export function createPeople({ db, groups, now = Date.now }) {
       q('SELECT at, collection, slug, text FROM notes WHERE person_id = ? ORDER BY id', person).all(),
       q('SELECT at, action, collection, slug, detail FROM content_log WHERE actor = ? ORDER BY id', person).all(),
       q('SELECT at, collection, slug, quote, text, why, state, reply FROM suggestions WHERE person_id = ? AND state <> \'withdrawn\' ORDER BY id', person).all(),
-      q('SELECT at, collection, slug, kind, name, about FROM kept_versions WHERE person_id = ? ORDER BY at, n', person).all()]);
+      q('SELECT at, collection, slug, kind, name, about FROM kept_versions WHERE person_id = ? ORDER BY at, n', person).all(),
+      q('SELECT at, name, list, query FROM views WHERE person_id = ? ORDER BY id', person).all()]);
     return { name: p.name, page: p.entry, since: at(p.created_at), waysToSignIn: ways.results.map(m => ({ with: m.provider, as: m.label, since: at(m.added_at) })), emailsTurnedOff: await noticesOff(person), roles: grants.results.map(g => ({ role: g.group_id, since: at(g.granted_at) })),
       signedIn: (await sessions(person, token)).map(s => ({ since: at(s.created_at), until: at(s.expires_at), thisBrowser: s.here })), changes: log.results.map(l => ({ at: at(l.at), what: l.action, detail: l.detail })), notes: notes.results.map(n => ({ at: at(n.at), on: `${n.collection}/${n.slug}`, text: n.text })),
       suggestions: suggested.results.map(({ at: t, collection, slug, ...s }) => ({ at: at(t), on: `${collection}/${slug}`, ...s })),
+      savedViews: views.results.map(v => ({ at: at(v.at), name: v.name, list: v.list || 'everything', shows: v.query })),
       // Each one's text is in its article, for as long as they may open that.
       versions: versions.results.map(v => ({ at: at(v.at), on: `${v.collection}/${v.slug}`, kind: v.kind, name: v.name, words: JSON.parse(v.about).words })),
       work: work.results.map(w => ({ at: at(w.at), what: w.action, on: w.collection ? `${w.collection}/${w.slug}` : w.slug, detail: w.detail })) };

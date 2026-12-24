@@ -25,7 +25,7 @@ export function readRules({ owner, repo, base }, ask) {
   const sets = [...new Set((rules ?? []).map(r => r.ruleset_id))].map(id => { const own = (rules ?? []).find(r => r.ruleset_id === id); return { id, ...(own.ruleset_source_type === 'Repository' ? get(`/rulesets/${id}`) : null) }; });
   // GitHub says "Branch not protected" to someone who may know, and only "Not Found" to anyone else.
   const older = branch.protected ? ask(`${at}/branches/${encodeURIComponent(base)}/protection`) : null, none = !branch.protected || older.body?.message === 'Branch not protected';
-  return { private: about.private === true, rules, sets, classic: older?.status === 200 ? older.body : null, hidden: !none && older.status !== 200, owners: get('/codeowners/errors') };
+  return { private: about.private === true, merges: about.allow_merge_commit ?? null, tidies: about.delete_branch_on_merge === true, rules, sets, classic: older?.status === 200 ? older.body : null, hidden: !none && older.status !== 200, owners: get('/codeowners/errors') };
 }
 
 /**
@@ -37,6 +37,11 @@ export function checkRules(r, { base, restricted }) {
   const problems = [], advice = [], where = 'Settings, Rules, on GitHub';
   if (!r.private && restricted) problems.push(`The repository is public, so anyone can read the ${restricted === 1 ? 'entry' : `${restricted} entries`} meant for some readers only. Make it private, or take ${restricted === 1 ? 'it' : 'them'} out: old versions stay in its history.`);
   const unknown = `${base} is protected in a way you may not see, so this can't tell whether it's enough. Ask someone who manages the repository to run it.`;
+  // Publishing makes a merge commit, whoever may bypass the rules: this is the repository's own setting.
+  if (r.merges === false) problems.push('The repository doesn\'t allow merge commits, so Publish in the CMS will be refused. Turn on "Allow merge commits" (Settings, General, on GitHub).');
+  else if (r.merges === null) advice.push('GitHub doesn\'t show you whether the repository allows merge commits, which Publish in the CMS needs. Ask someone who manages it to look (Settings, General, on GitHub).');
+  if (r.tidies) advice.push('GitHub deletes a branch as soon as it\'s merged. Turn off "Automatically delete head branches" (Settings, General, on GitHub): the CMS deletes its own, after checking that nothing was added to them meanwhile.');
+  if (r.private) advice.push('If this is on GitHub\'s free plan, a private repository has no draft pull requests. The CMS then opens ordinary ones, so on GitHub an unfinished draft looks ready to merge. Merge only from the CMS.');
   if (r.rules === null) return { problems: [...problems, unknown], advice };
   const of = type => r.rules.filter(x => x.type === type), asks = of('pull_request'), c = r.classic, review = c?.required_pull_request_reviews;
   const loose = [], byOwner = asks.some(x => x.parameters?.require_code_owner_review === true) || review?.require_code_owner_reviews === true;

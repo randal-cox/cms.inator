@@ -1,7 +1,10 @@
 // Front matter edited without disturbing anything else (src/editor/yaml.js).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readYaml, writeYaml, readFrontMatter, writeFrontMatter } from '../src/content/yaml.js';
+import fs from 'node:fs';
+import { readYaml, splitComment, writeYaml, readFrontMatter, writeFrontMatter } from '../src/content/yaml.js';
+import { splitFrontMatter } from '../src/content/frontmatter.js';
+import { parseYaml } from '../src/content/yaml-tree.js';
 
 const doc = `# Written by hand; keep this comment.
 title: Masks in ritual
@@ -103,10 +106,58 @@ test('line endings and a missing final newline are kept', () => {
 
 test('front matter blocks keep their delimiters; none becomes a new block', () => {
   const fm = '---\ntitle: A\n---\n';
-  assert.deepEqual(readFrontMatter(fm).values, { title: 'A' });
+  assert.deepEqual({ ...readFrontMatter(fm).values }, { title: 'A' });
   assert.equal(writeFrontMatter(fm, { title: 'B' }), '---\ntitle: B\n---\n');
   assert.equal(writeFrontMatter(fm, {}), fm);
   assert.equal(writeFrontMatter('', { title: 'New' }), '---\ntitle: New\n---\n');
   assert.equal(writeFrontMatter('', {}), '');
   assert.equal(writeFrontMatter('﻿---\r\ntitle: A\r\n...\r\n', { title: 'B' }), '﻿---\r\ntitle: B\r\n...\r\n');
+});
+
+test('a field may have any name, even one every object has', () => {
+  const t = 'title: Tower\nconstructor: Lind and Sons\n__proto__: x\n', { values, editable } = readYaml(t);
+  assert.equal(writeYaml(t, { title: 'The tower' }), t.replace('Tower', 'The tower')); assert.equal(values.constructor, 'Lind and Sons'); assert.equal(values.__proto__, 'x');
+  for (const o of [readYaml('a: 1\n'), readFrontMatter('')]) for (const k of ['constructor', 'toString', '__proto__']) { assert.equal(o.values[k], undefined, k); assert.equal(o.editable[k], undefined, k); }
+  assert.equal(editable.constructor, true); assert.equal(writeYaml(t, { constructor: 'Lind' }), t.replace('Lind and Sons', 'Lind'));
+});
+
+test('changing a list leaves its other items as they were written', () => {
+  const t = 'tags:\n  - boats # the main one\n  - "maps"\n  - \'fog\'\n', set = (text, tags) => writeYaml(text, { tags });
+  assert.equal(set(t, ['boats', 'maps', 'fog', 'night']), t + '  - night\n'); assert.equal(set(t, ['fog', 'boats']), "tags:\n  - 'fog'\n  - boats # the main one\n", 'wherever they go');
+  assert.equal(set(t, ['ships', 'maps', 'fog']), t.replace('boats', 'ships'), 'one changed for another is written like it');
+  assert.equal(set('tags: ["maps", 1.10, \'a, b\']\n', ['maps', '1.1', 'a, b', 'night']), 'tags: ["maps", 1.10, \'a, b\', night]\n');
+  assert.equal(set('tags: [1]\n', ['1']), 'tags: ["1"]\n', 'when that is the change, it\'s made');
+  assert.equal(set('tags:\n  - a\n', []), 'tags: []\n'); assert.deepEqual(readYaml('tags: []\n').values.tags, []);
+  assert.equal(set('tags:\n  -\n  - boats\n', ['boats', 'maps']), 'tags:\n  - boats\n  - maps\n');
+});
+
+test('text that would read as something else is quoted in a list; a date field keeps a plain date', () => {
+  const words = ['1.10', '1.', '1:30', '1_000', '0x1F', '.5', 'true', 'No', 'y', 'null', '~', '2026-12-24', '2026-12-24T10:00:00Z', '12e3', '-.inf'];
+  for (const w of words) for (const t of ['tags: []\n', 'tags:\n  - a\n']) { const out = writeYaml(t, { tags: ['a', w] }); assert.ok(out.includes(JSON.stringify(w)), out); assert.deepEqual(readYaml(out).values.tags, ['a', w]); }
+  assert.equal(writeYaml('published: 2026-12-01\n', { published: '2026-12-24' }), 'published: 2026-12-24\n'); assert.equal(writeYaml('', { published: '2026-12-24' }), 'published: 2026-12-24\n');
+  assert.equal(writeYaml('title: Fog\n', { title: '2026-12-24' }), 'title: "2026-12-24"\n');
+});
+
+test('what can\'t be seen is escaped, however the value was quoted', () => {
+  for (const c of ['\u2028', '\u2029', '\r', '\u0085', '\u000b', '\0', '\ufeff', '\ud800']) for (const old of ['Fog', "'Fog'", '"Fog"', '|\n  Fog']) {
+    const v = `Fog${c}and rain`, out = writeYaml(`title: ${old}\n`, { title: v }); assert.ok(/^title: "Fog\\[ur0-9a-f]+and rain"\n$/.test(out), JSON.stringify(out)); assert.equal(readYaml(out).values.title, v);
+  }
+  assert.equal(readYaml('a: "\\e\\N\\_"\n').values.a, '\x1b\u0085\u00a0');
+});
+
+test('a quote mark opens a value only where one starts', () => {
+  assert.equal(readYaml("title: Ada's boat # working title\n").values.title, "Ada's boat"); assert.equal(writeYaml("title: Ada's boat # working title\n", { title: 'Fog' }), 'title: Fog # working title\n');
+  assert.deepEqual(readYaml("tags: [Ada's, 'b, c', 'it''s, so'] # d\n").values.tags, ["Ada's", 'b, c', "it's, so"]);
+  for (const [line, body] of [['a: "x # y" # z', 'a: "x # y"'], ["- 'x # y' # z", "- 'x # y'"], ['a: [b, "c # d"] # z', 'a: [b, "c # d"]'], ['a: {b: \'c # d\'} # z', "a: {b: 'c # d'}"], ['Said, "x # y"', 'Said, "x']]) assert.equal(splitComment(line)[0], body);
+  assert.deepEqual(parseYaml("a: [b,\n  c, \"d # e\"]\nb: Ada's # f\nc: |\n  [x\nd: say, 'y # z\n"), { a: ['b', 'c', 'd # e'], b: "Ada's", c: '[x\n', d: "say, 'y" });
+});
+
+test('every file of the demo comes back unchanged, and so do its lists after a change is undone', () => {
+  const root = new URL('../demo/', import.meta.url); let lists = 0;
+  for (const f of fs.readdirSync(root, { recursive: true })) if (/\.(md|ya?ml)$/.test(f)) {
+    const text = fs.readFileSync(new URL(f, root), 'utf8'), t = f.endsWith('.md') ? splitFrontMatter(text).frontMatter.replace(/^---\n|---\n$/g, '') : text, { values } = readYaml(t);
+    assert.equal(writeYaml(t, values), t, f); assert.equal(writeYaml(t, {}), t, f);
+    for (const [k, v] of Object.entries(values)) if (Array.isArray(v) && v.length) { lists++; assert.equal(writeYaml(writeYaml(t, { [k]: [...v, 'zz'] }), { [k]: v }), t, `${f}: ${k}`); }
+  }
+  assert.ok(lists > 20);
 });

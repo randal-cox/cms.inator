@@ -7,15 +7,24 @@ import { checkRules, readRules } from '../tools/github-rules.js';
 const REPO = { owner: 'example', repo: 'site', base: 'main' }, APP = { actor_id: 7, actor_type: 'Integration', bypass_mode: 'always' };
 const rule = (type, parameters) => ({ type, parameters, ruleset_source_type: 'Repository', ruleset_id: 1 }), review = more => rule('pull_request', { require_code_owner_review: true, required_approving_review_count: 1, dismiss_stale_reviews_on_push: true, ...more });
 const NONE = { status: 404, body: { message: 'Branch not protected' } };   // what GitHub says to someone who may know
-const GOOD = { '': { private: true }, '/branches/main': { protected: true }, '/rules/branches/main?per_page=100': [review(), rule('non_fast_forward'), rule('deletion')], '/rulesets/1': { id: 1, bypass_actors: [APP] }, '/branches/main/protection': NONE, '/codeowners/errors': { errors: [] } };
+const MERGES = { allow_merge_commit: true, delete_branch_on_merge: false };
+const GOOD = { '': { private: false, ...MERGES }, '/branches/main': { protected: true }, '/rules/branches/main?per_page=100': [review(), rule('non_fast_forward'), rule('deletion')], '/rulesets/1': { id: 1, bypass_actors: [APP] }, '/branches/main/protection': NONE, '/codeowners/errors': { errors: [] } };
 const github = (more = {}) => { const all = { ...GOOD, ...more }, asked = []; return Object.assign(p => { asked.push(p); const k = p.replace(/^repos\/[\w.-]+\/[\w.-]+/, ''), body = all[k]; return body?.body ? body : typeof body === 'number' ? { status: body, body: {} } : body ? { status: 200, body } : { status: 404, body: {} }; }, { asked }); };
 const look = (more, restricted = 0) => checkRules(readRules(REPO, github(more)), { base: 'main', restricted }), sound = { problems: [], advice: [] };
 const RULES = '/rules/branches/main?per_page=100', bare = { '/branches/main': { protected: false }, [RULES]: [] };
 
-test('sound rules have nothing said about them', () => assert.deepEqual(look({}, 3), sound));
+test('sound rules have nothing said about them', () => assert.deepEqual(look({}), sound));
+
+test('how the repository merges, and what the free plan leaves out', () => {
+  const as = more => look({ '': { private: false, ...MERGES, ...more } });
+  assert.deepEqual(as({ allow_merge_commit: false }).advice, []); assert.match(as({ allow_merge_commit: false }).problems.join(), /doesn't allow merge commits, so Publish/);
+  const unsaid = as({ allow_merge_commit: undefined }); assert.deepEqual(unsaid.problems, []); assert.match(unsaid.advice.join(), /doesn't show you whether/, 'not passed over');
+  assert.match(as({ delete_branch_on_merge: true }).advice.join(), /Automatically delete head branches/);
+  const shut = look({ '': { private: true, ...MERGES } }, 3); assert.deepEqual(shut.problems, []); assert.equal(shut.advice.length, 1); assert.match(shut.advice[0], /no draft pull requests/);
+});
 
 test('with no rules, everything that could go wrong is said', () => {
-  const { problems } = look({ ...bare, '': { private: false }, '/codeowners/errors': undefined }, 2), all = problems.join('\n');
+  const { problems } = look({ ...bare, '': { private: false, ...MERGES }, '/codeowners/errors': undefined }, 2), all = problems.join('\n');
   for (const m of [/public, so anyone can read the 2 entries/, /without a review/, /Force pushes/, /can be deleted/, /no CODEOWNERS/]) assert.match(all, m);
   assert.equal(problems.length, 5); assert.equal(look({ '': { private: false } }).problems.length, 0, 'a public repository is fine with nothing restricted');
 });
@@ -51,7 +60,7 @@ test('the older branch protection counts too', () => {
 });
 
 test('the command: it only asks about the site\'s own repository, and fails while something is wrong', () => {
-  const out = [], good = github(), go = ask => { out.length = 0; return run(['github', '--root', 'demo'], { log: m => out.push(m), ask }); };
+  const out = [], good = github({ '': { private: true, ...MERGES } }), go = ask => { out.length = 0; return run(['github', '--root', 'demo'], { log: m => out.push(m), ask }); };
   assert.equal(go(good), 0, out.join('\n')); assert.match(out.join(), /✓ GitHub's rules for main/); assert.ok(good.asked.every(p => p.startsWith('repos/example/demo-site')), good.asked.join());
   assert.equal(go(github({ '': { private: false } })), 1); assert.match(out.join(), /✗ The repository is public/);
   assert.equal(go(() => { throw new Error('GitHub didn\'t answer: no network'); }), 1); assert.match(out.join(), /no network/);
