@@ -200,6 +200,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (!m && !own && path !== '/cms/api/site') return json({ error: 'There\'s nothing at this address.' }, 404);
     const me = await people.whoami(cookies(request)[SESSION]);
     if (!me) return json({ error: 'Sign in first.' }, 401);
+    // A page left open says who opened it, so what it sends is never done in the name of whoever signed in here since.
+    const as = request.headers.get('x-cms-as'); if (as && as !== me.person.id && request.method !== 'GET') return json({ error: 'Someone else has signed in on this browser since you opened this page. Your work is still here: sign in as yourself in another tab, then try again.' }, 403);
     try {
       if (own) {
         const [, name, slug, id] = own;

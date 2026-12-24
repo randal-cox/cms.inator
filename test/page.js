@@ -35,5 +35,5 @@ export function newPage() {
 }
 /** This browser's storage, which outlives a page. `full`: it refuses, as a private window may. */
 export function newStorage(full = false) {
-  const all = new Map(); return { all, getItem: k => all.get(k) ?? null, removeItem: k => { all.delete(k); }, setItem(k, v) { if (full) throw new Error('QuotaExceededError'); all.set(k, v); } };
+  const all = new Map(); return { all, get length() { return all.size; }, key: i => [...all.keys()][i] ?? null, getItem: k => all.get(k) ?? null, removeItem: k => { all.delete(k); }, setItem(k, v) { if (full) throw new Error('QuotaExceededError'); all.set(k, v); } };
 }

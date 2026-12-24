@@ -7,26 +7,40 @@
 import { mountEditor, renderArticle } from '../draft/editor/editor.js';
 import { ownVersions } from './own-versions.js';
 import { copyOf, mountEntry, newEntry } from './entry.js';
-import { ask } from './ask.js';
+import { ask, askAs } from './ask.js';
+import { keptWork } from './kept-work.js';
 import { asStored, readyPicture } from './pictures.js';
 import { cropPicture } from './crop.js';
 import { picturesIn, swapPicture } from '../content/pictures.js';
 
 const root = document.querySelector('#cms'), { collection: name, slug } = root.dataset;
-const stop = message => { const p = document.createElement('p'), a = document.createElement('a'); p.setAttribute('role', 'alert'); p.textContent = message + ' '; a.href = '/cms/'; a.textContent = 'All content'; p.append(a); p.className = 'cms-stop'; root.replaceChildren(p); };
+const stop = (message, more = []) => { const p = document.createElement('p'), a = document.createElement('a'); p.setAttribute('role', 'alert'); p.textContent = message + ' '; a.href = '/cms/'; a.textContent = 'All content'; p.append(a); p.className = 'cms-stop'; root.replaceChildren(p, ...more); };
 
+/** The entry has gone, and this person had unsaved work on it in this browser: show it, to copy or start again from. */
+const left = [];
+function stranded(collection, me) {
+  const keeping = keptWork(localStorage, me.person.id, name);
+  for (const k of keeping.all(slug)) {
+    const p = document.createElement('p'), box = document.createElement('textarea'), again = document.createElement('button');
+    p.textContent = `What you hadn't saved, from ${new Date(k.at).toLocaleString()}, is still in this browser:`;
+    box.value = k.text; box.readOnly = true; box.setAttribute('rows', '12'); box.setAttribute('aria-label', 'Your unsaved text');
+    again.type = 'button'; again.textContent = `Start a new ${collection.one.toLowerCase()} with it`;
+    again.addEventListener('click', () => { if (keeping.set('', { text: k.text, sha: null, at: k.at, address: slug, typed: true })) { keeping.drop(k.key); location.href = `/cms/new/${encodeURIComponent(name)}`; } });
+    left.push(p, box, ...(collection.create ? [again] : []));
+  }
+}
 const load = src => new Promise((done, fail) => { const s = document.createElement('script'); s.src = src; s.onload = done; s.onerror = () => fail(new Error(`${src} didn't load.`)); document.head.append(s); });
 
 try {
   const at = s => `/cms/api/entry/${encodeURIComponent(name)}/${encodeURIComponent(s)}`;
   const site = await ask('/cms/api/site'), collection = site.collections.find(c => c.name === name);
   if (!collection) throw new Error('There\'s no such collection.');
-  const { me } = site;
+  const { me } = site; askAs(me.person.id);
   if (!me.person.name) throw new Error('Add your name on your account page first, so your edits carry it.');
   if (!slug && !me.may.includes('edit-others') && !me.person.entry) throw new Error('Ask an admin to link your account to your page first, so new entries can have you as their author.');
   if (!slug && !collection.create) throw new Error(`You can't add new entries to ${collection.label}.`);
   const asked = new URLSearchParams(location.search), from = !slug && asked.get('from');
-  const entry = slug ? await ask(at(slug)) : { text: from ? copyOf(collection, (await ask(at(from))).text, me) : newEntry(collection, me, { on: asked.get('on') }), sha: null, mayEdit: true, pr: null };
+  const entry = slug ? await ask(at(slug)).catch(e => { if (e.code === 'not-found') stranded(collection, me); throw e; }) : { text: from ? copyOf(collection, (await ask(at(from))).text, me) : newEntry(collection, me, { on: asked.get('on') }), sha: null, mayEdit: true, pr: null };
   const host = await fetch('/cms/host.js', { method: 'HEAD' }).then(r => r.ok) ? await import('/cms/host.js') : {};
   for (const src of host.scripts ?? []) await load(src);
   root.replaceChildren();
@@ -75,7 +89,7 @@ try {
   const mountOne = (at, options) => { const was = forms.onUpload, e = mountEditor(at, options); if (was) forms.onUpload = was; return e; };
   let there = slug;   // its address, once it has one
   const versions = site.versions && collection.kind !== 'data' ? ownVersions({ ask, at: () => (there ? `${at(there)}/kept` : null) }) : null;
-  const editor = mountEntry(root, { versions, ...entry, did, collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { file: { export: false, print: false }, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, newer: () => ask(at(decodeURIComponent(location.pathname.split('/').pop()))), upload, pictures,
+  const editor = mountEntry(root, { versions, ...entry, did, collection, slug, site, draft: { mountEditor: mountOne, renderArticle }, editorOptions: { file: { export: false, print: false }, ...host.options, images, ...(folder && { publicFolder: folder }) }, storage: localStorage, save, newer: to => ask(at(to)), upload, pictures,
     note: site.notes && (text => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/note`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })),
     decline: (id, reply) => ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/decline`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, reply }) }),
     check: async () => (await ask(`${at(decodeURIComponent(location.pathname.split('/').pop()))}/check`)).found,
@@ -86,4 +100,4 @@ try {
   // The editor sets this for itself as it opens, so ours goes on after it, and passes the news along.
   const theirs = forms.onUpload; forms.onUpload = (path, file) => { arrived(path, file); theirs?.(path, file); };
   titlePage();
-} catch (e) { stop(e.message); }
+} catch (e) { stop(e.message, e.code === 'not-found' ? left : []); }

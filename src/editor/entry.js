@@ -11,6 +11,7 @@ import { figuresIn, lacking, withWords } from '../content/figure.js';
 import { changeFor } from '../content/quote.js';
 import { combine, combineFields } from '../content/combine.js';
 import { readPassages, zonesOf } from '../content/passages.js';
+import { keptWork } from './kept-work.js';
 
 /** An address made from a title: "Reading the tide!" → "reading-the-tide". */
 export const slugFrom = title => title.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
@@ -93,9 +94,8 @@ export function mountEntry(root, o) {
   const arrivals = watchArrivals();
   const isNew = sha === null, split = t => (data ? { frontMatter: t, body: '' } : splitFrontMatter(t));
   // By the address it has now: a new entry gets one at its first save.
-  const key = () => `cms:${o.site.me.person.id}:${o.collection.name}/${slug}`, storage = o.storage ?? null;
-  const store = { get() { try { return JSON.parse(storage?.getItem(key()) ?? 'null'); } catch { return null; } },
-    set(v) { try { if (v) storage?.setItem(key(), JSON.stringify(v)); else storage?.removeItem(key()); return !!storage; } catch { return false; } } };
+  const key = () => `cms:${o.site.me.person.id}:${o.collection.name}/${slug}`, storage = o.storage ?? null, keeping = keptWork(storage, o.site.me.person.id, o.collection.name);
+  const store = { set: v => keeping.set(slug, v) }, copyNow = () => ({ text: whole(), sha, at: Date.now(), arrived: arrivedIn(), used: [...used.keys()], ...(isNew && !slug && { address: address.value, typed: slugTouched }) });
 
   const status = el('span', { class: 'cms-status', role: 'status' }), prLink = el('span', { class: 'cms-pr' });
   const saveButton = mayEdit && el('button', { type: 'button', class: 'di-primary' }, 'Save');
@@ -113,8 +113,10 @@ export function mountEntry(root, o) {
     noteSummary.textContent = list.length ? `Notes (${list.length})` : 'Notes'; notes.hidden = !list.length && !may; notes.open = list.length > 0; noteForm.hidden = !may;
     noteList.replaceChildren(...list.map(n => el('li', {}, el('strong', {}, n.by), ` ${did[n.action] ?? ''} `, el('time', { datetime: new Date(n.at).toISOString() }, new Date(n.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })), el('p', {}, n.text))));
   }
+  let noting = false;
   noteButton.addEventListener('click', async () => {
-    try { const r = await o.note(noteBox.value); noteBox.value = ''; showNotes(r.notes, true); say('Note added'); } catch (e) { say(e.message, 'cms-bad'); }
+    if (noting) return; const text = noteBox.value; noting = true; noteButton.setAttribute('aria-disabled', 'true');
+    try { const r = await o.note(text); if (noteBox.value === text) noteBox.value = ''; showNotes(r.notes, true); say('Note added'); } catch (e) { say(e.message, 'cms-bad'); } finally { noting = false; noteButton.removeAttribute('aria-disabled'); }
   });
   // What readers have suggested. Using one changes the text here, as if it had been typed; it's marked as used with the next save.
   const asked = el('details', { class: 'cms-notes cms-asked', hidden: true }), askedSummary = el('summary'), askedList = el('ul'), used = new Map(); let suggested = o.suggestions ?? [];
@@ -271,10 +273,21 @@ export function mountEntry(root, o) {
   const previewAt = () => `/cms/preview/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`;
   async function move(action, note) {
     if (saving) return;
+    if (action !== 'discard' && noteBox.value.trim()) { notice.hidden = true; notes.open = true; say('Add the note you\'ve started, or clear it, then try again.', 'cms-bad'); noteBox.focus(); return; }   // the page opens again after this
     if (whole() !== base && action !== 'discard' && !(await save())) return;   // what's published is what's on the screen
     say(`${MOVES[action]}…`);
-    try { const r = await o.act(action, sha, note); if (action === 'discard') store.set(null); base = whole(); api.close(); o.moved(action, r); }
-    catch (e) { say('Not done', 'cms-bad'); ask(e.message, ['Reload', () => location.reload()], ['Close', () => { notice.hidden = true; }]); }
+    const sent = base;
+    try {
+      const r = await o.act(action, sha, note), on = () => { base = whole(); noteBox.value = ''; api.close(); o.moved(action, r); };
+      if (action === 'discard') { if (!offered) store.set(null); on(); return; }
+      // Typed while that was on its way: it's offered back when the page opens again, unless this browser won't keep it.
+      if (whole() === sent || store.set({ ...copyNow(), ...(r?.text === sent && { sha: r.sha }) })) { on(); return; }
+      say(DONE[action] ?? 'Done'); ask('That\'s done. You\'ve typed more since, and this browser won\'t keep it, so copy it before going on.', ['Copy my text', copyText], ['Go on without it', on]); notice.querySelector('button').focus();
+    } catch (e) {
+      const why = notice.hidden ? null : notice.querySelector('#cms-why');
+      if (why?.value.trim()) { say(`Not done. ${e.message}`, 'cms-bad'); why.focus(); return; }   // what they wrote stays where it is
+      say('Not done', 'cms-bad'); ask(e.message, ['Reload', () => location.reload()], ['Close', () => { notice.hidden = true; heading.focus(); }]);
+    }
   }
   const historyAt = () => `/cms/history/${encodeURIComponent(o.collection.name)}/${encodeURIComponent(slug)}`;
   // File, then Versions… in the text's own menu: the entry's history, in a new tab, so what's being written stays open here.
@@ -312,23 +325,25 @@ export function mountEntry(root, o) {
   let seen = null;
   const arrivedIn = () => (article ? arrivals.arrived(article.text) : []);
   function check() {
-    if (saving || !mayEdit) return;
+    if (!mayEdit) return;
+    if (saving) { const now = whole(); if (now !== seen && now !== base) { seen = now; store.set(copyNow()); } return; }   // a save can take long, or never end
     showPictures();
     const now = whole(); if (now === seen) return;
     seen = now;
-    if (now === base) { if (!offered) store.set(null); say(sha ? 'Saved' : ''); return; }
-    // An older unsaved copy is on offer: don't write over it until that's answered.
-    say(!offered && store.set({ text: now, sha, at: Date.now(), arrived: arrivedIn(), used: [...used.keys()] }) ? 'Not saved yet (kept in this browser)' : 'Not saved yet');
+    if (now === base) { store.set(null); say(sha ? 'Saved' : ''); return; }
+    say(store.set(copyNow()) ? 'Not saved yet (kept in this browser)' : 'Not saved yet');
   }
   const timer = setInterval(check, 1000);
 
+  const copyText = () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'));
+  let inAddress = false;
   async function save() {
     if (saving || !mayEdit) return false;
     if (article?.mergeView?.isOpen) { say('Finish the merge first, or leave it.', 'cms-bad'); return false; }
-    if (offered) { say('First restore or discard your earlier work.', 'cms-bad'); notice.querySelector('button').focus(); return false; }
+    if (offered) { say('First restore or discard your earlier work.', 'cms-bad'); offer.querySelector('button').focus(); return false; }
     const now = whole();
     if (now === base && sha) { say('Nothing has changed since the last save.'); return true; }
-    const problems = checkDetails(fieldsFor(o.collection, o.site, values()), values());
+    const problems = checkDetails(fieldsFor(o.collection, o.site, values()), values(), (data ? readYaml : readFrontMatter)(parts.frontMatter).editable);
     if (fold && problems.some(p => panel.rows.querySelector(`[data-name="${CSS.escape(p.name)}"]`))) fold.open = true;
     panel.show(problems);
     if (problems.length) { say(problems.length === 1 ? problems[0].message : `${problems.length} fields need fixing.`, 'cms-bad'); return false; }
@@ -339,22 +354,38 @@ export function mountEntry(root, o) {
       if (wrong) { say(wrong, 'cms-bad'); address.focus(); return false; }
     }
     saving = true; saveButton.setAttribute('aria-disabled', 'true'); say('Saving…');
+    const to = slug || address.value.trim();
     try {
-      const to = slug || address.value.trim(), r = await o.save(now, sha, to, arrivedIn(), [...used.keys()]);
+      let r;
+      try { r = await o.save(now, sha, to, arrivedIn(), [...used.keys()]); }
+      catch (e) {
+        // An earlier try may have worked, and only its answer been lost. Then what's saved is what was sent.
+        const there = e.conflict && await o.newer?.(to).catch(x => (x.code === 'not-found' ? 'gone' : null));
+        if (there?.text !== now || there.trashed || !there.mayEdit) throw Object.assign(e, { newer: there });
+        r = there;
+      }
+      if (typeof r?.sha !== 'string') throw new Error('The site\'s answer didn\'t arrive whole, so it isn\'t certain this was saved. Your work is still here; save again.');
       store.set(null); slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; suggested = suggested.filter(s => !used.has(s.id)); used.clear(); showSuggested(); conflict = false; notice.hidden = true;
       if (address) address.readOnly = true;
-      if (r.renamed) { let t = whole(); for (const [from, to_] of Object.entries(r.renamed)) t = t.replaceAll(from, to_); draw(t); }   // and anything typed meanwhile stays
+      if (r.renamed) { let t = whole(); for (const [from, to_] of Object.entries(r.renamed)) t = o.pictures?.swap ? o.pictures.swap(t, from, to_) : t.replaceAll(from, to_); draw(t); }   // and anything typed meanwhile stays
       store.set(null); actions = r.actions ?? actions; if (o.note) { o.mayNote = true; showNotes(r.created ? [] : noted, true); } showPr(); showMoves(); showHeading(); say('Saved'); o.saved?.(slug);
       if (o.versions && article?.saveVersion && (r.text ?? now) === whole()) article.saveVersion().catch(() => {});   // the save itself is done, and the text's own status line says if this wasn't
       return true;
     } catch (e) {
       say('Not saved', 'cms-bad');
+      if (!slug && (e.conflict || e.code === 'not-found')) { addressError.textContent = 'Another entry has this address. Choose another, then save again.'; addressError.hidden = false; notice.hidden = true; inAddress = true; address.focus(); return false; }
       conflict = !!e.conflict;
-      const newer = conflict && await o.newer?.().catch(() => null), apart = newer?.mayEdit && !newer.trashed && newer.sha !== sha ? combine(base, whole(), newer.text, { data }) : null;
-      if (conflict) ask(`${e.message} ${apart?.text != null ? 'Your changes and theirs are in different places, so they can go together.' : `${apart ? `${clashing(apart.clash)} ` : ''}${settles(newer, apart) ? 'You can settle it here, side by side.' : 'Copy your text, load the newer version, and put your changes in again.'}`}`, ...(apart?.text != null ? [['Put both together', () => together(newer)]] : settles(newer, apart) ? [['Settle it side by side', () => sideBySide(newer, apart)]] : []), ['Copy my text', () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'))], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { store.set({ text: whole(), sha, at: Date.now(), arrived: arrivedIn(), used: [...used.keys()] }); api.close(); location.reload(); }]);
+      if (e.newer === 'gone') {
+        ask('Someone set this draft aside while you were writing, so there\'s nothing to save this over. Your text is still here.', ['Copy my text', copyText], ...(o.collection.create ? [[`Start a new ${o.collection.one.toLowerCase()} with it`, () => {
+          if (!keeping.set('', { ...copyNow(), sha: null, address: slug, typed: true })) { say('This browser won\'t keep it. Copy it instead.', 'cms-bad'); return; }
+          store.set(null); api.close(); location.href = `/cms/new/${encodeURIComponent(o.collection.name)}`; }]] : []));
+        return false;
+      }
+      const newer = conflict && e.newer, apart = newer?.mayEdit && !newer.trashed && newer.sha !== sha ? combine(base, whole(), newer.text, { data }) : null;
+      if (conflict) ask(`${e.message} ${apart?.text != null ? 'Your changes and theirs are in different places, so they can go together.' : `${apart ? `${clashing(apart.clash)} ` : ''}${settles(newer, apart) ? 'You can settle it here, side by side.' : 'Copy your text, load the newer version, and put your changes in again.'}`}`, ...(apart?.text != null ? [['Put both together', () => together(newer)]] : settles(newer, apart) ? [['Settle it side by side', () => sideBySide(newer, apart)]] : []), ['Copy my text', copyText], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { if (!store.set(copyNow())) { say('This browser won\'t keep your text, so copy it first. Then reload this page.', 'cms-bad'); return; } api.close(); location.reload(); }]);
       else ask(e.message);
       return false;
-    } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || !notice.hidden) say('Not saved', 'cms-bad'); }
+    } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || inAddress || !notice.hidden) say('Not saved', 'cms-bad'); inAddress = false; }
   }
 
   const named = names => { const l = names.map(n => `“${o.collection.fields.find(f => f.name === n)?.label ?? n}”`); return l.length > 1 ? `${l.slice(0, -1).join(', ')}${l.length > 2 ? ',' : ''} and ${l.at(-1)}` : l[0]; };
@@ -409,8 +440,27 @@ export function mountEntry(root, o) {
     ask(`You wrote something here on ${new Date(top.at).toLocaleString()} that isn't what's saved now. It's kept in Versions.`, ['Look at it', () => { done(); article.openVersions(); }], ['Leave it', () => { done(); heading.focus(); }]);
   }
 
+  /** Work of theirs kept in this browser, from this tab before it was closed or from another. One at a time, each until it's answered; other questions have a place of their own. */
+  const offer = el('div', { class: 'cms-notice cms-offer' });
+  function offerKept(all) {
+    const [kept, ...rest] = all; offer.remove(); offered = !!kept; if (!kept) return;
+    if (kept.text === base) { keeping.drop(kept.key); offerKept(rest); return; }
+    const when = new Date(kept.at).toLocaleString(), button = (label, act) => { const b = el('button', { type: 'button' }, label); b.addEventListener('click', act); return b; };
+    offer.replaceChildren(el('p', { role: 'alert' }, kept.sha === sha ? `You have unsaved work here from ${when}.` : `You have unsaved work here from ${when}, and this entry has been saved since. Restoring yours and saving will replace what's here now.`, rest.length ? ` There ${rest.length === 1 ? 'is an older copy' : `are ${rest.length} older copies`} too.` : null),
+      button('Restore it', () => {
+        if (saving) return;
+        // What's been typed here meanwhile isn't thrown away: it's kept, and offered in its turn.
+        if (whole() !== base && !keptWork(storage, o.site.me.person.id, o.collection.name).set(slug, copyNow())) { say('You\'ve typed something here since. Copy it first, as this browser won\'t keep it.', 'cms-bad'); return; }
+        arrivals.load(kept.arrived); for (const s of suggested) if (Array.isArray(kept.used) && kept.used.includes(s.id)) used.set(s.id, null);
+        draw(kept.text); showSuggested();
+        if (address) { slugTouched = !!kept.typed; address.value = kept.typed ? String(kept.address ?? '') : slugFrom(String(values()[leadName()] ?? '')); }
+        seen = null; offered = false; check(); if (store.set(copyNow())) keeping.drop(kept.key); offer.remove(); heading.focus();   // any older ones are offered next time
+      }), button('Discard it', () => { keeping.drop(kept.key); offerKept(rest); seen = null; check(); (offered ? offer.querySelector('button') : heading).focus(); }));
+    notice.before(offer);
+  }
+
   const onKey = e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
-  const onLeave = e => { if (mayEdit && whole() !== base) { check(); e.preventDefault(); } };
+  const onLeave = e => { if (mayEdit && whole() !== base) { check(); e.preventDefault(); } else if (noteBox.value.trim() || notice.querySelector('#cms-why')?.value.trim()) e.preventDefault(); };
   const api = { get text() { return whole(); }, get dirty() { return whole() !== base; }, get title() { return titled(); }, save,
     close() { clearInterval(timer); removeEventListener('beforeunload', onLeave); document.removeEventListener('keydown', onKey); } };
 
@@ -419,15 +469,8 @@ export function mountEntry(root, o) {
   if (mayEdit) {
     saveButton.addEventListener('click', save); document.addEventListener('keydown', onKey); addEventListener('beforeunload', onLeave);
     if (address && values()[leadName()]) address.value = slugFrom(String(values()[leadName()]));   // a copy has a title already
-    if (address) address.addEventListener('input', () => { slugTouched = true; addressError.hidden = true; });
-    const kept = store.get();
-    if (kept && typeof kept.text === 'string' && kept.text !== base) {
-      offered = true;
-      const answer = () => { offered = false; notice.hidden = true; seen = null; };
-      const when = new Date(kept.at).toLocaleString();
-      ask(kept.sha === sha ? `You have unsaved work here from ${when}.` : `You have unsaved work here from ${when}, and this entry has been saved since. Restoring yours and saving will replace what's here now.`,
-        ['Restore it', () => { answer(); arrivals.load(kept.arrived); for (const s of suggested) if (Array.isArray(kept.used) && kept.used.includes(s.id)) used.set(s.id, null); draw(kept.text); showSuggested(); check(); }], ['Discard it', () => { answer(); store.set(null); check(); }]);
-    }
+    if (address) address.addEventListener('input', () => { slugTouched = true; addressError.hidden = true; seen = null; check(); });
+    offerKept(keeping.all(slug));
     if (!offered && o.versions && article?.openVersions) later();
   } else say(o.trashed ? 'In the trash. Take it out to change it.' : 'You can read this, but not change it.');
   // The page opened again after a move: say how it went, and start the keyboard at the top, which reads it out.

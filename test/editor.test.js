@@ -17,7 +17,7 @@ function open(t, { storage = newStorage(), slug = 'fog', text = TEXT, sha = 'a1'
   const all = sel => page.root.querySelectorAll(sel), button = label => all('button').find(b => b.textContent === label);
   const e = { page, body, sent, saved, api, storage, all, button, status: () => page.root.querySelector('.cms-status').textContent, notice: () => { const x = page.root.querySelector('.cms-notice'); return x.hidden ? null : x.textContent; },
     second: () => t.mock.timers.tick(1000), press: async label => { const b = button(label); assert.ok(b, `no "${label}" button`); b.click(); await tick(); await tick(); }, type: (sel, v) => { const i = page.root.querySelector(sel); i.value = v; i.dispatch('input'); },
-    kept: () => [...storage.all].map(([k, v]) => [k.split(':').slice(2).join(':'), JSON.parse(v).text]) };
+    kept: () => [...storage.all].map(([k, v]) => [k.split(':').slice(2).join(':').split('#')[0], JSON.parse(v).text]) };
   t.after(() => api.close()); return e;
 }
 const leaving = e => e.page.window.dispatch('beforeunload').defaultPrevented;
@@ -116,7 +116,7 @@ test('someone else saved first: both can go together, once looked over, or it sa
 
 test('unsaved work on offer is never written over before it\'s answered', async t => {
   const first = open(t); first.body.text = 'Precious'; first.second(); first.api.close(); const { storage } = first, kept = first.kept();
-  const e = open(t, { storage }); e.body.text = 'Something new'; e.second(); assert.deepEqual(e.kept(), kept); await e.press('Save'); assert.equal(e.sent.length, 0); assert.match(e.status(), /First restore or discard/);
+  const e = open(t, { storage }); e.body.text = 'Something new'; e.second(); assert.ok(e.kept().some(k => k[1] === kept[0][1])); assert.equal(e.kept().length, 2, 'and what\'s typed meanwhile is kept too'); await e.press('Save'); assert.equal(e.sent.length, 0); assert.match(e.status(), /First restore or discard/);
   await e.press('Discard it'); assert.match(e.kept()[0][1], /Something new$/); await e.press('Save'); assert.equal(e.sent.length, 1);
   const other = open(t, { storage: Object.assign(newStorage(), { all: storage.all }), id: 'p_2' }); assert.equal(other.notice(), null, 'someone else on this computer isn\'t shown it');
 });

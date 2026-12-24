@@ -55,10 +55,10 @@ const isEmpty = v => v == null || v === '' || (Array.isArray(v) && v.length === 
  * panel keeps as is are never judged.
  * @returns {Array<{ name: string, label: string, message: string }>}
  */
-export function checkDetails(fields, values) {
+export function checkDetails(fields, values, editable = {}) {
   const out = [];
   for (const f of panelFields(fields)) {
-    if (!f.edited) continue;
+    if (!f.edited || editable[f.name] === false) continue;
     const v = values[f.name], say = message => out.push({ name: f.name, label: f.label, message });
     if (isEmpty(v)) { if (f.required) say(`${f.label} is required.`); continue; }
     if (f.pattern && typeof v === 'string') {
@@ -259,7 +259,7 @@ export function drawDetails(host, { fields, frontMatter, change, entries = {}, c
       add(el('span', { class: 'di-switch' }, [box]));
     } else if (f.widget === 'relation' || f.widget === 'select') {
       const opts = () => (f.widget === 'relation' ? relationOptions(f, entries, openAt) : choicesOf(f));
-      add(choose({ noun: article(singular(f)), multiple: !!f.multiple, value: v, options: opts, ordered: f.ordered, none: f.none }));
+      add(choose({ noun: article(singular(f)), multiple: !!f.multiple, value: f.multiple && !isEmpty(v) ? [].concat(v) : v, options: opts, ordered: f.ordered, none: f.none }));
     } else if (f.widget === 'list') {
       add(choose({ noun: article(singular(f)), multiple: true, value: Array.isArray(v) ? v : v == null || v === '' ? [] : [v], options: () => listSuggestions(f, siblings), create: true, ordered: f.ordered }));
     } else if (f.widget === 'image' || f.widget === 'file') {

@@ -5,7 +5,7 @@ import { readFrontMatter, readYaml } from '../content/yaml.js';
 import { ARRIVED } from '../content/arrivals.js';
 import { compareFields, compareText } from '../content/compare.js';
 import { relationOptions } from './details.js';
-import { ask } from './ask.js';
+import { ask, askAs } from './ask.js';
 
 const root = document.querySelector('#cms'), { collection: name, slug } = root.dataset;
 const el = (tag, attrs = {}, ...kids) => {
@@ -19,6 +19,7 @@ const day = t => (t ? new Date(t).toLocaleString(undefined, { dateStyle: 'medium
 
 try {
   const [site, history] = await Promise.all([ask('/cms/api/site'), ask(at + '/history')]);
+  askAs(site.me.person.id);
   const collection = site.collections.find(c => c.name === name), { versions } = history, texts = new Map();
   const textOf = async v => { if (!v) return null; if (!texts.has(v.id)) texts.set(v.id, (await ask(`${at}/version/${v.id}`)).text); return texts.get(v.id); };
   const label = v => `${day(v.at)}, ${v.by}`;
@@ -41,15 +42,16 @@ try {
       el('div', {}, el('div', { class: 'h-tools' }, tools, sourceLabel, whoBox && el('label', {}, whoBox, ' Show who added what'), restore), status, shown)));
 
   function offerBack() {
+    turn++;   // a comparison still on its way would write over the question
     const yes = el('button', { type: 'button', class: 'h-restore', on: bringBack }, 'Yes, restore it');
-    status.replaceChildren(`Bring back the version from ${label(versions[chosen])}? It's saved as a new draft, so what's there now stays in the history. `, yes, ' ', el('button', { type: 'button', class: 'h-restore', on: draw }, 'Cancel'));
+    status.replaceChildren(`Bring back the version from ${label(versions[chosen])}? It's saved as a new draft, so what's there now stays in the history. `, yes, ' ', el('button', { type: 'button', class: 'h-restore', on: () => { draw(); restore.focus(); } }, 'Cancel'));
     yes.focus();
   }
   async function bringBack() {
     const v = versions[chosen];
     status.textContent = 'Restoring…';
     try { await ask(at, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ restore: v.id, sha: history.sha }) }); location.reload(); }
-    catch (e) { status.textContent = 'Not restored. ' + (e.conflict ? 'Someone saved this entry since you opened this page. Reload to see their version first.' : e.message); }
+    catch (e) { status.textContent = 'Not restored. ' + (e.conflict ? 'Someone saved this entry since you opened this page. Reload to see their version first.' : e.message); restore.focus(); }
   }
 
   const words = list => list.map(w => (w.kind === 'same' ? w.text : mark(w.kind, w.text)));
