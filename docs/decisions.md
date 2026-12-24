@@ -563,6 +563,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 242. **Moving in from WordPress drops an inner style rather than show a stray asterisk.** Where bold, italic, and struck-through text begin or end at the
     same spot in ways Markdown can't tell apart, the inner one goes and the words stay. Bold and italic over exactly the same words are both kept.
 
+243. **Each picture has its own page**, from **Pictures**. It shows where the picture is used and what's said of it in each place. Its alt text, credit, licence,
+    and source can be changed in up to 20 entries at once, in one change on GitHub: all of them, or none. Only entries on the site that the person may
+    publish are offered. One with a draft under way is named, and left alone. A field left empty changes nothing, so clearing one is done in the entry.
+    Captions aren't offered, because each belongs to its own text. What's said still lives in each entry; a record per picture is still open (173).
+
 ## Still open
 
 - **Suggestions from readers (167):** should only some roles be able to, such as members?

@@ -59,6 +59,27 @@ const quoted = v => { let out = ''; for (const p of pieces(v)) out += p.raw ?? (
 export const LASTING = ['alt', 'credit', 'licence', 'source'];
 /** Which of `words` ({ alt, credit, … }) some figure of `src` in this text says nothing about. An empty one was left empty on purpose. */
 export const lacking = (text, src, words) => LASTING.filter(k => words?.[k] && figuresIn(text).some(f => f.src === src && f[k] === undefined));
+/**
+ * The text, with every figure of `src` saying `words`, whatever it said before: { text, changes: [{ in, was, now }], left, shown }. Other settings, other
+ * figures, and any in `skip` ([[from, to]], such as code) stay as they are. Words that wouldn't read back the same are counted in `left`, and the figures of it in `shown`.
+ */
+export function sayOf(text, src, words, skip = []) {
+  const changes = []; let left = 0, shown = 0;
+  const out = text.replace(FIGURE, (line, inside, at) => {
+    if (skip.some(([a, z]) => at < z && at + line.length > a) || readFigure(inside).src !== src) return line;
+    shown++; const was = readFigure(inside), parts = split(inside), mine = [];
+    for (const k of LASTING) if (words[k] && was[k] !== words[k]) {
+      const i = parts.findIndex((p, n) => n && p.startsWith(`${k}:`)), said = `${k}:${quoted(words[k])}`;
+      if (i > 0) parts[i] = said; else parts.push(said);
+      mine.push({ in: k, was: was[k] ?? '', now: words[k] });
+    }
+    if (!mine.length) return line;
+    const next = `{figure ${parts.join(' | ')}}`, all = figuresIn(next), meant = { ...was, ...Object.fromEntries(mine.map(c => [c.in, c.now])) }, same = f => JSON.stringify(Object.entries(f).sort());
+    if (all.length !== 1 || same(all[0]) !== same(meant)) { left++; return line; }
+    changes.push(...mine); return next;
+  });
+  return { text: out, changes, left, shown };
+}
 /** The text, with what each figure of `src` doesn't say added from `words`. Nothing that's there changes. */
 export function withWords(text, src, words) {
   return text.replace(FIGURE, (line, inside) => {

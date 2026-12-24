@@ -4,7 +4,7 @@ A comparison with WordPress and Joomla, from memory, to choose what to build nex
 
 | Area | Here now | Next | Later, or not at all |
 |---|---|---|---|
-| Writing | Starting from a copy, fields, text with preview, tables, footnotes, unsaved work kept, two people's edits settled side by side, find and replace across the site, pictures with a library, cropping, turning, deleting unused ones | | Page-builder blocks: no |
+| Writing | Starting from a copy, fields, text with preview, tables, footnotes, unsaved work kept, two people's edits settled side by side, find and replace across the site, pictures with a library, and a page for each where its credit and alt text change everywhere at once, cropping, turning, deleting unused ones | | Page-builder blocks: no |
 | Workflow | A calendar, a queue for going through what's waiting, quick edits, draft, review, approve, publish, schedule, take off, put back, notes on a draft, readers' suggestions, emails about what's waiting | | |
 | History | Every version, comparison, restore, who added, approved, and published what, entries deleted on GitHub, and a copy of any version to send or print | | |
 | Organizing | Tags with their own articles, series to read in order, featured, a list of everything, full-text search that offers near spellings, filters, what uses an entry, saved views, one change to several, trash, new addresses with a redirect, for tags in use too, combining two tags | | Nested categories |

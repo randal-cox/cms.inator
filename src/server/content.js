@@ -17,7 +17,8 @@ import { countWords } from '../../vendor/draft-inator/editor/words.js';
 import { alike } from '../content/alike.js';
 import { replaceInEntry, wrongWords } from '../content/replace.js';
 import { hasWordsOf } from '../content/leaks.js';
-import { LASTING, figuresIn } from '../content/figure.js';
+import { LASTING, figuresIn, sayOf } from '../content/figure.js';
+import { codeRanges } from '../../vendor/draft-inator/editor/code.js';
 import { acceptText, creditText } from '../content/credit.js';
 import { markArrivals, placeArrivals } from '../content/arrivals.js';
 import { findUnfinished, longTexts, placesIn } from '../content/check.js';
@@ -275,34 +276,43 @@ export function createContent({ site, groups, repository, index, builtAt = null,
   async function replacing(me, asked, only = null) {
     if (!me.may.includes('publish')) throw new Refused('Only people who may publish can change several entries at once.', 403);
     const wrong = wrongWords(asked); if (wrong) throw new Refused(wrong);
+    return sweep(me, (of, seen) => replaceInEntry(of, seen, asked), only);
+  }
+  /** `change` gives what it would do to one entry: { changes, fields, body, left }. This keeps to what's this person's to publish, and that reads back as meant. */
+  async function sweep(me, change, only = null) {
     const kinds = new Set(collections(me).filter(c => !['roles', 'settings'].includes(c.part)).map(c => c.name)), drafts = new Set((await repository.drafts()).map(d => `${d.collection}/${d.slug}`)), out = { entries: [], waiting: [], left: [] };
     for (const e of await current(c => kinds.has(c.name) && c.fields.some(f => f.name === 'draft'))) {
       const id = `${e.of.name}/${e.slug}`; if (only && !only.has(id)) continue;
       const entry = readEntry(e.of, e.text), at = { site, collection: e.of, slug: e.slug, entry }; if (inTrash(entry) || !mayOpen(me, at) || !mayEdit(me, at) || passagesOf(entry).problem) continue;
-      const r = replaceInEntry(e.of, { values: entry.values, body: e.of.kind === 'data' ? '' : splitFrontMatter(e.text).body }, asked), about = { collection: e.of.name, slug: e.slug, title: String(entry.values.title ?? entry.values.name ?? e.slug) };
+      const r = change(e.of, { values: entry.values, body: e.of.kind === 'data' ? '' : splitFrontMatter(e.text).body }), about = { collection: e.of.name, slug: e.slug, title: String(entry.values.title ?? entry.values.name ?? e.slug) };
       if (!r.changes.length) { if (r.left) out.left.push(about); continue; }
       if (drafts.has(id)) { out.waiting.push(about); continue; }
       let text = withFields(e.of, e.text, r.fields); if (e.of.kind !== 'data') text = joinFrontMatter({ frontMatter: splitFrontMatter(text).frontMatter, body: r.body });
       // It has to read back as meant: the same but for those words, and for the same people.
       const then = readEntry(e.of, text), whole = v => JSON.stringify([visibilityOf(v), passagesOf(v).problem, passagesOf(v).passages.map(p => p.groups)]), rest = v => JSON.stringify(Object.entries(v.values).filter(([k]) => !Object.hasOwn(r.fields, k) && k !== 'body'));
       if (whole(then) !== whole(entry) || rest(then) !== rest(entry) || Object.entries(r.fields).some(([k, v]) => then.values[k] !== v) || knotIn(at) !== knotIn({ ...at, entry: then }) || new TextEncoder().encode(text).length > MAX_BYTES) { out.left.push(about); continue; }
-      out.entries.push({ ...about, sha: e.sha, path: e.path, text, changes: r.changes, left: r.left });
+      out.entries.push({ ...about, sha: e.sha, path: e.path, text, changes: r.changes, left: r.left, ...(r.same && { same: true }) });
     }
     const by = (a, b) => a.title.localeCompare(b.title); out.entries.sort(by); out.waiting.sort(by); out.left.sort(by);
     return out;
   }
   /** Do it, in the entries picked, as they were when they were looked at: [{ id: "collection/slug", sha }]. One change on GitHub: all of them, or none. */
   async function replaceAll(me, asked, picks) {
+    const { entries, places } = await together(me, picks, only => replacing(me, asked, only), 'replace', 'Change words');
+    return { entries, places };
+  }
+  async function together(me, picks, find, action, what) {
     if (!me.person.name) throw new Refused('Add your name on your account page first, so your edits carry it.', 403);
     if (!picks.length) throw new Refused('Tick at least one first.');
     if (picks.length > MAX_AT_ONCE) throw new Refused(`Change up to ${MAX_AT_ONCE} at a time.`);
-    const shas = new Map(picks.map(p => [p.id, p.sha])), { entries } = await replacing(me, asked, shas), moved = new Refused('One of those has changed since you looked, so nothing was changed. Look again first.', 409);
-    if (entries.length !== shas.size || entries.some(e => shas.get(`${e.collection}/${e.slug}`) !== e.sha)) throw moved;
+    const shas = new Map(picks.map(p => [p.id, p.sha])), all = (await find(shas)).entries, moved = new Refused('One of those has changed since you looked, so nothing was changed. Look again first.', 409);
+    if (all.length !== shas.size || all.some(e => shas.get(`${e.collection}/${e.slug}`) !== e.sha)) throw moved;
+    const entries = all.filter(e => !e.same); if (!entries.length) throw new Refused('They already say that, so there was nothing to change.');
     try {
-      await repository.together({ name: `replace-${entries[0].sha.slice(0, 12)}`, message: `Change words in ${entries.length === 1 ? `${site.collection(entries[0].collection).one.toLowerCase()} "${entries[0].slug}"` : `${entries.length} entries`}`, author: { name: me.person.name, email: authorEmail(me.person.id) },
+      await repository.together({ name: `${action}-${entries[0].sha.slice(0, 12)}`, message: `${what} in ${entries.length === 1 ? `${site.collection(entries[0].collection).one.toLowerCase()} "${entries[0].slug}"` : `${entries.length} entries`}`, author: { name: me.person.name, email: authorEmail(me.person.id) },
         files: entries.map(({ path, sha, text }) => ({ path, sha, text })) });
     } catch (e) { if (e instanceof SaveConflict) throw moved; if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
-    for (const e of entries) await noted(me, 'replace', e.collection, e.slug);
+    for (const e of entries) await noted(me, action, e.collection, e.slug);
     return { entries: entries.map(({ collection, slug, title }) => ({ collection, slug, title })), places: entries.reduce((n, e) => n + e.changes.length, 0) };
   }
 
@@ -815,6 +825,32 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     }).sort((a, b) => a.label.localeCompare(b.label));
   }
 
+  /**
+   * One picture, and what can be done about its words: { ...as media() has it, words, places: [{ collection, slug, title, sha }], waiting, others }.
+   * `places` are entries where this person can change what's said of it now. `waiting` have a draft in the way. `others` are for someone else to change.
+   */
+  async function pictured(me, name) {
+    const p = (await media(me)).find(p => p.name === name); if (!p) throw new Refused('There\'s no such picture.', 404);
+    const said = p.uses.filter(u => u.figure), id = u => `${u.collection}/${u.slug}`, only = new Set(said.map(id));
+    const { entries, waiting } = only.size && me.may.includes('publish') ? await sweep(me, saying(p.address, {}), only) : { entries: [], waiting: [] };
+    const can = new Map(entries.map(e => [id(e), e.sha])), held = new Set(waiting.map(id));
+    return { ...p, words: told(p).said?.words ?? {}, places: said.filter(u => can.has(id(u))).map(u => ({ ...u, sha: can.get(id(u)) })), waiting: said.filter(u => held.has(id(u))), others: said.filter(u => !can.has(id(u)) && !held.has(id(u))), bare: p.uses.filter(u => !u.figure) };
+  }
+  // An entry that shows the picture and says all this already still counts as found, so that ticking it isn't a mistake.
+  const saying = (address, words) => (of, { body }) => {
+    const r = sayOf(body, address, words, codeRanges(body));
+    if (r.left) throw new Refused('Those words can\'t be written in a figure. Look for a stray { } or $.');
+    return r.shown ? { fields: {}, body: r.text, left: 0, changes: r.changes.length ? r.changes : [{}], same: !r.changes.length } : { changes: [], left: 0 };
+  };
+  /** Say these words about a picture in the entries picked, as they were when they were looked at. A word left empty isn't touched. All of them, or none. */
+  async function reword(me, name, asked, picks) {
+    if (!me.may.includes('publish')) throw new Refused('Only people who may publish can change several entries at once.', 403);
+    const p = await pictured(me, name), words = Object.fromEntries(LASTING.map(k => [k, String(asked[k] ?? '').replace(/[\p{Cc}\s]+/gu, ' ').trim()]).filter(([, v]) => v));
+    if (!Object.keys(words).length) throw new Refused('Write something to say about it first.');
+    const long = Object.keys(words).find(k => words[k].length > 1000); if (long) throw new Refused('Keep each under 1,000 letters.');
+    return together(me, picks, only => sweep(me, saying(p.address, words), only), 'picture-words', 'Change what\'s said of a picture');
+  }
+
   /** What's said of a picture where it's said most fully, for using it again: { said: { from, words } }. */
   function told(p) {
     const full = u => LASTING.filter(k => u.figure?.[k]).length, best = p.uses.reduce((a, b) => (b.figure && (!a || full(b) > full(a)) ? b : a), null);
@@ -914,5 +950,5 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     return { me: { person: me.person, may: me.may }, notes: !!notes, versions: !!kept, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft, ...told(p) })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address, part, dates }) => ({ name, label, one, kind, fields, create, address, part, dates, preview: !!render && previewable({ name, address }) })) };
   }
-  return { quick, quickly, uses, suggest, decline, suggested, withdraw, open, renaming, combining, replacing, replaceAll, removePictures, byline, bylines, newByline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, ownList, ownVersion, ownAdd, ownChange, list, reach, describe, collections };
+  return { quick, quickly, uses, suggest, decline, suggested, withdraw, open, renaming, combining, replacing, replaceAll, removePictures, byline, bylines, newByline, note, preview, check, unfinished, save, act, several, media, pictured, reword, picture, history, credit, deleted, version, exporting, exported, ownList, ownVersion, ownAdd, ownChange, list, reach, describe, collections };
 }

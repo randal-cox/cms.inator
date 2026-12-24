@@ -8,6 +8,7 @@
    serves the built site. Every page request goes through the gate here; a host must not serve gated files any other way
    (on Workers that means run_worker_first). */
 import { canonicalPath } from '../content/groups.js';
+import { LASTING } from '../content/figure.js';
 import { SaveConflict } from './github.js';
 import { createPeople, Refused, SESSION_MS } from './people.js';
 import { createSignIn, FLOW_MS } from './sign-in.js';
@@ -275,6 +276,15 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       } catch (e) { if (!(e instanceof Refused || e instanceof SaveConflict)) throw e; error = e.message; status = e.status ?? 409; }
       return respond(admin.mediaPage({ me, collections, groups, pictures: await content.media(me), ask: Object.fromEntries(url.searchParams), error, removed }), status, undefined, CSP + "; img-src 'self'");
     }
+    const pictured = /^\/cms\/picture\/(.+)$/.exec(path);
+    if (pictured) {
+      const words = sent && Object.fromEntries(LASTING.map(k => [k, String(sent.get(k) ?? '')])); let error = null, did = null, status = 200;
+      try {
+        if (sent) try { did = await content.reword(me, pictured[1], words, sent.getAll('pick').map(p => { const [sha, id] = String(p).split(/ (.*)/s); return { sha, id }; })); }
+        catch (e) { if (!(e instanceof Refused) || e.status === 404) throw e; error = e.message; status = e.status ?? 400; }
+        return respond(admin.picturePage({ me, collections, groups, picture: await content.pictured(me, pictured[1]), sent: error ? { words, picks: sent.getAll('pick').map(p => String(p).split(/ (.*)/s)[1]) } : null, did, error, most: MAX_AT_ONCE }), status, undefined, CSP + "; img-src 'self'");
+      } catch (e) { if (!(e instanceof Refused)) throw e; return e.status === 404 ? notFound() : respond(pages.noticePage('Not now', e.message, { href: '/cms/media', text: 'Back to the pictures' }), e.status ?? 400); }
+    }
     if (path === '/cms/views') {
       const name = String(sent.get('list') ?? ''), to = name ? `/cms/content/${name}` : '/cms/all';
       if (name && !collections.some(c => c.name === name)) return notFound();
@@ -397,8 +407,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (content && path.startsWith('/cms/api/')) return api(request, path);
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
-    if (content && request.method === 'POST' && /^\/cms\/((media|views|replace)$|(content|rename|combine|review|quick)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
-    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|combine|preview|export|review|quick)\/.*|\/(roles|review|activity|media|to-fix|replace|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && request.method === 'POST' && /^\/cms\/((media|views|replace)$|(content|rename|combine|review|quick|picture)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
+    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|combine|preview|export|review|quick|picture)\/.*|\/(roles|review|activity|media|to-fix|replace|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);
