@@ -69,7 +69,8 @@ if (me) {
   if (!kept) try { sessionStorage.setItem(key, JSON.stringify({ lists, until: Date.now() + 5 * 60_000 })); } catch { /* not kept, then */ }
   const more = lists.filter(l => l?.pages[location.pathname]);
   if (more.length) document.querySelector('.head, main > h1, main .about')?.append(make('p', { className: 'fuller' }, 'There\'s more of this for you: ', ...more.flatMap((l, i) => [...(i ? [', '] : []), make('a', { href: l.pages[location.pathname], textContent: `the version for ${l.label}` })]), '.'));
-  if (me.groups.includes('members')) link.before(make('a', { href: '/members/', textContent: 'Members' }));
+  // The way into each private area this person can open, by its own name and address.
+  me.gates.forEach((href, i) => { if (lists[i]?.label) link.before(make('a', { href, textContent: lists[i].label })); });
 }
 
 const form = document.querySelector('#search');

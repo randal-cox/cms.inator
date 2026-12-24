@@ -64,6 +64,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
     fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, text);
     return finish([], `Wrote ${file}.`);
   };
+  const told = notes => notes.forEach(n => log('· ' + n));
   const looked = paths => { const not = unread(paths); if (not.length) log(`· The leak check can't look inside ${not.length === 1 ? 'this file' : `these ${not.length} files`}, so check by hand: ${not.slice(0, 10).join(', ')}${not.length > 10 ? ', and more' : ''}`); };
   if (!['new', 'serve', 'check', 'access', 'gates', 'codeowners', 'leaks', 'build', 'ready', 'github', 'first-admin', 'import-wordpress'].includes(command)) { log(HELP); return command && command !== 'help' ? 2 : 0; }
   try {
@@ -77,7 +78,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       return startSite(root, { origin: `http://localhost:${at}`, keep, log, ...(extra && { statics: extra }), ...(renderer && { render: renderer }) }).then(site => { listen(site, { port: at, open: !args.includes('--no-open'), busy: `Port ${at} is in use. Try --port ${at + 1}.`, say: url => log(`✓ ${url}\n\nSign in as any of these. The code is at ${url}sim/mail\n${site.who.map(([email, label]) => `  ${email}  ${label}`).join('\n')}\n\n${keep ? 'What you publish is written to this site\'s files. Drafts, people, and roles given here are gone when you stop.' : 'Nothing done here is kept. To have what you publish written to this site\'s files, add --keep.'}\nPress Ctrl+C to stop.`) }); return 0; }).catch(e => finish([e.message]));
     }
     if (command === 'ready') return finish([...(readSite(root).site.repository.owner === 'example' ? ['The CMS config\'s backend still has an example repository. Put the site\'s own there, as owner/name.'] : []), ...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
-    const { site, groups, entries, skipped } = readSite(root);
+    const { site, groups, entries, skipped } = readSite(root), whole = () => entries.map(e => ({ ...e, text: fs.readFileSync(path.join(root, e.path), 'utf8') }));
     if (command === 'import-wordpress') {
       if (!folder) throw new Error('Say which file WordPress exported.');
       return importWordpress({ root, site, groups, entries, file: path.resolve(folder), uploads: uploads && path.resolve(uploads), drafts: args.includes('--drafts'), write }).then(({ lines, moved }) => {
@@ -96,10 +97,10 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       const origins = [folder, ...more_].filter(Boolean).map(a => { const u = URL.parse(a); if (!u || (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname))) throw new Error(`"${a}" has to be a whole address, starting with https://.`); return u.origin; });
       if (!origins.length) throw new Error('Say the site\'s address, starting with https://.');
       if (command === 'access') { log(checklist(groups, origins)); return 0; }
-      return checkGates({ groups, entries, origins, get }).then(({ problems, notes, asked }) => { notes.forEach(n => log('· ' + n)); return finish(problems, `Nothing private was open, in ${asked} tries at ${origins.join(', ')}.`); }, e => finish([e.message]));
+      return checkGates({ groups, entries, origins, get }).then(({ problems, notes, asked }) => { told(notes); return finish(problems, `Nothing private was open, in ${asked} tries at ${origins.join(', ')}.`); }, e => finish([e.message]));
     }
     if (command === 'access') return generated('access.json', JSON.stringify(accessFile(groups), null, 2) + '\n');
-    if (command === 'codeowners') { const { text, notes } = codeowners({ site, groups, entries }); notes.forEach(n => log('· ' + n)); return generated('.github/CODEOWNERS', text); }
+    if (command === 'codeowners') { const { text, notes } = codeowners({ site, groups, entries }); told(notes); return generated('.github/CODEOWNERS', text); }
     if (command === 'leaks') {
       if (!folder) throw new Error('Say which folder the built site is in.');
       const built = path.resolve(folder), all = listFiles(built);
@@ -108,7 +109,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       const every = all.filter(f => !isOurs(f)), files = every.filter(isText).map(f => ({ path: '/' + f, text: fs.readFileSync(path.join(built, f), 'utf8') }));
       if (!files.length) throw new Error(`There are no pages in ${folder}, so there was nothing to check.`);
       looked(every);
-      return finish(findLeaks({ groups, entries, files, media: site.media, others: every.map(f => '/' + f) }), `No leaks found in ${files.length} files.`);
+      return finish(findLeaks({ groups, entries: whole(), files, media: site.media, others: every.map(f => '/' + f) }), `No leaks found in ${files.length} files.`);
     }
     if (command === 'build') {
       if (!folder || !origin || !renderer) throw new Error('Say which folder to build into, --origin (the site\'s address), and --render (the module whose `options.render` turns text into HTML, and whose `works` it can cite).');
@@ -120,9 +121,9 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       const more = extra ? listFiles(path.resolve(root, extra)).map(f => [f, path.join(path.resolve(root, extra), f)]) : [];
       return import(pathToFileURL(path.resolve(root, renderer)).href).then(({ options, works, cite }) => {
         const kept = site.media && path.join(root, site.media.folder), pictures = kept ? (fs.existsSync(kept) ? listFiles(kept) : []).map(f => `${site.media.folder}/${f}`) : null;
-        const made = Date.now(), { files, copies, problems } = buildSite({ pictures, site, groups, entries, render: options.render, works, cite, now: made, origin: new URL(origin).origin });
-        looked(more.map(([f]) => f));
-        problems.push(...findLeaks({ groups, entries, media: site.media, others: [...copies.keys(), ...more.map(([f]) => '/' + f)], files: [...[...files].map(([p, text]) => ({ path: p, text })), ...more.filter(([f]) => isText(f)).map(([f, from]) => ({ path: '/' + f, text: fs.readFileSync(from, 'utf8') }))] }));
+        const made = Date.now(), { files, copies, problems, notes } = buildSite({ pictures, site, groups, entries, render: options.render, works, cite, now: made, origin: new URL(origin).origin });
+        told(notes); looked(more.map(([f]) => f));
+        problems.push(...findLeaks({ groups, entries: whole(), now: made, media: site.media, others: [...copies.keys(), ...more.map(([f]) => '/' + f)], files: [...[...files].map(([p, text]) => ({ path: p, text })), ...more.filter(([f]) => isText(f)).map(([f, from]) => ({ path: '/' + f, text: fs.readFileSync(from, 'utf8') }))] }));
         for (const [f] of more) if (files.has('/' + f) || copies.has('/' + f) || /^(theme|cms\/app)\//.test(f)) problems.push(`${extra}/${f} has the same address as something the build makes.`);
         if (problems.length) return finish(problems);
         fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(mark, '');
@@ -147,6 +148,8 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       for (const x of [].concat(e.entry.values.editors ?? [])) if (!people.has(String(x)) && !groups.get(String(x))) problems.push(`${e.path}: "editors" names "${x}", who isn't a person or a group here.`);
     }
     site.advice.forEach(a => log('• ' + a));
+    // What a build would leave out. The pages themselves aren't made, so this needs no renderer.
+    told(buildSite({ site, groups, entries, render: () => '', now: Date.now(), origin: 'https://example.org', lazy: true }).notes);
     return finish(problems, `${site.collections.length} collections, ${groups.list.length} groups, and ${entries.length} entries are sound.`);
   } catch (error) { return finish([error.message]); }
 }

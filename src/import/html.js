@@ -75,6 +75,8 @@ export function htmlToMarkdown(html, { paragraphs = false, link = h => h, pictur
     return `{figure ${address(at.src)}${alt ? ` | alt:${quote(alt)}` : ''}${caption ? ` | caption:${quote(caption)}` : ''}}`;
   };
   const words = n => (n.text ?? (RAW.has(n.tag) ? '' : (n.tag === 'br' ? ' ' : '') + n.kids.map(words).join(BLOCK.has(n.tag) ? ' ' : ''))).replace(OURS, ''), said = n => words(n).replace(/\s+/g, ' ').trim();
+  // In code, a line's end counts, however it's written.
+  const codeIn = n => (n.text ?? (RAW.has(n.tag) ? '' : n.tag === 'br' ? '\n' : n.kids.map(codeIn).join('') + (BLOCK.has(n.tag) ? '\n' : ''))).replace(OURS, '');
   const find = (n, tag, out = []) => { for (const k of n.kids ?? []) if (k.tag === tag) out.push(k); else find(k, tag, out); return out; };
   const outside = n => { const href = n.attrs.src || n.attrs.data || find(n, 'source')[0]?.attrs.src || ''; const to = href.startsWith('//') ? 'https:' + href : href; if (!/^https?:\/\//i.test(to)) { notes.add('something embedded, with no address'); return ''; } notes.add('something embedded, now a link'); return `<${to.replace(/[\s<>\\{}`]/g, encodeURIComponent)}>`; };
 
@@ -142,7 +144,7 @@ export function htmlToMarkdown(html, { paragraphs = false, link = h => h, pictur
       else if (t === 'ul' || t === 'ol') { const made = list(n, before % 2 === 1); if (made) { put(made); lists = before + 1; } }
       else if (t === 'dl') for (const k of n.kids) { if (k.tag === 'dt') { const h = line(k.kids, true); put(h && (/[*`[]/.test(h) ? h : `**${h}**`)); } else for (const b of blocks(k.kids ?? [], top)) put(b); }
       else if (t === 'blockquote') { const inner = blocks(n.kids, false).join('\n\n'); put(inner && inner.split('\n').map(l => (l ? '> ' + l : '>')).join('\n')); }
-      else if (t === 'pre') { const code = words({ kids: n.kids.map(k => k) }).replace(/\r\n?/g, '\n').replace(/^\n|\s+$/g, ''), fence = '`'.repeat(Math.max(2, ...(code.match(/`{3,}/g) ?? []).map(x => x.length)) + 1); put(code.trim() && `${fence}${/\blang(?:uage)?-([a-z0-9+#-]{1,20})/i.exec(`${n.attrs.class ?? ''} ${find(n, 'code')[0]?.attrs.class ?? ''}`)?.[1] ?? ''}\n${code}\n${fence}`); }
+      else if (t === 'pre') { const code = codeIn({ kids: n.kids }).replace(/\r\n?/g, '\n').replace(/^\n|\s+$/g, ''), fence = '`'.repeat(Math.max(2, ...(code.match(/`{3,}/g) ?? []).map(x => x.length)) + 1); put(code.trim() && `${fence}${/\blang(?:uage)?-([a-z0-9+#-]{1,20})/i.exec(`${n.attrs.class ?? ''} ${find(n, 'code')[0]?.attrs.class ?? ''}`)?.[1] ?? ''}\n${code}\n${fence}`); }
       else if (t === 'hr') put('***');
       else if (t === 'table') put(table(n));
       else if (['iframe', 'video', 'audio', 'object', 'embed'].includes(t)) { later.push(outside(n)); put(''); }

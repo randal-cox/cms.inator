@@ -1,6 +1,7 @@
 /* cms.inator: entries from a WordPress export (Tools → Export → All content: one XML file). What's in it that readers never saw stays out: emails, login
    names, passwords, comments, and, unless they're asked for, drafts and private posts. No file or network access here; runs anywhere. */
 import { decode, htmlToMarkdown, wordsIn } from './html.js';
+import { readDate } from '../content/dates.js';
 import { slugFrom } from '../editor/entry.js';
 
 const XML = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }, plain = s => s.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|(\w+));/gi, (all, x, d, n) => (n ? XML[n] ?? all : decode(all)));
@@ -21,7 +22,7 @@ export function readXml(xml) {
   return root;
 }
 
-const tidy = s => String(s ?? '').replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim(), title = s => tidy(wordsIn(String(s ?? ''))), isDate = s => /^(?!0000)\d{4}-\d\d-\d\d/.test(s) && !Number.isNaN(Date.parse(s.slice(0, 10)));
+const tidy = s => String(s ?? '').replace(/\p{Cc}+/gu, ' ').replace(/\s+/g, ' ').trim(), title = s => tidy(wordsIn(String(s ?? ''))), isDate = s => /^(?!0000)\d{4}-/.test(s) && readDate(s.slice(0, 10)) !== null;
 /** An address without what doesn't matter for telling two apart. */
 const bare = u => u.trim().replace(/^https?:/i, '').replace(/^\/\/(www\.)?/i, '//').replace(/#.*$/, '').replace(/\/(?=\?|$)/, '').toLowerCase();
 
@@ -62,8 +63,8 @@ export function readExport(xml) {
     if (type !== 'post' && type !== 'page') { if (!['revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'wp_global_styles', 'wp_navigation'].includes(type)) leave(`"${tidy(type).slice(0, 40)}"`); continue; }
     if (['trash', 'auto-draft', 'inherit'].includes(status)) { if (status === 'trash') leave('in the trash'); continue; }
     const comments = all(item, 'wp:comment').length; if (comments) left.set('comments', (left.get('comments') ?? 0) + comments);
-    // Anything but these two is off. A status nobody knows is too.
-    const off = get(item, 'wp:post_password') ? 'behind a password' : status === 'publish' || status === 'future' ? null : status === 'private' ? 'private' : 'a draft', date = get(item, 'wp:post_date').trim();
+    // Anything but these two is off. A status nobody knows is too, and one to come with no day it comes: without its date, it would be public at once.
+    const date = get(item, 'wp:post_date').trim(), off = get(item, 'wp:post_password') ? 'behind a password' : status === 'publish' || (status === 'future' && isDate(date)) ? null : status === 'future' ? 'scheduled with no date' : status === 'private' ? 'private' : 'a draft';
     posts.push({ id, type, off, title: title(get(item, 'title')), link: get(item, 'link').trim(), slug: decodeURIComponentSafe(get(item, 'wp:post_name')), date: isDate(date) ? date.slice(0, 10) : null, sticky: get(item, 'wp:is_sticky') === '1', html: get(item, 'content:encoded'), excerpt: title(get(item, 'excerpt:encoded')),
       author: logins.get(get(item, 'dc:creator')) ?? null, cover: meta._thumbnail_id ?? null, terms: [...new Set(all(item, 'category').filter(c => ['category', 'post_tag'].includes(c.attrs.domain) && c.attrs.nicename !== 'uncategorized').map(c => term(c.attrs.domain, c.attrs.nicename ?? '', c.text, '')))] });
   }
@@ -102,7 +103,7 @@ export function planImport(from, { taken, people = [], tags = [], addressOf, pic
     if (taken(kind, slug)) { there.push(`${kind}/${slug}`); continue; }
     const mine = new Set(), picture = (src, attrs = {}) => { const names_ = uploadOf(src, url), id = /\bwp-image-(\d+)\b/.exec(attrs.class ?? '')?.[1], alt = from.files.get(id)?.alt; if (names_) used.add(src); const at = pictures.get(src); if (names_ && !at) mine.add('a picture that still comes from the old site'); const full = URL.parse(src, url); return full && { src: at ?? full.href, alt }; };
     const link = h => { const full = URL.parse(h, p.link || url); if (h.startsWith('#') || !full) return h; const to = now.get(bare(full.href)); if (to) return to + full.hash; if (full.host === URL.parse(url)?.host) mine.add('a link to a page of the old site that isn\'t coming along'); return full.href; };
-    let html = p.html; const blocks = html.includes('<!-- wp:');
+    let html = p.html; const blocks = html.includes('<!-- wp:'); if (/<!-- wp:block\s/.test(html)) mine.add('a reused block, whose words aren\'t in the post, so they\'re missing here');
     html = shortcode(html, 'caption', (a, inside) => { const e = inside.search(/<\/a>|<img[^>]*>(?![\s\S]{0,20}<\/a>)/i), cut = e < 0 ? 0 : inside.indexOf('>', e) + 1; return `<figure>${inside.slice(0, cut)}<figcaption>${inside.slice(cut) || a.caption || ''}</figcaption></figure>`; }, true);
     html = shortcode(html, 'embed', (a, inside) => `<figure>${inside}</figure>`, true);
     html = shortcode(html, 'gallery', a => (a.ids ?? '').split(',').map(id => from.files.get(id.trim())).filter(Boolean).map(f => `<figure><img src="${f.url.replace(/"/g, '%22')}" alt="${f.alt.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"><figcaption>${f.caption.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</figcaption></figure>`).join(''), false);
