@@ -367,7 +367,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     anyone whose own page is restricted, as the site does.
 149. **A copy can't be called back.** A restricted one says so at the top, and so does an old version that was open to more people than the entry is now,
     or that has words from a part since kept for some readers.
-    Downloads aren't in the activity log, since reading isn't either. Randal may want them there.
+    Downloads weren't in the activity log, since reading isn't either. Some are now: 196.
 150. **Limits on a copy:** 25 pictures, and 15 MB of them. Pictures from other sites stay there, so they need a connection.
     Large pictures take more processor time than Cloudflare's free plan allows, about 15 ms for each MB on this Mac, so that needs the paid plan.
 151. **Text that would stall or crash the Markdown renderer can't be saved.** One paragraph may have 300 square brackets and 1,000 asterisks or underscores,
@@ -479,6 +479,9 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     cite.inator 0.6 takes the old one for a mistake, so To fix lists articles that still have it. Nobody's text is changed for them.
 195. **More than 5,000 spaces or empty lines in a row can't be saved**, with a message saying where. Nobody writes that on purpose, and it can hold
     up whatever reads the text. It joins the limits on brackets, asterisks, and quotes inside quotes.
+196. **The activity log notes copies of what isn't public:** drafts, what only some readers get, and earlier versions that were open to more people.
+    Reading isn't noted, and nor is a copy of what anyone can read on the site. The download page says so before anyone downloads. Only those who
+    manage people see the log. It's a guess that Randal wants this: it records what people here do, so they may not.
 
 ## Still open
 

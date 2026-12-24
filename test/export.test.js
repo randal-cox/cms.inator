@@ -55,6 +55,22 @@ test('an old copy says when part of it has since been kept for some readers', as
   for (const q of ['', '&as=members']) assert.ok(!/Some of this is now/.test((await cleo.copy(p, q)).text), q); assert.ok(!/Some of this/.test((await cleo.copy(p, `&v=${(await cleo.versions(p)).at(-1).id}`)).text), 'an older one without it');
 });
 
+test('the activity log notes a copy of what isn\'t public, and no other', async () => {
+  const { as: { ada, cleo, mia }, site } = await start('ada', 'cleo', 'mia'), p = 'articles/night-ferry', { text } = await cleo.open(p);
+  const log = async () => (await site.db.prepare("SELECT slug, detail, actor FROM content_log WHERE action = 'download' ORDER BY id").all()).results, said = async () => (await log()).slice(before).map(l => l.detail); let before = 0;
+  const last = async f => { before = (await log()).length; assert.ok([200, 400, 403, 404].includes((await f()).status)); return said(); };
+  assert.match((await cleo.get('/cms/export/' + p)).text, /the activity log notes that you took it/);
+  assert.deepEqual(await last(() => cleo.copy(p)), [], 'anyone can read it'); assert.deepEqual(await last(() => cleo.get('/cms/export/' + FOG)), [], 'only looked at the page');
+  assert.deepEqual(await last(() => cleo.copy(FOG, '&as=members')), ['as read by Members']); assert.deepEqual(await last(() => cleo.copy(FOG, '&as=studio')), [], 'refused'); assert.deepEqual(await last(() => mia.copy(FOG, '&as=members')), [], 'refused');
+  const [on] = await cleo.versions(p); await cleo.save(p, text + '\nThe third lamp is broken.\n'); const [draft] = await cleo.versions(p);
+  assert.deepEqual(await last(() => cleo.copy(p, '&v=' + draft.id)), ['a draft']); assert.deepEqual(await last(() => cleo.copy(p, '&v=' + on.id)), [], 'still the one on the site');
+  await publish(cleo, p); await cleo.save(p, text + '\n{only members}\nThe third lamp is broken.\n{end only}\n'); await publish(cleo, p);
+  assert.deepEqual(await last(() => cleo.copy(p, '&v=' + draft.id)), ['an earlier version, open to more people than now'], 'what was public then');
+  await cleo.save(p, text.replace(/^---\n/, '---\nvisibility: [members]\n')); await publish(cleo, p); assert.deepEqual(await last(() => cleo.copy(p, '&v=' + on.id)), ['an earlier version, open to more people than now']);
+  const later = 'articles/first-swim-of-the-year'; assert.deepEqual(await last(() => cleo.copy(later)), ['not on the site'], 'scheduled');
+  const page = (await ada.get('/cms/activity')).text.replace(/<[^>]*>/g, ''); assert.match(page, /Cleo Marsh ?downloaded a copy of Night ferry \(a draft\)/); assert.ok(!/@example/.test(page));
+});
+
 test('a private part with its note outside can\'t be saved, and the writer is told where to put it', async () => {
   const { as: { cleo } } = await start('cleo'), p = 'articles/night-ferry', { text, sha } = await cleo.open(p);
   const r = await cleo.put('/cms/api/entry/' + p, { text: text + '\n{only members}\nInner[^s].\n{end only}\n\n[^s]: SECRET note.\n', sha });

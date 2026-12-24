@@ -506,7 +506,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     const saved = await version(me, name, slug, id); if (saved.text === null) throw new Refused('The entry wasn\'t there in that version.', 409);
     const entry = readEntry(at.of, saved.text), { versions, problem } = versionsOf(groups, at.of, slug, entry); if (problem) throw new Refused(`This version can't be exported: ${problem}.`); const knot = knotIn({ collection: at.of, entry }); if (knot) throw new Refused(`This version can't be exported: its text ${knot}.`);
     const mine = versions.find(v => (v.gate?.id ?? '') === as); if (!mine) throw new Refused('This version has no page for those readers. Choose again.');
-    const rest = (await onSite()).filter(e => !(e.collection === at.of && e.slug === slug)), others = rest.filter(e => (visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }))), pictures = picturesOf(saved.text), mark = `/cms-copy-${crypto.randomUUID()}/`, marked = new RegExp(` src="${mark}(\\d+)"`, 'g');
+    const all = await onSite(), rest = all.filter(e => !(e.collection === at.of && e.slug === slug)), others = rest.filter(e => (visibilityOf(e.entry).kind !== 'groups' || mayOpen(me, { site, ...e }))), pictures = picturesOf(saved.text), mark = `/cms-copy-${crypto.randomUUID()}/`, marked = new RegExp(` src="${mark}(\\d+)"`, 'g');
     const built = buildSite({ site, groups, entries: [...others, { collection: at.of, slug, entry }], render, works, cite, now: clock(), origin, lazy: true, unnamed: hiddenPeople(rest), preview: { collection: name, slug, back: '', pictureAt: p => (pictures.includes(p) ? `${mark}${pictures.indexOf(p)}` : null) } });
     const page = built.alone(mine.address), used = [...new Set([...String(page.body).matchAll(marked)].map(m => Number(m[1])))];
     if (used.length > MAX_COPY_PICTURES) throw new Refused(`It has more than ${MAX_COPY_PICTURES} pictures, too many for one file.`);
@@ -523,6 +523,10 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     const site_ = (await index()).find(e => e.collection === 'settings' && e.slug === 'site'), siteName = String((site_ && readEntry(site.collection('settings'), site_.text).values.title) ?? site.repository.repo);
     const body = copyFile({ ...page, body: trusted(String(page.body).replace(marked, (_, n) => ` src="${data.get(Number(n))}"`)), from: { site: siteName, address: saved.where !== 'draft' && now.address && !now.draft ? origin + now.address : null, id: saved.id.slice(0, 12), at: saved.at, now: clock(),
       state: saved.where === 'draft' ? 'This version is a draft, and isn\'t on the site.' : '', readers: `It has what ${mine.gate ? `${mine.gate.label} can` : 'everyone can'} read.`, only: [mine.gate && `Only for ${mine.gate.label}. Please don't pass it on.`, isNow].filter(Boolean).join(' ') || null } });
+    // A copy of what anyone can read on the site today isn't noted. Any other is.
+    const live = all.find(e => e.collection === at.of && e.slug === slug && standing(e.entry, clock()) === 'published'), open_ = live && versionsOf(groups, at.of, slug, live.entry).versions[0];
+    const shut = !live ? 'not on the site' : !open_ || open_.gate || passagesOf(live.entry).passages.some(p => !open_.sees(p.groups) && hasWordsOf(textFor(entry.body, mine.sees), p.text)) ? 'an earlier version, open to more people than now' : '';
+    const why = [saved.where === 'draft' ? 'a draft' : mine.gate && live ? '' : shut, mine.gate && `as read by ${mine.gate.label}`].filter(Boolean).join(', '); if (why) await noted(me, 'download', name, slug, why);
     return { name: `${slug}-${saved.id.slice(0, 7)}${mine.gate ? `-${mine.gate.id}` : ''}.html`, body };
   }
 

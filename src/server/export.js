@@ -24,7 +24,7 @@ export const copyFile = ({ title, subtitle, by, body, from }) => String(html`<!d
 /** Where someone chooses which version, and for whom. `versions`: [{ id, at, by, where }]. `readers`: [{ id, label }] for the chosen one. */
 export const exportPage = ({ me, collections, groups, of, slug, title, versions, chosen, readers, error }) => shell({ me, collections, groups, active: `/cms/content/${of.name}`, title: 'Download a copy', error, body: html`
 <p><a href="/cms/edit/${of.name}/${slug}">Back to ${title}</a></p>
-<p>One file, with its pictures, to email or print. It says which version it is and who it's for. Once you've sent it, the site can't control who reads it.</p>
+<p>One file, with its pictures, to email or print. It says which version it is and who it's for. Once you've sent it, the site can't control who reads it. If it isn't something everyone can read on the site, the activity log notes that you took it.</p>
 <form method="get" class="address"><label for="v">Version</label><p><select id="v" name="v">${versions.map((v, i) => html`<option value="${v.id}"${v.id === chosen && html` selected`}>${longDate(v.at)}, ${v.by}, ${v.where === 'draft' ? 'draft' : 'on the site'}${i === 0 && ' (current)'}</option>`)}</select> <button>Show who it's for</button></p></form>
 ${readers.length > 0 && html`<form method="get" class="address"><input type="hidden" name="v" value="${chosen}"><input type="hidden" name="file" value="1">
 <fieldset><legend>As read by</legend>${readers.map((r, i) => html`<label class="choice"><input type="radio" name="as" value="${r.id}"${i === 0 && html` checked`}> ${r.label}</label>`)}</fieldset><button class="main">Download</button></form>`}` });
