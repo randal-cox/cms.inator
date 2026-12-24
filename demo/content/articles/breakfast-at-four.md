@@ -4,6 +4,7 @@ excerpt: The café that opens for the boats, and shuts before you're awake.
 published: 2026-11-27
 authors: [cleo]
 tags: [food, harbours, night]
+formerly: [/2019/11/breakfast/, /old/breakfast.html]
 ---
 
 There is a café on the east quay that has never served lunch. It opens at a quarter to four, and by nine the chairs are on the tables.

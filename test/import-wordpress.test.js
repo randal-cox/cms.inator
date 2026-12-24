@@ -8,6 +8,7 @@ import { htmlToMarkdown, wordsIn } from '../src/import/html.js';
 import { planImport, readExport, readXml, uploadOf } from '../src/import/wordpress.js';
 import { figuresIn } from '../src/content/figure.js';
 import { readPassages } from '../src/content/passages.js';
+import { buildSite } from '../src/site/build.js';
 import { run } from '../tools/cli.js';
 import { listFiles, readSite } from '../tools/read-site.js';
 import { options } from '../demo/site/cms/host.js';
@@ -27,11 +28,13 @@ test('posts, pages, tags, and authors come over, and nothing is written until it
     item({ title: 'About us', slug: 'about-us', type: 'page', html: '<!-- wp:paragraph -->\n<p>We are\nhere.</p>\n<!-- /wp:paragraph -->' }), item({ title: 'By Ada', slug: 'by-ada', by: 'ada9' }), item({ title: 'Soon', slug: 'soon', status: 'future', date: '2031-01-01 00:00:00', by: 'admin77' }));
   const dry = await go(xml); assert.equal(dry.code, 0, dry.said); assert.match(dry.said, /Would write 3 articles, 1 page, 1 tag, 2 people, and 0 pictures/); assert.match(dry.said, /Nothing is written yet/); assert.deepEqual(all(), before);
   const done = await go(xml, '--write'); assert.equal(done.code, 0, done.said); const now = all(); for (const f of Object.keys(before)) assert.equal(now[f], before[f], f); assert.equal(Object.keys(now).length, Object.keys(before).length + 7);
-  assert.equal(read('articles/tying-up.md'), '---\ntitle: Tying up & off\nexcerpt: Short.\npublished: 2024-05-06\nauthors: [june-bell]\ntags: [rope, tides]\nfeatured: true\n---\n\nFirst line\\\nsecond.\n\n**Then** see [us](/about-us/#who) and [this](/articles/tying-up/).\n\n{figure https://old.example/wp-content/uploads/2024/05/knot-300x200.jpg | alt:"A knot" | caption:"The knot"}\n');
-  assert.match(read('pages/about-us.md'), /\nWe are here\.\n$/); assert.equal(read('tags/rope.md'), '---\ntitle: Rope & knots\nsummary: Tying things.\n---\n\n\n'); assert.match(read('articles/by-ada.md'), /authors: \[ada\]/, 'the byline the site has'); assert.match(done.said, /Ada Quill is already in the site's people/); assert.match(read('articles/soon.md'), /published: 2031-01-01/);
+  assert.equal(read('articles/tying-up.md'), '---\ntitle: Tying up & off\nexcerpt: Short.\npublished: 2024-05-06\nauthors: [june-bell]\ntags: [rope, tides]\nfeatured: true\nformerly: [/2024/05/tying-up/]\n---\n\nFirst line\\\nsecond.\n\n**Then** see [us](/about-us/#who) and [this](/articles/tying-up/).\n\n{figure https://old.example/wp-content/uploads/2024/05/knot-300x200.jpg | alt:"A knot" | caption:"The knot"}\n');
+  assert.match(read('pages/about-us.md'), /\nWe are here\.\n$/); assert.equal(read('tags/rope.md'), '---\ntitle: Rope & knots\nsummary: Tying things.\nformerly: [/tag/rope/]\n---\n\n\n'); assert.match(read('articles/by-ada.md'), /authors: \[ada\]/, 'the byline the site has'); assert.match(done.said, /Ada Quill is already in the site's people/); assert.match(read('articles/soon.md'), /published: 2031-01-01/);
   // Neither a login name nor an email goes in the repository.
   assert.match(done.said, /"Author 2" stands for/); const added = Object.entries(now).filter(([f]) => !(f in before)); for (const [f, x] of added) assert.ok(!/admin77|jbell|ada9|secret\.example/.test(f + x), f); assert.ok(!/admin77|secret/.test(done.said));
   const { entries } = readSite(site); assert.ok(entries.some(e => e.slug === 'tying-up')); const log = []; assert.equal(run(['check', '--root', site], { log: m => log.push(m) }), 0, log.join('\n'));
+  const { groups, ...rest } = readSite(site), { files } = buildSite({ ...rest, groups, render: options.render, now: Date.UTC(2026, 11, 24), origin: 'https://example.org' });
+  for (const [a, b] of [['2024/05/tying-up', 'articles/tying-up'], ['2024/05/about-us', 'about-us'], ['tag/rope', 'tags/rope']]) assert.match(files.get(`/${a}/index.html`), new RegExp(`url=/${b}/"`)); assert.ok(![...files.keys()].some(f => f.includes('soon'))); assert.match(done.said, /4 of 4 old addresses/);
   const again = await go(xml, '--write'); assert.match(again.said, /Wrote 0 articles, 0 pages, 0 tags, 0 people/); assert.match(again.said, /4 entries already there/); assert.deepEqual(all(), now, 'running it again changes nothing');
 });
 

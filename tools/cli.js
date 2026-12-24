@@ -80,7 +80,7 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
     const { site, groups, entries, skipped } = readSite(root);
     if (command === 'import-wordpress') {
       if (!folder) throw new Error('Say which file WordPress exported.');
-      return importWordpress({ root, site, entries, file: path.resolve(folder), uploads: uploads && path.resolve(uploads), drafts: args.includes('--drafts'), write }).then(({ lines, moved }) => {
+      return importWordpress({ root, site, groups, entries, file: path.resolve(folder), uploads: uploads && path.resolve(uploads), drafts: args.includes('--drafts'), write }).then(({ lines, moved }) => {
         lines.forEach((l, i) => log(i ? l : '✓ ' + l));
         if (addresses) { const cell = v => `"${(/^[=+@\t-]/.test(v) ? "'" : '') + v.replace(/"/g, '""')}"`; fs.writeFileSync(path.resolve(addresses), [['old', 'new'], ...moved].map(r => r.map(cell).join(',')).join('\n') + '\n', { flag: 'wx' }); log(`Wrote ${addresses}.`); }
         return 0;

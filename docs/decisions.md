@@ -516,7 +516,13 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     who can open the repository can read them. Emails, login names, passwords, and comments never come. An author shown by their login becomes "Author 2", to rename.
 211. **Pictures come from a copy of the uploads folder** (`--uploads`), and lose what the camera added, such as the place. It never downloads anything.
     Without a copy, pages keep showing them from the old site, and it says so.
-212. **Old addresses can be listed** (`--addresses`), old and new, but nothing sends old visitors on yet: that depends on where the old site was.
+212. **Old addresses can be listed** (`--addresses`), old and new.
+213. **`formerly` can hold a whole old address too,** such as `/2024/05/tying-up/`, from another site or another arrangement of this one. The WordPress import
+    writes them. This adds to what an entry can store, so it's Randal's to agree to. Addresses with a question mark, such as `/?p=12`, can't be kept.
+214. **An old address can't take over anything:** a page that's there now, the CMS, the pictures, or a private area. A restricted entry's whole old address
+    isn't used at all, since a page saying "moved" would tell anyone that the entry exists.
+215. **The import guesses old tag addresses** as WordPress makes them, `/tag/…/` and `/category/…/`, because the export doesn't say. A wrong guess only means nobody
+    goes there.
 
 ## Still open
 

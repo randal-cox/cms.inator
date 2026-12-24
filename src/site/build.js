@@ -15,6 +15,7 @@ import { FIGURE, readFigure } from '../content/figure.js';
 import { withBreaks } from '../content/breaks.js';
 import { REF, idOf, namesIn, tableWords, withTables } from '../content/tables.js';
 import { readNotes, withNotes, wordsOf } from '../content/footnotes.js';
+import { oldAddress } from '../content/old-address.js';
 import { longTexts } from '../content/check.js';
 import { tangled } from '../content/tangled.js';
 import { pictureLinks, sizeIn } from '../content/pictures.js';
@@ -92,7 +93,9 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
     // Each part for some readers only is set off by a pair of marks, for prose() to turn into a box. None of the text can have them.
     const body = textFor(e.entry.body.replace(/[\uE000-\uE002]/g, ''), sees, (list, t) => `\n\uE000${list.join(' ')}\uE002\n\n${t}\n\n\uE001\n`).trim() || (bio ?? ''), text = bio === null ? words(sees) : brief(bio);
     // The entry's own fields first, so none of them can stand in for what's decided here (an entry with `listed: true`).
-    const was = [].concat(e.entry.unreadable.includes('formerly') ? [] : x.formerly ?? []).map(String).filter(s => site.pathOf(e.collection, s)).map(s => address.replace(e.collection.address.replaceAll('{slug}', e.slug).slice(1), e.collection.address.replaceAll('{slug}', s).slice(1)));
+    // A whole address may be from another site, where anyone could see it, so it's only for what anyone can open: beside a private area it would tell of a page in it.
+    const olds = [].concat(e.entry.unreadable.includes('formerly') ? [] : x.formerly ?? []).map(String), whole = gate ? [] : olds.map(s => oldAddress(s, { groups, media })).filter(Boolean).slice(0, 50);
+    const was = olds.filter(s => site.pathOf(e.collection, s)).map(s => address.replace(e.collection.address.replaceAll('{slug}', e.slug).slice(1), e.collection.address.replaceAll('{slug}', s).slice(1))).concat(whole.map(o => o.address));
     on.push({ ...x, was, kind: e.collection.name, slug: e.slug, address, fuller, listed: v.kind === 'public' && !fuller, gate, title: String(x.title ?? x.name ?? e.slug), at: day(x.published), body, text,
       excerpt: x.excerpt ?? x.summary ?? (bio === null ? x.bio : brief(bio, 240)) ?? least.slice(0, 180), minutes: Math.max(1, Math.round(text.split(' ').length / 220)), authors: [].concat(x.authors ?? []).map(String), tags: [].concat(x.tags ?? []).map(String), order: x.order ?? 999 });
     }
@@ -273,9 +276,13 @@ ${list.slice(0, 20).map(a => html`<entry><title>${a.title}</title><id>${origin +
   put('/404.html', () => layout({ title: 'Page not found', address: '/404.html', index: false, body: html`<h1>Nothing at this address</h1><p class="sub">It may have moved, or never been here.</p><p>Try the <a href="/articles/">list of articles</a>, or <a href="/search/">search</a>.</p>` }));
   // Where entries used to be: a page that sends readers on, unless something else has that address now. It's behind the
   // same gate as the entry, so an old address doesn't tell anyone that a restricted page exists.
-  for (const e of on) for (const a of e.was) if (!files.has(`${a}index.html`)) put(`${a}index.html`, () => html`<!doctype html>
+  // Some disks take /About/ and /about/ for one folder, and none can have a file and a folder with one name.
+  const same = p => p.normalize('NFC').toLowerCase(), names = new Set(), folders = new Set(), note = p => { names.add(same(p)); const parts = same(p).split('/'); for (let i = 2; i < parts.length; i++) folders.add(parts.slice(0, i).join('/')); };
+  for (const p of [...files.keys(), ...copies.keys()]) note(p);
+  const free = p => { const s = same(p), parts = s.split('/'); return !names.has(s) && !folders.has(s) && !parts.some((_, i) => i > 1 && i < parts.length && names.has(parts.slice(0, i).join('/'))); };
+  for (const e of on) for (const a of e.was) { const at = a.endsWith('/') ? `${a}index.html` : a; if (free(at)) { note(at); put(at, () => html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Moved</title><meta http-equiv="refresh" content="0; url=${e.address}"><meta name="robots" content="noindex"><link rel="canonical" href="${origin + e.address}"></head>
-<body><p>This page has moved to <a href="${e.address}">a new address</a>.</p></body></html>`);
+<body><p>This page has moved to <a href="${e.address}">a new address</a>.</p></body></html>`); } }
   /** One entry's page without the site around it, to put in a file: { title, subtitle, by, body }. Its links lead back to the site. */
   const alone = address => {
     const e = on.find(x => x.address === address), text = e && texts.get(address); if (!text) return null;

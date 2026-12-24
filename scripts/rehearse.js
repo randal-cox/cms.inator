@@ -70,6 +70,10 @@ try {
   check('the front page has its policy', /default-src 'none'/.test((await out('the front page', '/', 200)).headers.get('content-security-policy') ?? ''));
   await out('a page that isn\'t there', '/nowhere/', 404); await out('the simulator isn\'t there', '/sim/mail', 404);
   for (const p of ['/members/articles/the-long-listen/', '/members/articles/the-long-listen/index.html', '/%6dembers/articles/the-long-listen/', '/cms/']) await out(`closed to visitors: ${p}`, p, 303);
+  for (const p of ['/2019/11/breakfast/', '/2019/11/breakfast', '/old/breakfast.html']) {
+    let to = p, r; for (let i = 0; i < 3; i++) { r = await cloud.dispatchFetch(ORIGIN + to, { redirect: 'manual' }); if (r.status !== 307) break; to = new URL(r.headers.get('location'), ORIGIN).pathname; }
+    check(`an old address leads on: ${p}`, r.status === 200 && /url=\/articles\/breakfast-at-four\/"/.test(await r.text()), `${r.status} at ${to}`);
+  }
   await out('a form from another site', '/account/email', 403, { form: { email: 'ada@example.org' }, headers: { origin: 'https://elsewhere.example' } });
 
   await ada('asks for a code', '/account/email', 303, { form: { email: 'ada@example.org' } }); await ada('enters it', '/account/code', 303, { form: { code: await lastCode() } });

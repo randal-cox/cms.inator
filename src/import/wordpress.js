@@ -81,18 +81,23 @@ export function uploadOf(src, url) {
 /**
  * Plan the entries. `taken(kind, slug)`: whether the site has one already, or can't have one called that. `people`, `tags`: the site's own, { slug, name }. `pictures`:
  * where each of the old site's pictures is now, by its address, as Map. `drafts`: bring what wasn't public too, off the site.
+ * `old(path)`: an old address as the site can keep it, or null.
  * @returns {{ entries: Array<{ kind, slug, values, body, from, notes }>, there: string[], off: Map<string, number>, used: Set<string>, moved: Array<[string, string]>, notes: string[] }}
  */
-export function planImport(from, { taken, people = [], tags = [], addressOf, pictures = new Map(), drafts = false }) {
+export function planImport(from, { taken, people = [], tags = [], addressOf, pictures = new Map(), drafts = false, old = () => null }) {
   const entries = [], off = new Map(), there = [], moved = [], used = new Set(), notes = [], names = new Map(), url = from.site.url;
   const slugFor = (kind, ...wanted) => { const base = wanted.map(w => slugFrom(String(w ?? ''))).find(Boolean) ?? kind; for (let n = 1; ; n++) { const s = n > 1 ? `${base}-${n}` : base; if (!names.has(`${kind}/${s}`)) { names.set(`${kind}/${s}`, true); return s; } } };
   const chosen = []; for (const p of from.posts) { if (p.off && !drafts) { off.set(p.off, (off.get(p.off) ?? 0) + 1); continue; } const kind = p.type === 'page' ? 'pages' : 'articles', slug = slugFor(kind, p.slug, p.title, `${p.type}-${p.id}`); chosen.push({ p, kind, slug }); }
   const now = new Map(); for (const { p, kind, slug } of chosen) if (!p.off) for (const l of [p.link, `${url}/?p=${p.id}`, `${url}/?page_id=${p.id}`]) if (l) now.set(bare(l), addressOf(kind, slug));
   // The same name is taken for the same byline or tag, and said. Anything less is a new one.
+  const keep = (link, now_) => { const u = URL.parse(link), at = u && u.host === URL.parse(url)?.host && !u.search ? old(u.pathname) : null; return at && at !== now_ ? at : null; }, base = url.replace(/\/+$/, '');
   const persons = new Map(), topics = new Map(), same = (list, name) => list.find(x => tidy(x.name).toLowerCase() === name.toLowerCase());
   const person = i => { if (i === null) return null; if (!persons.has(i)) { const { name } = from.people[i], had = name && same(people, name); if (had) { notes.push(`${name} is already in the site's people, so their articles go to that byline.`); persons.set(i, had.slug); } else {
     const n = name ?? `Author ${i + 1}`; if (!name) notes.push(`"${n}" stands for someone whose WordPress name was their login or email. Change it in the site's people.`); let slug; do slug = slugFor('people', n); while (taken('people', slug)); persons.set(i, slug); entries.push({ kind: 'people', slug, values: { name: n }, body: '', from: n, notes: [] }); } } return persons.get(i); };
-  const topic = k => { const t = from.terms.get(k), key = t.name.toLowerCase(); if (!topics.has(key)) { const had = same(tags, t.name); if (had) topics.set(key, had.slug); else { let slug; do slug = slugFor('tags', t.slug, t.name); while (taken('tags', slug)); topics.set(key, slug); entries.push({ kind: 'tags', slug, values: { title: t.name, summary: t.about || undefined }, body: '', from: t.name, notes: [] }); } } return topics.get(key); };
+  const topic = k => { const t = from.terms.get(k), key = t.name.toLowerCase(); if (!topics.has(key)) { const had = same(tags, t.name); if (had) topics.set(key, had.slug); else { let slug; do slug = slugFor('tags', t.slug, t.name); while (taken('tags', slug)); topics.set(key, slug); entries.push({ kind: 'tags', slug, values: { title: t.name, summary: t.about || undefined }, body: '', from: t.name, notes: [] }); } }
+    // Two of one name, a category and a tag, had an address each. The export doesn't say what those began with, so these are the ones WordPress uses unless it's told otherwise.
+    const e = entries.find(x => x.kind === 'tags' && x.slug === topics.get(key)), o = e && keep(`${base}/${k.startsWith('category/') ? 'category' : 'tag'}/${t.slug}/`, addressOf('tags', e.slug)); if (o && !e.values.formerly?.includes(o)) e.values.formerly = [...e.values.formerly ?? [], o];
+    return topics.get(key); };
   for (const { p, kind, slug } of chosen) {
     if (taken(kind, slug)) { there.push(`${kind}/${slug}`); continue; }
     const mine = new Set(), picture = (src, attrs = {}) => { const names_ = uploadOf(src, url), id = /\bwp-image-(\d+)\b/.exec(attrs.class ?? '')?.[1], alt = from.files.get(id)?.alt; if (names_) used.add(src); const at = pictures.get(src); if (names_ && !at) mine.add('a picture that still comes from the old site'); const full = URL.parse(src, url); return full && { src: at ?? full.href, alt }; };
@@ -105,7 +110,7 @@ export function planImport(from, { taken, people = [], tags = [], addressOf, pic
     for (const [name, sure] of codes) if (sure) mine.add(`a plugin's [${name}], left as it was typed`);
     const { text, notes: said } = htmlToMarkdown(html, { paragraphs: !blocks, link, picture }), cover = from.files.get(p.cover)?.url, image = cover && picture(cover)?.src;
     if (!p.title) mine.add('no title');
-    entries.push({ kind, slug, from: p.title || p.link, body: text, notes: [...said, ...mine], values: { title: p.title || `Untitled ${p.id}`, excerpt: p.excerpt || undefined, published: p.date ?? undefined, ...(kind === 'articles' && { authors: [person(p.author)].filter(Boolean), tags: p.terms.length ? [...new Set(p.terms.map(topic))] : undefined, featured: p.sticky || undefined }), image: image || undefined, draft: p.off ? true : undefined } });
+    entries.push({ kind, slug, from: p.title || p.link, body: text, notes: [...said, ...mine], values: { title: p.title || `Untitled ${p.id}`, excerpt: p.excerpt || undefined, published: p.date ?? undefined, ...(kind === 'articles' && { authors: [person(p.author)].filter(Boolean), tags: p.terms.length ? [...new Set(p.terms.map(topic))] : undefined, featured: p.sticky || undefined }), image: image || undefined, draft: p.off ? true : undefined, formerly: !p.off && keep(p.link, addressOf(kind, slug)) ? [keep(p.link, addressOf(kind, slug))] : undefined } });
     if (!p.off && p.link) moved.push([p.link, addressOf(kind, slug)]);
   }
   return { entries, there, off, used, moved, notes };

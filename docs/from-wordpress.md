@@ -15,6 +15,9 @@ Drafts, private posts, and posts behind a password are left out. `--drafts` brin
 read them. Emails, login names, passwords, and comments are never copied.
 
 It only adds files. If an article is already there it's left alone, so running it twice does no harm. `--addresses old-and-new.csv` lists each old address
-beside its new one, for sending old visitors on.
+beside its new one.
+
+Old links keep working if the new site has the old one's name: each entry remembers its old address (`formerly`) and sends readers on to the new one. Keep
+those lines. If the new site has another name, the old site has to send its visitors over itself, and the list says where to.
 
 The export file itself holds emails, and comments with the addresses people wrote from. Don't put it in the site's repository.
