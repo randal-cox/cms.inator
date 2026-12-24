@@ -18,25 +18,35 @@ const lines = text => (text === '' ? [] : text.match(/[^\n]*\n|[^\n]+$/g));
 const eol = text => (/\r\n/.test(text) ? '\r\n' : '\n');
 const stripEnd = l => l.replace(/\r?\n$/, '');
 
-// A comment starts at " #" outside quotes.
-export function splitComment(s) {
-  let q = null;
+/**
+ * Where the comment on a line starts: at " #" outside quotes. A quote mark only opens a quoted value where a value can start; inside one, as in
+ * Ada's, it's a letter like any other. `depth`: how many [ or { are open already, for a list that runs over several lines.
+ * @returns {[string, string, number]}  What's before the comment, the comment, and how many are open at the end.
+ */
+export function splitComment(s, depth = 0) {
+  let q = null, start = true, closed = false;   // start: a value can start here. closed: a quoted one has just ended
   for (let i = 0; i < s.length; i++) {
-    const c = s[i];
-    if (q) { if (c === '\\' && q === '"') i++; else if (c === q) q = null; continue; }
-    if (c === '"' || c === "'") q = c;
-    else if (c === '#' && (i === 0 || /[ \t]/.test(s[i - 1]))) return [s.slice(0, i).trimEnd(), s.slice(i)];
+    const c = s[i], gap = /[ \t]/.test(s[i + 1] ?? ' ');
+    if (q) { if (c === '\\' && q === '"') i++; else if (c === q) { if (q === "'" && s[i + 1] === "'") i++; else { q = null; closed = true; } } continue; }
+    if (c === '#' && (i === 0 || /[ \t]/.test(s[i - 1]))) return [s.slice(0, i).trimEnd(), s.slice(i), depth];
+    if (c === ' ' || c === '\t') continue;
+    if (start && (c === '"' || c === "'")) { q = c; start = false; continue; }
+    if ((start || depth) && (c === '[' || c === '{')) { depth++; start = true; }
+    else if (depth && (c === ']' || c === '}')) { depth--; start = false; }
+    else start = (depth && c === ',') || (c === ':' && (gap || (depth && closed))) || (start && c === '-' && gap);
+    closed = false;
   }
-  return [s.trimEnd(), ''];
+  return [s.trimEnd(), '', depth];
 }
 
+const ESCAPES = { 0: '\0', a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r', e: '\x1b', N: '\u0085', _: '\u00a0', L: '\u2028', P: '\u2029' };
 export function readScalar(s) {
   s = s.trim();
   if (s.startsWith('"')) {
     const m = /^"((?:[^"\\]|\\.)*)"$/.exec(s);
     if (!m) return null;
     return { kind: 'double', value: m[1].replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, (x, e) =>
-      e[0] === 'u' || e[0] === 'x' ? String.fromCharCode(parseInt(e.slice(1), 16)) : ({ n: '\n', t: '\t', r: '\r', '0': '\0', '"': '"', '\\': '\\', '/': '/', ' ': ' ' }[e] ?? e)) };
+      e[0] === 'u' || e[0] === 'x' ? String.fromCharCode(parseInt(e.slice(1), 16)) : ESCAPES[e] ?? e) };
   }
   if (s.startsWith("'")) {
     const m = /^'((?:[^']|'')*)'$/.exec(s);
@@ -49,18 +59,18 @@ export function readScalar(s) {
   return { kind: 'plain', value: s };
 }
 
-// Flow list on one line, of scalars only: [a, "b, c", 'd']
+// Flow list on one line, of scalars only: [a, "b, c", 'd']. Gives { values, raw }, each item as a value and as it's written.
 function readFlowList(s) {
   s = s.trim();
   if (!s.startsWith('[') || !s.endsWith(']')) return null;
   const inner = s.slice(1, -1).trim();
-  if (!inner) return [];
+  if (!inner) return { values: [], raw: [] };
   const items = [];
   let cur = '', q = null;
   for (let i = 0; i < inner.length; i++) {
     const c = inner[i];
-    if (q) { cur += c; if (c === '\\' && q === '"') cur += inner[++i] ?? ''; else if (c === q) q = null; continue; }
-    if (c === '"' || c === "'") { q = c; cur += c; continue; }
+    if (q) { cur += c; if ((c === '\\' && q === '"') || (c === q && q === "'" && inner[i + 1] === "'")) cur += inner[++i] ?? ''; else if (c === q) q = null; continue; }
+    if ((c === '"' || c === "'") && !cur.trim()) { q = c; cur += c; continue; }
     if (c === '[' || c === ']' || c === '{' || c === '}') return null;
     if (c === ',') { items.push(cur); cur = ''; continue; }
     cur += c;
@@ -68,7 +78,7 @@ function readFlowList(s) {
   items.push(cur);
   const out = [];
   for (const it of items) { const v = readScalar(it); if (!v || (v.kind === 'plain' && it.trim() === '')) return null; out.push(v.value); }
-  return out;
+  return { values: out, raw: items.map(x => x.trim()) };
 }
 
 /** The top-level structure of a YAML document: key entries, and everything else, as line ranges. */
@@ -113,7 +123,7 @@ function readEntry(ls, seg) {
         if (!v || body.startsWith('-') || KEY.test(body) || /^[[{]/.test(body)) return { ...base, kind: 'complex' };
         values.push(v.value);
       }
-      return { ...base, kind: 'block-list', value: values, itemPrefix: items[0].match(/^[ \t]*-[ \t]*/)[0] };
+      return { ...base, kind: 'block-list', value: values, itemPrefix: (items.find(l => /-[ \t]+\S/.test(l)) ?? items[0].trimEnd() + ' ').match(/^[ \t]*-[ \t]+/)[0], raw: items };
     }
     return { ...base, kind: 'complex' };
   }
@@ -126,7 +136,7 @@ function readEntry(ls, seg) {
     return { ...base, kind: 'text', value: h === '|-' ? text : text + '\n', chomp: h, indent };
   }
   if (rest.length) return { ...base, kind: 'complex' };
-  if (h.startsWith('[')) { const v = readFlowList(h); return v ? { ...base, kind: 'flow-list', value: v } : { ...base, kind: 'complex' }; }
+  if (h.startsWith('[')) { const v = readFlowList(h); return v ? { ...base, kind: 'flow-list', value: v.values, raw: v.raw } : { ...base, kind: 'complex' }; }
   const v = readScalar(h);
   return v ? { ...base, kind: v.kind, value: v.value } : { ...base, kind: 'complex' };
 }
@@ -139,7 +149,7 @@ function readEntry(ls, seg) {
  *   nothing that depends on a field being absent can be trusted.
  */
 export function readYaml(text) {
-  const { ls, segs } = segment(text), values = {}, editable = {}, order = [];
+  const { ls, segs } = segment(text), values = Object.create(null), editable = Object.create(null), order = [];   // a field may be called constructor
   for (const seg of segs) if (seg.type === 'key') {
     const e = readEntry(ls, seg);
     order.push(e.key);
@@ -152,44 +162,64 @@ export function readYaml(text) {
 
 // ---------- Writing ----------
 
-const RESERVED = /^(true|false|null|~|yes|no|on|off)$/i;
-const NUMBERISH = /^[-+]?(\d[\d_]*|\d*\.\d+)([eE][-+]?\d+)?$|^0[xo]|^\.(inf|nan)$/i;
+// What a plain value would be read as instead of text, here or by another YAML reader (1.1 and 1.2): so text like it is quoted.
+const RESERVED = /^(true|false|null|~|yes|no|on|off|y|n|=|<<)$/i;
+const NUMBERISH = /^[-+]?\.?\d[\d_,.:]*(e[-+]?\d+)?$|^[-+]?0[xob]|^[-+]?\.(inf|nan)$/i;
+const DATE = /^\d{4}-\d\d?-\d\d?([Tt \t].*)?$/;
+// Can't be seen, or can't be in a YAML file as it is, or ends a line for some readers: written as an escape.
+const HIDDEN = /[\p{Cc}\p{Cs}\u2028\u2029\ufeff\ufffe\uffff]/u, SHORT = { '\n': '\\n', '\t': '\\t', '\r': '\\r', '"': '\\"', '\\': '\\\\' };
 function plainOk(s, flow) {
   return s !== '' && s === s.trim() && !RESERVED.test(s) && !NUMBERISH.test(s) && !/^[-?:,[\]{}#&*!|>'"%@`]/.test(s) &&
-    !/: |:$| #|[\n\t\r\u0085\u2028\u2029]/.test(s) && !(flow && /[,[\]{}]/.test(s));
+    !/: |:$| #/.test(s) && !HIDDEN.test(s) && !(flow && /[,[\]{}:?]/.test(s));
 }
-const dq = s => '"' + s.replace(/[\\"]/g, c => '\\' + c).replace(/\n/g, '\\n').replace(/\t/g, '\\t').replace(/\r/g, '\\r').replace(/[\u0085\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) + '"';
+const dq = s => '"' + s.replace(new RegExp(`["\\\\]|${HIDDEN.source}`, 'gu'), c => SHORT[c] ?? '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) + '"';
 const sq = s => "'" + s.replace(/'/g, "''") + "'";
-function scalar(v, style = 'plain', flow = false) {
+/** `date`: this is where a date goes, so text that's a date is left plain, as dates are. Anywhere else, such as in a list of tags, it's quoted. */
+function scalar(v, { style = 'plain', flow = false, date = false } = {}) {
   if (v === null || v === undefined) return 'null';
   if (typeof v === 'boolean' || typeof v === 'number') return String(v);
   v = String(v);
   if (style === 'double') return dq(v);
-  if (style === 'single' && !/\n/.test(v)) return sq(v);
-  return plainOk(v, flow) ? v : dq(v);
+  if (style === 'single' && !HIDDEN.test(v)) return sq(v);
+  return plainOk(v, flow) && (date || !DATE.test(v)) ? v : dq(v);
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * A list's items, written. One that was there already stays as it was written, quotes, comment, and all, wherever it's moved to: it's known by its
+ * value. `write(value, was)` writes a new one; `was` is the one it replaced, or null. 1.10 and "1.1" count as the same, unless that is the change.
+ */
+function writeItems(old, value, write) {
+  const was = old?.value ?? [], left = new Set(was.keys()), as = value.map(() => -1), alike = (a, b) => typeof a !== 'object' && String(a) === String(b);
+  const find = eq => value.forEach((v, i) => { if (as[i] >= 0) return; const n = left.has(i) && eq(was[i], v) ? i : [...left].find(k => eq(was[k], v)); if (n !== undefined) { as[i] = n; left.delete(n); } });
+  find(same); if (was.length !== value.length || !value.every((v, i) => alike(was[i], v))) find(alike);
+  return value.map((v, i) => (as[i] >= 0 ? old.raw[as[i]] : write(v, was.length === value.length && left.has(i) ? old.raw[i] : null)));
+}
+const styleOf = raw => readScalar(raw)?.kind ?? 'plain';
 
 function writeEntry(old, key, value, nl) {
   const sep = old ? old.separator.replace(/:$/, ': ') : `${key}: `;   // `key:` with nothing after it has no space yet
   const comment = old?.comment ? ' ' + old.comment : '';
   const kind = old?.kind;
   if (Array.isArray(value)) {
-    if (kind === 'block-list' || (!kind && value.join(', ').length > 60)) {
-      const prefix = old?.itemPrefix ?? '  - ';
-      return [sep.trimEnd() + comment + nl, ...value.map(v => prefix + scalar(v, 'plain') + nl)];
+    if (value.length && (kind === 'block-list' || (!kind && value.join(', ').length > 60))) {
+      const fresh = (v, was) => {
+        const [, prefix, rest] = /^([ \t]*-[ \t]+)(.*)$/.exec(was ?? '') ?? [null, old?.itemPrefix ?? '  - ', ''], [body, note] = splitComment(rest);
+        return prefix + scalar(v, { style: styleOf(body) }) + (note && ' ' + note);
+      };
+      return [sep.trimEnd() + comment + nl, ...writeItems(old, value, fresh).map(l => l + nl)];
     }
-    return [sep + '[' + value.map(v => scalar(v, 'plain', true)).join(', ') + ']' + comment + nl];
+    return [sep + '[' + writeItems(kind === 'flow-list' ? old : null, value, (v, was) => scalar(v, { style: was === null ? 'plain' : styleOf(was), flow: true })).join(', ') + ']' + comment + nl];
   }
-  // Literal text can't start with a space, or end in blank lines, and come back the same. Quoted text can.
-  const literal = typeof value === 'string' && !/^\s|\n\s*\n$|\n[ \t]+$|[\r\u0085\u2028\u2029]/.test(value);
+  // Literal text can't start with a space, end in blank lines, or hold what can't be seen, and come back the same. Quoted text can.
+  const literal = typeof value === 'string' && !/^\s|\n\s+$|\n[ \t]*[^\S \t\n]/.test(value) && !HIDDEN.test(value.replace(/[\n\t]/g, ''));
   if (literal && value !== '' && (kind === 'text' || /\n/.test(value))) {
     const indent = old?.indent ?? '  ';
     const keep = /\n$/.test(value), body = keep ? value.slice(0, -1) : value;
     return [sep + (keep ? '|' : '|-') + comment + nl, ...body.split('\n').map(l => (l ? indent + l : '') + nl)];
   }
   const style = kind === 'double' || kind === 'single' ? kind : 'plain';
-  return [sep + scalar(value, style) + comment + nl];
+  return [sep + scalar(value, { style, date: old?.value == null || DATE.test(old.value) }) + comment + nl];
 }
 
 /**
@@ -205,7 +235,7 @@ export function writeYaml(text, changes) {
   const out = [], done = new Set();
   for (const seg of segs) {
     const chunk = ls.slice(seg.start, seg.end);
-    if (seg.type !== 'key' || !(seg.key in changes)) { out.push(...chunk); continue; }
+    if (seg.type !== 'key' || !Object.hasOwn(changes, seg.key)) { out.push(...chunk); continue; }
     const old = readEntry(ls, seg), next = changes[seg.key];
     done.add(seg.key);
     if (old.kind === 'complex') {
@@ -235,7 +265,7 @@ const FM = /^(﻿?---[ \t]*\r?\n)([\s\S]*?)((?:---|\.\.\.)[ \t]*(?:\r?\n|$))$/;
 /** Read a front matter block as splitFrontMatter() gives it ('' for none). */
 export function readFrontMatter(frontMatter) {
   const m = FM.exec(frontMatter);
-  return m ? readYaml(m[2]) : { values: {}, editable: {}, order: [], stray: null };
+  return readYaml(m ? m[2] : '');
 }
 
 /** Apply changes to a front matter block, keeping its delimiters; '' with changes becomes a new block. */

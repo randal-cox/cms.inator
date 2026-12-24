@@ -12,8 +12,11 @@ export function parseYaml(text) {
   const raw = String(text).replace(/^\uFEFF/, '').split(/\r?\n/);
   const fail = (n, message) => { throw new Error(`Line ${n + 1}: ${message}`); };
   const rows = [];
+  let open = 0, within = null;   // how many [ or { are open from the lines above, and how far in a | or > text has to be, if we're in one
   raw.forEach((line, n) => {
-    const body = splitComment(line)[0];
+    if (within !== null && line.trim() && line.match(/^ */)[0].length <= within) within = null;
+    const [body, , after] = splitComment(line, within === null ? open : 0);
+    if (within === null) { open = after; if (!open && /(^|[ \t])[|>][-+]?$/.test(body)) { const lead = body.match(/^ *(?:- +)*/)[0]; within = /^[|>]/.test(body.slice(lead.length)) ? lead.lastIndexOf('-') : lead.length; } }
     if (!body.trim() || (rows.length === 0 && body === '---')) return;
     const indent = body.match(/^ */)[0].length;
     rows.push({ n, indent, text: body.slice(indent) });
