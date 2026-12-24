@@ -151,6 +151,14 @@ export function mountEntry(root, o) {
   const notice = el('div', { class: 'cms-notice', hidden: true }), fields = el('fieldset', { class: 'cms-fields', disabled: !mayEdit }, el('legend', { class: 'di-sr' }, 'Fields'));
   const host = el('div'), text = el('div', { class: 'cms-text' });
   fields.append(host);
+  // The rest of the fields fold into a line, so the text is on the first screen. A new entry, one that's only fields, and one with something
+  // to put right show them all; otherwise it's as the writer last left it.
+  const foldLine = el('span', { class: 'cms-fold-line' }), foldSummary = el('summary', {}, el('strong', {}, 'Details'), ' ', foldLine), foldKey = 'cms:details-open';
+  const remembered = () => { try { return storage?.getItem(foldKey) === '1'; } catch { return false; } };
+  const fold = !data && el('details', { class: 'cms-fold', open: isNew || remembered() }, foldSummary);
+  if (fold) foldSummary.addEventListener('click', () => { try { if (fold.open) storage?.removeItem(foldKey); else storage?.setItem(foldKey, '1'); } catch { /* it opens all the same */ } });
+  const dayOf = v => { const t = Date.parse(v); return Number.isNaN(t) ? String(v) : new Date(t).toLocaleDateString(undefined, { dateStyle: 'medium', ...(/^\d{4}-\d\d-\d\d$/.test(v) && { timeZone: 'UTC' }) }); };
+  const showFold = () => { if (fold && panel) foldLine.textContent = panel.brief(dayOf); };
   // A new entry's address. Once saved it stays: moving an entry breaks links to it.
   const address = isNew && el('input', { type: 'text', id: 'cms-slug', 'aria-describedby': 'cms-slug-error', spellcheck: 'false', autocomplete: 'off' });
   const addressError = isNew && el('p', { class: 'di-field-error', id: 'cms-slug-error', hidden: true });
@@ -184,7 +192,7 @@ export function mountEntry(root, o) {
     draw(o.pictures.swap(whole(), from, to)); check(); showPictures();
     [...pictureList.querySelectorAll('button')].find(b => b.getAttribute('data-path') === to)?.focus();
   }
-  fields.append(pictures);
+  const asides = el('div', { class: 'cms-asides' }); asides.append(pictures); fields.append(asides);
   // Parts for some readers, at the cursor or around what's selected.
   const gated = (o.site.groups ?? []).filter(g => g.gate);
   if (mayEdit && !data && o.collection.address && gated.length) {
@@ -200,10 +208,10 @@ export function mountEntry(root, o) {
       if (problem && !readPassages(was).problem) { article.text = was; check(); say('A part can\'t go inside another one. Put the cursor outside it, then try again.', 'cms-bad'); return; }
       check(); say(picked.trim() ? `What you selected is now only for ${label}. Everyone else gets the page without it` : 'Added at the cursor');
     });
-    fields.append(el('details', { class: 'cms-access cms-only' }, el('summary', {}, 'Parts for some readers only'), el('p', {}, 'Put lines like these around part of the text, or select that part and use the button. Everyone else gets the page without it, or with what comes after {otherwise}, which you can leave out. Only people in the group, and this entry\'s authors, will be able to open it here.'),
+    asides.append(el('details', { class: 'cms-access cms-only' }, el('summary', {}, 'Parts for some readers only'), el('p', {}, 'Put lines like these around part of the text, or select that part and use the button. Everyone else gets the page without it, or with what comes after {otherwise}, which you can leave out. Only people in the group, and this entry\'s authors, will be able to open it here.'),
       el('p', { class: 'cms-only-for' }, el('label', { for: 'cms-only' }, 'For'), who, add), sample));
   }
-  if (access) fields.append(access);
+  if (access) asides.append(access);
   root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, notice, notes, asked, fields), text);
 
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
@@ -285,8 +293,9 @@ export function mountEntry(root, o) {
     panel = drawDetails(host, { fields: fieldsFor(o.collection, o.site, v), frontMatter: parts.frontMatter, data, entries: o.site.entries, collection: o.collection.name, slug, images: o.editorOptions?.images, upload: o.upload,
       openAt: (c, s) => (o.site.collections?.some(x => x.name === c) ? `/cms/edit/${encodeURIComponent(c)}/${encodeURIComponent(s)}` : null),
       write: mayEdit && o.draft && ((at, x) => o.draft.mountEditor(at, { ...o.editorOptions, ...x, storageKey: null })),
-      change(fm) { parts.frontMatter = fm; if (isNew && !slugTouched && !slug) address.value = slugFrom(String(values()[leadName()] ?? '')); check(); } });
+      change(fm) { parts.frontMatter = fm; if (isNew && !slugTouched && !slug) address.value = slugFrom(String(values()[leadName()] ?? '')); showFold(); check(); } });
     if (data) return;
+    fold.replaceChildren(foldSummary, panel.rows); host.append(fold); showFold();
     if (!mayEdit) { const a = el('article', { class: 'di-article ' + (o.editorOptions?.previewClass ?? '') }); a.innerHTML = o.draft.renderArticle(parts.body, o.editorOptions).html; text.classList.add('di-editor', 'cms-read'); text.replaceChildren(a); return; }
     if (article) { if (article.text !== parts.body) article.text = parts.body; return; }
     article = o.draft.mountEditor(text, { ...o.editorOptions, file: { ...o.editorOptions?.file, save: false, settings: false, ...(!o.versions && { versions: openHistory }) }, ...(o.versions && { versions: o.versions }), label: 'Text', text: parts.body, bodyOnly: true, storageKey: null,
@@ -320,6 +329,7 @@ export function mountEntry(root, o) {
     const now = whole();
     if (now === base && sha) { say('Nothing has changed since the last save.'); return true; }
     const problems = checkDetails(fieldsFor(o.collection, o.site, values()), values());
+    if (fold && problems.some(p => panel.rows.querySelector(`[data-name="${CSS.escape(p.name)}"]`))) fold.open = true;
     panel.show(problems);
     if (problems.length) { say(problems.length === 1 ? problems[0].message : `${problems.length} fields need fixing.`, 'cms-bad'); return false; }
     if (isNew && !slug) {

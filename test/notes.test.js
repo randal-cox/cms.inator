@@ -97,3 +97,24 @@ test('who may leave one, and what it may be', async () => {
   assert.equal((await colin.act(P, 'submit', 'x'.repeat(2001))).status, 400); assert.equal((await colin.open(P)).pr.stage, 'draft', 'and nothing was half done');
   assert.deepEqual((await colin.open(P)).notes, []);
 });
+
+test('a draft kept from someone who can read the page keeps its notes, and the way in, from them too', async () => {
+  const { as: { ada, colin, cleo } } = await start('ada', 'colin', 'cleo');
+  // On the site for everyone, and to come; its draft is for the editors only.
+  await ada.save(P, NEW.replace('colin', 'ada').replace('tags', 'published: 2099-01-01\ntags')); await ada.act(P, 'publish');
+  await ada.save(P, (await ada.open(P)).text.replace('---\n', '---\nvisibility: curators\n')); await ada.note(P, 'The keeper is suing us.');
+  assert.equal((await colin.open(P)).status, 404);
+  for (const page of ['/cms/', '/cms/all', '/cms/content/articles', '/cms/calendar', '/you/contributing/']) { const t = (await colin.get(page)).text; assert.ok(!t.includes('suing us'), page); }
+  assert.match((await colin.get('/cms/')).text, /Counting geese/, 'which he can read on the site when its day comes');
+  assert.match((await cleo.get('/cms/')).text, /suing us/);
+});
+
+test('a database that fails after a save doesn\'t make it look as if nothing was saved, and a lost note is said', async t => {
+  const { site, as: { colin, cleo } } = await start('colin', 'cleo'); await colin.save(P, NEW); await colin.act(P, 'submit');
+  const said = t.mock.method(console, 'error', () => {}), db = site.db, was = db.prepare.bind(db); let broken = /^UPDATE notes/;
+  t.mock.method(db, 'prepare', sql => { if (broken.test(sql)) throw new Error('the database is away'); return was(sql); });
+  assert.equal((await colin.save('articles/geese-again', NEW)).status, 200);
+  broken = /^INSERT INTO notes/; const r = await cleo.act(P, 'return', 'Say more about the rice.');
+  assert.equal(r.status, 503); assert.match(r.error ?? r.message, /was sent back, but your note couldn't be kept/); assert.equal((await colin.open(P)).pr.stage, 'draft');
+  assert.ok(said.mock.callCount() >= 2);
+});

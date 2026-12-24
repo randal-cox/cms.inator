@@ -22,6 +22,7 @@ try {
   const collection = site.collections.find(c => c.name === name), { versions } = history, texts = new Map();
   const textOf = async v => { if (!v) return null; if (!texts.has(v.id)) texts.set(v.id, (await ask(`${at}/version/${v.id}`)).text); return texts.get(v.id); };
   const label = v => `${day(v.at)}, ${v.by}`;
+  const title = String(site.entries[name]?.find(e => e.slug === slug)?.title ?? site.entries[name]?.find(e => e.slug === slug)?.name ?? slug);
   let chosen = 0, against = 'before', source = false, turn = 0, who = false, credit = null, only = null;
 
   const shown = el('section', { class: 'h-shown', 'aria-label': 'What changed' });
@@ -34,7 +35,7 @@ try {
   const whoBox = !history.deleted && collection.kind !== 'data' && el('input', { type: 'checkbox' }), tools = el('fieldset', {}, el('legend', {}, 'Compare with'), choice('before', 'the version before'), choice('now', history.deleted ? 'now, when it\'s gone' : 'the current version')), sourceLabel = el('label', {}, sourceBox, ' Show the file itself');
   if (whoBox) whoBox.addEventListener('change', () => { who = whoBox.checked; draw(); });
   const restore = history.mayEdit && el('button', { type: 'button', class: 'h-restore', on: offerBack }, 'Restore this version');
-  root.replaceChildren(el('header', {}, el('a', { href: '/cms/' }, 'All content'), el('h1', {}, 'History of ', history.deleted ? slug : el('a', { href: editAt }, slug)),
+  root.replaceChildren(el('header', {}, el('a', { href: '/cms/' }, 'All content'), el('h1', {}, 'History of ', history.deleted ? title : el('a', { href: editAt }, title)),
       history.deleted && el('p', { class: 'h-gone' }, `${history.deleted.by} deleted this on GitHub on ${day(history.deleted.at)}. ${history.mayEdit ? 'To bring it back, choose a version and restore it. It comes back as a draft, so it isn\'t on the site until someone publishes it.' : ''}`)),
     el('div', { class: 'h-body' }, el('nav', { 'aria-label': 'Versions' }, list),
       el('div', {}, el('div', { class: 'h-tools' }, tools, sourceLabel, whoBox && el('label', {}, whoBox, ' Show who added what'), restore), status, shown)));
@@ -108,17 +109,18 @@ try {
     status.textContent = against === 'now' ? (chosen === 0 ? (history.deleted ? 'It was deleted here.' : 'This is the current version.') : `From ${label(v)}, to now:`) : !wasThere[1] ? `${v.by} deleted it on ${day(v.at)}:` : other && !wasThere[0] ? `${v.by} brought it back on ${day(v.at)}:` : other ? `What ${v.by} changed on ${day(v.at)}:` : 'The first version:';
     if (before === after) { shown.replaceChildren(el('p', {}, 'No difference.')); return; }
     if (source) { shown.replaceChildren(el('div', { class: 'h-source' }, ...drawText(compareText(before, after, { by: 'line' }), 'line'))); return; }
-    const split = t => (collection.kind === 'data' ? { fm: readYaml(t), raw: t, body: '' } : (({ frontMatter, body }) => ({ fm: readFrontMatter(frontMatter), raw: frontMatter, body }))(splitFrontMatter(t)));
+    const first = !other && against === 'before', split = t => (collection.kind === 'data' ? { fm: readYaml(t), raw: t, body: '' } : (({ frontMatter, body }) => ({ fm: readFrontMatter(frontMatter), raw: frontMatter, body }))(splitFrontMatter(t)));
     const a = split(before), b = split(after), { changes, unread } = compareFields(a.fm, b.fm), parts = compareText(a.body, b.body), out = [];
     if (changes.length) out.push(el('dl', {}, ...changes.flatMap(c => {
-      const f = collection.fields.find(x => x.name === c.name), was = value(f, c.before), is = value(f, c.after), long = was.length + is.length > 120;
-      return [el('dt', {}, f?.label ?? c.name), el('dd', {}, ...(long ? drawText(compareText(was, is), 'paragraph') : ['from ', mark('removed', was), ' to ', mark('added', is)]))];
+      const f = collection.fields.find(x => x.name === c.name), was = value(f, c.before), is = value(f, c.after), long = !first && was.length + is.length > 120;
+      return [el('dt', {}, f?.label ?? c.name), el('dd', {}, ...(long ? drawText(compareText(was, is), 'paragraph') : first ? [is] : was === 'nothing' ? [mark('added', is)] : is === 'nothing' ? [mark('removed', was)] : ['from ', mark('removed', was), ' to ', mark('added', is)]))];
     })));
     if (unread.length && a.raw !== b.raw) out.push(el('p', { class: 'h-note' }, `${unread.join(', ')}: too complex to compare here. Choose "Show the file itself" to check.`));
-    if (parts.some(p => p.kind !== 'same')) out.push(...drawText(parts, 'paragraph'));
+    if (first) out.push(...b.body.trim().split(/\n{2,}/).map(t => el('p', {}, t)));   // all of it is new, so nothing is marked
+    else if (parts.some(p => p.kind !== 'same')) out.push(...drawText(parts, 'paragraph'));
     else if (!out.length) out.push(el('p', {}, 'Only the spacing or layout of the file changed. Choose "Show the file itself" to see it.'));
     shown.replaceChildren(...out);
   }
-  document.title = `History of ${slug}`;
+  document.title = `History of ${title}`;
   if (versions.length) draw(); else status.textContent = 'No versions yet.';
 } catch (e) { root.replaceChildren(el('p', { role: 'alert' }, e.message + ' ', el('a', { href: '/cms/' }, 'All content'))); }

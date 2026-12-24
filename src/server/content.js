@@ -103,13 +103,13 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     if (!seen.actions.includes(action)) throw new Refused('That can\'t be done now. Reload to see where this entry stands.', 409);
     if (sha !== seen.sha) throw new SaveConflict();
     const said = notes?.check(note); if (said) named(me);
-    const stage = { submit: 'review', approve: 'ready', return: 'draft' }[action]; let decided = seen.sha;
+    const stage = { submit: 'review', approve: 'ready', return: 'draft' }[action]; let decided = seen.sha, lost = false;
     try {
       if (stage) {
         await repository.setStage(at, stage);
         // Someone may have saved in that moment. An approval is for the text that was read, so it doesn't stand for theirs.
         if (action === 'approve' && (await repository.load(at)).sha !== sha) { await repository.setStage(at, 'review'); throw new SaveConflict(); }
-        if (said) await notes.add(at, { person: me.person.id, text: said, action }); }
+        if (said) await notes.add(at, { person: me.person.id, text: said, action }).catch(e => { lost = true; console.error('cms.inator: this was done, but its note wasn\'t kept:', e?.message); }); }
       else if (action === 'discard') await repository.discard(at);
       else if (action === 'rename') { await rename(me, at, seen, to); slug = to; }
       else if (action === 'combine') await combine(me, at, { seen, all }, to);
@@ -125,7 +125,8 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     if (suggestions && ['publish', 'discard', 'rename'].includes(action)) await (action === 'publish' ? suggestions.published(at) : action === 'discard' ? suggestions.discarded(at) : suggestions.moved(at, slug)).catch(e => console.error('cms.inator: suggestions weren\'t brought up to date:', action, e?.message));
     await noted(me, action, name, slug, action === 'rename' ? from : action === 'combine' ? to : '', ['approve', 'return', 'publish'].includes(action) ? decided : null);
     const after = await open(me, name, slug).catch(e => { if (e instanceof Refused && e.status === 404) return { gone: true }; throw e; });
-    await tell(me, action, at, all, { after, noted: !!said });
+    await tell(me, action, at, all, { after, noted: !!said && !lost });
+    if (lost) throw new Refused(`${action === 'return' ? 'It was sent back' : 'That was done'}, but your note couldn't be kept. Reload, then add it again under Notes.`, 503);
     return after;
   }
 
@@ -304,7 +305,9 @@ export function createContent({ site, groups, repository, index, builtAt = null,
   }
 
   const taken = slug => new Refused(`"${slug}" is an address the site uses itself. Choose another.`);
-  const reserved = (of, slug) => /^\/(account|you|cms|theme|sim|search|uploads)\//.test(of.address?.replaceAll('{slug}', slug.toLowerCase()) ?? '') || [...BUILT_IN.map(([a]) => a), ...(site.collection('series') ? [SERIES[0]] : []), ...groups.list.map(g => g.gate)].includes(of.address?.replaceAll('{slug}', slug));
+  /** Whether that address is one the site uses itself, in whatever capitals: some file systems and readers don't tell them apart. */
+  const reserved = (of, slug) => { const a = of.address?.replaceAll('{slug}', slug).toLowerCase() ?? '', own = [...BUILT_IN.map(([x]) => x), ...(site.collection('series') ? [SERIES[0]] : []), ...groups.list.map(g => g.gate).filter(Boolean)];
+    return /^\/(account|api|you|cms|theme|sim|search)\//.test(a) || (!!site.media && a.startsWith(site.media.address.toLowerCase() + '/')) || own.some(x => x.toLowerCase() === a); };
 
   /** Give a published entry another address. Its old one goes in `formerly`, and sends readers on. */
   async function rename(me, at, seen, to) {
@@ -633,6 +636,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     if (!before.length) {
       if (!at.of.create && restore === undefined) throw new Refused(`New entries can't be added to ${at.of.label}.`, 403);
       if (reserved(at.of, slug)) throw taken(slug);
+      if ((await index()).some(x => x.collection === name && x.slug !== slug && x.slug.toLowerCase() === slug.toLowerCase())) throw new Refused('Another entry has that address, in other capitals. Choose another.', 409);
       if (restore === undefined && !mayStart(me, at.of) && !(site.people === at.of.name && me.person.entry === slug)) throw new Refused(`You can't add new entries to ${at.of.label}. Ask an editor.`, 403);
       if (!mayEdit(me, after)) throw new Refused('Add yourself to the authors, so you can go on editing this. If you can\'t find yourself there, ask an admin to link your account to your page.', 403);
     }
@@ -663,7 +667,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       await activity?.arrived(saved.sha, placeArrivals(lasting, splitFrontMatter(text).body, now.text ?? ''));
     }
     if (restore === undefined && Array.isArray(used) && used.length) await suggestions?.used(at, { ids: used.slice(0, 100), by: me.person.id, revision: saved.sha }).catch(e => console.error('cms.inator: this was saved, but a suggestion wasn\'t marked as used:', e?.message));
-    if (saved.created) await notes?.close(at);   // they were about the last draft, wherever it ended
+    if (saved.created) await notes?.close(at).catch(e => console.error('cms.inator: this was saved, but the last draft\'s notes weren\'t put away:', e?.message));   // they were about the last draft, wherever it ended
     if (saved.created && !ours) await noted(me, 'start', at.collection, slug);
     return { sha: saved.sha, pr: saved.pr, created: saved.created, ...(added.files.length && { text, renamed: added.renamed }), actions: (await open(me, name, slug).catch(() => null))?.actions ?? [] };
   }
@@ -767,8 +771,10 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     const [published, drafts, said, asked] = await Promise.all([index(), work, notes?.latest(), suggestions?.counts()]), out = [];
     const add = (name, slug, text, pr, isNew = false) => {
       const collection = site.collection(name); if (!collection || !site.pathOf(collection, slug)) return;
-      const at = { site, collection, slug, entry: readEntry(collection, text) };
-      if (mayOpen(me, at)) out.push({ collection: name, slug, values: at.entry.values, date: at.entry.values[collection.dates] ?? null, tags: collection.tagged ? [].concat(at.entry.values[collection.tagged] ?? []).map(String) : [], visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), late: !isNew && !!collection.address && isLate(at.entry, builtAt, clock()), draft: pr ?? null, mine: mayEdit({ ...me, may: me.may.filter(p => p !== 'edit-others') }, at), mayEdit: mayEdit(me, at), trashed: !isNew && inTrash(at.entry), address: standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null, note: (pr && said?.get(`${name}/${slug}`)) || null, text });
+      const at = { site, collection, slug, entry: readEntry(collection, text) }; if (!mayOpen(me, at)) return;
+      // With a draft waiting, whose text may be for fewer people, it has to be theirs to change as well. open() asks the same.
+      const all = [at, ...(isNew ? [] : drafts.filter(d => d.collection === name && d.slug === slug).map(d => d.text !== null && { ...at, entry: readEntry(collection, d.text) }))], may = who => all.every(v => v && mayEdit(who, v));
+      out.push({ collection: name, slug, values: at.entry.values, date: at.entry.values[collection.dates] ?? null, tags: collection.tagged ? [].concat(at.entry.values[collection.tagged] ?? []).map(String) : [], visibility: visibilityOf(at.entry).kind, groups: visibilityOf(at.entry).groups, onSite: isNew ? null : standing(at.entry, clock()), late: !isNew && !!collection.address && isLate(at.entry, builtAt, clock()), draft: pr ?? null, mine: may({ ...me, may: me.may.filter(p => p !== 'edit-others') }), mayEdit: may(me), trashed: !isNew && inTrash(at.entry), address: standing(at.entry, clock()) === 'published' && !isNew && collection.address ? addressOf(groups, collection, slug, at.entry).address : null, note: (pr && may(me) && said?.get(`${name}/${slug}`)) || null, text });
     };
     // A draft of something on the site is searched too, by those who may open it.
     const texts = new Map(drafts.filter(d => d.text !== null && mayOpen(me, { site, collection: d.of, slug: d.slug, entry: readEntry(d.of, d.text) })).map(d => [`${d.collection}/${d.slug}`, d.text]));

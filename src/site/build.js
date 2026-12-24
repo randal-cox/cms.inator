@@ -74,7 +74,8 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
     return encodeURI(to);
   }
   // A page is made when it's put here, or, if `lazy`, when it's first asked for.
-  const put = (path, make) => { if (files.has(path)) problems.push(`Two pages want the address ${path}.`); else { const page = () => String(make()); files.set(path, lazy ? page : page()); } };
+  // Two that differ only by capitals are one file on a Mac or on Windows, and there the last would replace the first unseen.
+  const spelt = new Map(), put = (path, make) => { const as = path.toLowerCase(), other = spelt.get(as); if (other) problems.push(other === path ? `Two pages want the address ${path}.` : `Two pages want addresses that differ only by capitals: ${other} and ${path}.`); else { spelt.set(as, path); const page = () => String(make()); files.set(path, lazy ? page : page()); } };
   const settings = entries.find(e => e.collection.name === 'settings' && e.slug === 'site')?.entry.values ?? {}, name = settings.title ?? site.repository.repo;
 
   const on = [];

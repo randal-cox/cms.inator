@@ -280,3 +280,15 @@ test('with versions kept: the editor saves once, marks its version, and points t
   items = [{ ...later, id: 'v11', kind: 'saved', name: 'Night train' }]; const named = open(t, { draft, versions, storage }); await tick(); await tick(); assert.match(named.notice(), /isn't what's saved now/, 'naming a version doesn\'t save the article'); named.api.close();
   saved.type('.di-lead', 'Fog, again'); await saved.press('Save'); assert.deepEqual(calls, ['save', 'version']); assert.equal(saved.status(), 'Saved');
 });
+
+test('the fields fold into a line, and open for a new entry, a field to put right, or a writer who left them open', async t => {
+  const storage = newStorage(), fold = e => e.page.root.querySelector('.cms-fold'), line = e => e.page.root.querySelector('.cms-fold-line').textContent, coll = { ...articles, fields: [...articles.fields, { name: 'tags', label: 'Tags', widget: 'relation', collection: 'tags', multiple: true, required: true, value_field: '{{slug}}', display_fields: ['label'] }] };
+  const site = { me: { person: { id: 'p_1' } }, people: 'people', groups: [], entries: { articles: [], tags: [{ slug: 'maps', label: 'Maps' }] } }, text = '---\ntitle: T\ntags: [maps]\n---\nOne.\n';
+  let e = open(t, { storage, collection: coll, site, text }); assert.equal(fold(e).open, false); assert.match(line(e), /Maps/);
+  fold(e).querySelector('summary').click(); fold(e).open = true; e.api.close();   // as a browser does
+  e = open(t, { storage, collection: coll, site, text }); assert.equal(fold(e).open, true, 'as it was left');
+  fold(e).querySelector('summary').click(); e.api.close(); e = open(t, { storage, collection: coll, site, text }); assert.equal(fold(e).open, false);
+  e.api.close(); e = open(t, { storage, collection: coll, site, text: '---\ntitle: T\n---\nOne.\n' }); e.body.text = 'Two.\n'; await e.press('Save');
+  assert.equal(e.sent.length, 0); assert.equal(fold(e).open, true, 'it holds the field to put right');
+  e.api.close(); assert.equal(fold(open(t, { storage, collection: coll, site, slug: null, sha: null, text: '---\ntitle: T\n---\n' })).open, true);
+});

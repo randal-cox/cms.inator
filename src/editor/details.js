@@ -315,6 +315,13 @@ export function drawDetails(host, { fields, frontMatter, change, entries = {}, c
     return fm;
   }
   return {
+    /** The rows under the title and summary, which the page may fold away. */
+    rows,
+    /** What they say, in a line: "18 Dec 2026 · Wren Halloran · Maps, Language · Everyone". A switch is named only when it's on. */
+    brief(day = String) {
+      const { ...now } = values, said = f => { const v = now[f.name], list = [].concat(isEmpty(v) ? [] : v), known = f.widget === 'relation' ? relationOptions(f, entries) : choicesOf(f); return list.map(x => (typeof x === 'object' ? '' : ['date', 'datetime'].includes(f.widget) ? day(x) : known.find(o => o.value === x)?.label ?? String(x))).filter(Boolean).join(', '); };
+      return shown.filter(f => f.edited && f !== lead && f !== sub && !['text', 'markdown', 'image', 'file', 'number'].includes(f.widget)).map(f => (f.widget === 'boolean' ? (now[f.name] === true ? f.label : '') : said(f) || (f.none ?? ''))).filter(Boolean).join(' · ');
+    },
     sync, values: () => ({ ...(sync(), values) }),
     /** One line for the closed panel: "Masks in ritual · Mara Ellison · 2026-11-21 · draft". */
     peek() {

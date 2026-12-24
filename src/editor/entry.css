@@ -5,12 +5,15 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 .di-editor.cms-entry { display: block; height: auto; min-height: 0; overflow: visible; border-width: 1px; border-color: var(--di-line); background: var(--di-surface); position: relative; z-index: 6; }
 .cms-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; padding: .5rem .9rem; border-bottom: 1px solid var(--di-line); }
 .cms-bar a { color: var(--di-accent); padding: .1rem 0; } .cms-entry summary { padding: .15rem 0; }
-.cms-upload { margin-left: .5rem; } .cms-upload label { cursor: pointer; color: var(--di-accent, #a33d15); font-weight: 600; text-decoration: underline; } .cms-upload input:focus-visible + label { outline: 3px solid currentColor; outline-offset: 2px; }
+.di-prop-value:has(> .cms-upload) { flex-flow: row wrap; align-items: center; gap: .3rem .5rem; } .di-prop-value:has(> .cms-upload) > p { flex: 1 1 100%; }
+.di-editor .cms-upload label { display: inline-block; margin: 0; padding: .15rem .7rem; font-size: .85rem; font-weight: 400; cursor: pointer; color: var(--di-accent, #a33d15); border: 1px dashed var(--di-line); border-radius: 99px; } .cms-upload input:focus-visible + label { outline: 3px solid currentColor; outline-offset: 2px; }
 .cms-moves { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
 .cms-more { position: relative; } .cms-more summary { cursor: pointer; padding: .3rem .5rem; }
 .cms-more > div { position: absolute; right: 0; top: 100%; z-index: 20; display: grid; gap: .3rem; min-width: 12rem; padding: .5rem; background: var(--di-surface); border: 1px solid var(--di-line); border-radius: 6px; box-shadow: 0 6px 20px #0004; }
 .di-editor .cms-publish { background: #1d6b3a; border-color: #1d6b3a; color: #fff; }
-.cms-access { margin-top: .6rem; font-size: .85rem; } .cms-access summary { cursor: pointer; color: var(--di-muted); font-weight: 600; } .cms-access p { margin: .3rem 0; }
+.cms-fold { border-top: 1px solid var(--di-line); margin-top: .45rem; } .cms-fold > summary { cursor: pointer; padding: .45rem 0; font-size: .85rem; overflow-wrap: anywhere; } .cms-fold > summary strong { color: var(--di-muted); margin-right: .5rem; } .cms-fold[open] .cms-fold-line { display: none; } .cms-fold > .di-props { border-top: 0; padding-top: 0; }
+.cms-asides { display: flex; flex-wrap: wrap; gap: 0 1.75rem; border-top: 1px solid var(--di-line); margin-top: .5rem; } .cms-asides:not(:has(> :not([hidden]))) { display: none; } .cms-asides > details[open] { flex: 1 1 100%; }
+.cms-access { margin-top: .4rem; font-size: .85rem; } .cms-access summary { cursor: pointer; color: var(--di-muted); font-weight: 600; } .cms-access p { margin: .3rem 0; }
 .cms-pr { display: flex; gap: 1rem; }
 .di-editor .cms-kind { font: inherit; font-weight: 600; margin: 0; }
 .cms-status { margin-left: auto; text-align: right; color: var(--di-muted); font-size: .85rem; }
@@ -31,7 +34,7 @@ body { margin: 0; background: #fbfaf7; color: #1d1b18; font: 15px/1.5 system-ui,
 .cms-note-form { display: grid; gap: .3rem; justify-items: start; } .cms-note-form[hidden] { display: none; } .cms-note-form label { font-size: .8rem; color: var(--di-muted); } .cms-note-form textarea, .cms-why textarea { width: 100%; max-width: 40rem; box-sizing: border-box; font: inherit; }
 .cms-asked del, .cms-asked ins { text-decoration-thickness: 1px; } .cms-asked ins { text-decoration: none; background: color-mix(in srgb, var(--di-accent) 22%, transparent); } .cms-because { color: var(--di-muted); } .cms-answers { display: flex; flex-wrap: wrap; gap: .5rem; }
 .cms-why { flex: 1 1 100%; } .cms-why label { display: block; font-weight: 600; }
-.cms-pictures { margin-top: .6rem; font-size: .85rem; } .cms-pictures summary { cursor: pointer; color: var(--di-muted); font-weight: 600; } .cms-pictures ul { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .4rem; }
+.cms-pictures { margin-top: .4rem; font-size: .85rem; } .cms-pictures summary { cursor: pointer; color: var(--di-muted); font-weight: 600; } .cms-pictures ul { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .4rem; }
 .cms-pictures .cms-said { flex-basis: 100%; margin: 0; color: var(--di-muted); }
 .cms-pictures li { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; } .cms-pictures img { width: 4.5rem; height: 3rem; object-fit: contain; background: #8882; }
 dialog.di-editor.cms-crop { display: none; height: fit-content; min-height: 0; width: min(56rem, calc(100vw - 2rem)); max-width: none; max-height: calc(100vh - 2rem); margin: auto; padding: 1rem; box-sizing: border-box; overflow: auto; background: var(--di-surface); border: 1px solid var(--di-line); border-radius: 8px; }
