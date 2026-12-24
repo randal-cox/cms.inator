@@ -524,14 +524,32 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 215. **The import guesses old tag addresses** as WordPress makes them, `/tag/…/` and `/category/…/`, because the export doesn't say. A wrong guess only means nobody
     goes there.
 
+216. **The CMS shows the site as it is on GitHub now,** not as it was last built, and says what the next build will change: "On the site at its next
+    build", "Comes off at the next build". There's no View link to a page that isn't there yet.
+217. **An approval is for the text that was read.** If the text has changed since, here or on GitHub, the draft is in review again. One approved on
+    GitHub itself has no record here, so its label is trusted.
+218. **A draft isn't published over a change made outside it.** If the entry changed on the site after the draft was started, publishing is refused, since
+    GitHub would join the two line by line into something nobody has read. There's no button to bring them together yet: copy what's needed into a new draft.
+219. **What was done is said to be done.** When GitHub or the database fails halfway, the message says which part happened. Trying again finishes it.
+220. **A file that isn't UTF-8 is refused,** not opened with letters missing. It has to be converted on a computer first.
+221. **Unsaved writing is kept for each tab,** and all of it is offered back. If someone else signs in on the same browser, a page left open can't save as them.
+222. **The editor's fields fold into one line** that says who, when, and which tags, so the text comes first. Each browser remembers which way it was.
+223. **New addresses have small letters, numbers, and single hyphens,** and can't differ from another only by capitals. Older ones still work.
+224. **Making someone an admin asks first,** and so does an admin giving that up. Other role changes work at once and offer Undo.
+225. **Adding a writer can make their page too.** It's published at once with only their name on it, since a writer needs a byline to start anything.
+226. **The review queue** (`/cms/review`) shows waiting drafts one at a time, oldest first, with what each would change.
+227. **Quick edit publishes straight away,** for a title, date, and tags of something already on the site. It's for people who may publish, and not while a
+    draft is waiting.
+228. **Search offers a near spelling** when it finds nothing. It compares letters; no language model is involved.
+
 ## Still open
 
 - **Suggestions from readers (167):** should only some roles be able to, such as members?
 
 
-- **An entry made private on GitHub, not here,** may still show its older text in the CMS until the site next builds. Not tested, since the
-  simulator builds at once. Making it private here doesn't have this gap in the editor, but the public page still waits for the build.
 - **How long to keep old notes.**
+- **Undo, and getting anything back,** such as a discarded draft, and **"someone else is editing this".** Each needs a new table, so they wait for Randal.
+- **Names must be different here** (see `people.js`). So someone signing up can find out that a name is taken, and with it who has an account.
 
 - **Tidy view:** may CodeMirror (MIT) be copied in, as draft.inator has done? See 145.
 

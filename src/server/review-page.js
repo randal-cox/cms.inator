@@ -59,4 +59,4 @@ export const quickPage = ({ me, collections, groups, entry, title, fields, error
 <form method="post" class="address quick">${html`<input type="hidden" name="sha" value="${entry.sha}">`}${fields.map(f => { const v = sent ? sent.getAll(f.name).map(String) : [].concat(f.value ?? []).map(String);
     return f.choices ? html`<fieldset><legend>${f.label}</legend><div class="filter">${f.choices.map(c => html`<label><input type="checkbox" name="${f.name}" value="${c.slug}"${v.includes(c.slug) && html` checked`}> ${c.title}</label>`)}</div></fieldset>`
       : html`<p><label for="q-${f.name}">${f.label}</label> <input id="q-${f.name}" name="${f.name}" value="${v[0] ?? ''}" required${f.date && /^(\d{4}-\d\d-\d\d)?$/.test(v[0] ?? '') && html` type="date"`}>${f.date && html` <span class="note">In UTC. A day to come takes it off the site until then.</span>`}</p>`; })}
-<div class="row"><button>Save and publish</button> <a href="/cms/content/${entry.collection}">Cancel</a></div></form>` });
+<div class="row"><button class="main">Save and publish</button> <a href="/cms/content/${entry.collection}">Cancel</a></div></form>` });
