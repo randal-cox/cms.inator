@@ -295,8 +295,8 @@ export function mountEntry(root, o) {
     article.on?.('change', ({ text: now }) => { arrivals.changed(now); check(); }); article.on?.('provenance', p => { arrivals.add(p); seen = null; check(); });   // it comes after its change, so keep the text again with this
   }
 
-  /** A part's readers in words, as zonesOf() names them: "only members, studio", "all but members", or "unclear". */
-  const zoneLabel = name => { const m = /^(only|all but) (.+)$/.exec(name); return m ? `${m[1] === 'only' ? 'only' : 'everyone except'} ${m[2].split(', ').map(g => o.site.groups.find(x => x.slug === g)?.label ?? g).join(' and ')}` : 'unclear, as its marks are broken'; };
+  /** A part's readers in words, as zonesOf() names them: "only members, studio", "all but members", or "unclear". null is the rest: whoever may read the entry. */
+  const zoneLabel = name => { if (name === null) { const v = values().visibility; return !v || v === 'public' ? 'everyone' : 'everyone who may read the entry'; } const m = /^(only|all but) (.+)$/.exec(name); return m ? `${m[1] === 'only' ? 'only' : 'everyone except'} ${m[2].split(', ').map(g => o.site.groups.find(x => x.slug === g)?.label ?? g).join(' and ')}` : 'unclear, as its marks are broken'; };
   let taken = {};   // whose side was chosen for each field we both changed
 
   // The text says when it changes, but the longer fields' own editors don't yet pass that on. So look once a second too; reading it is cheap.
@@ -353,11 +353,10 @@ export function mountEntry(root, o) {
     c.text && 'You both changed the same place in the text, or it isn\'t certain that you didn\'t.', c.unsure && !c.fields.length && 'Some of its fields can\'t be compared here.'].filter(Boolean).join(' ');
   /**
    * Whether the text's own side-by-side view can settle it. Not when who can read it changed, or its fields can't be compared: that's never
-   * done from here. Nor for an entry some readers only get that has parts for fewer still, since the view would call the rest "everyone".
+   * done from here.
    */
   function settles(newer, apart) {
-    if (!apart || apart.text !== null || !article?.openMerge || apart.clash.unsure || apart.clash.fields.includes('visibility') || [base, newer.text].some(t => t.includes('\r'))) return false;
-    const whole_ = !values().visibility || values().visibility === 'public'; return whole_ || ![base, whole(), newer.text].some(t => zonesOf(split(t).body).length);
+    return !!apart && apart.text === null && !!article?.openMerge && !apart.clash.unsure && !apart.clash.fields.includes('visibility') && ![base, newer.text].some(t => t.includes('\r'));
   }
   /** The two, side by side, for the writer to decide. Their text here changes only when they accept, and nothing is saved until they save. */
   async function sideBySide(newer, apart) {

@@ -34,7 +34,7 @@ export const CONFLICT_KINDS = Object.freeze({
   'delete-edit': 'One side deleted a paragraph the other changed or moved',
   move: 'Both moved the same paragraph, to different places',
   insert: 'Both added or rearranged paragraphs at the same place',
-  audience: 'Words would change who can read them (the host’s audience zones)'
+  audience: 'Words would change who can read them'
 });
 
 // ---------- Paragraphs (units) ----------

@@ -91,7 +91,9 @@ export function zoneNamesIn(entries, text, start, end) {
 export function readersText(names, label = null) {
   if (names == null) return 'not in this text';
   if (!names.length) return 'nobody: no words are left here';
-  const one = n => (n === null ? 'everyone' : n === false ? 'a marker line' : (typeof label === 'function' && label(n)) || `only “${n}”`);
+  // "No zone" is the text's own readers: the host may name them (zoneLabel(null)), say, "members" in an entry only
+  // members can read; "everyone" only when it doesn't.
+  const one = n => (n === null ? ((typeof label === 'function' && label(null)) || 'everyone') : n === false ? 'a marker line' : (typeof label === 'function' && label(n)) || `only “${n}”`);
   if (names.length === 1) return one(names[0]);
   return 'partly ' + names.map(one).join(', partly ');
 }

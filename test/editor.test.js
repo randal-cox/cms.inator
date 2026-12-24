@@ -90,14 +90,15 @@ test('someone else saved first, in the same place: the two are settled side by s
 });
 
 test('two saves aren\'t settled side by side when that could change who reads it', async t => {
-  const draft = body => ({ mountEditor: (host, x) => Object.assign(body, { text: x.text, openMerge: async () => { throw new Error('not here'); } }), renderArticle: b => ({ html: b }) }), PART = '\n{only members}\nPrivate.\n{end only}\n';
+  let hook; const draft = body => ({ mountEditor: (host, x) => Object.assign((hook = x, body), { text: x.text, openMerge: async () => { throw new Error('not here'); } }), renderArticle: b => ({ html: b }) }), PART = '\n{only members}\nPrivate.\n{end only}\n';
   const offered = async (was, theirs, mine) => { const body = {}, e = open(t, { text: was, draft: draft(body), newer: async () => ({ text: theirs, sha: 'b2', pr: null, mayEdit: true }), save: async () => { throw new Conflict('Someone else saved this.'); } }); body.text = mine; await e.press('Save'); assert.ok(e.button('Copy my text')); return !!e.button('Settle it side by side'); };
   const only = s => s.replace('title: Fog', 'title: Fog\nvisibility: members');
   assert.equal(await offered(TEXT, TEXT.replace('Hello.', 'Hi.'), 'Bye.\n'), true);
   assert.equal(await offered(TEXT, only(TEXT).replace('Hello.', 'Hi.'), 'Bye.\n'), false, 'they closed it'); assert.equal(await offered(only(TEXT), TEXT.replace('Hello.', 'Hi.'), 'Bye.\n'), false, 'they opened it');
   assert.equal(await offered(only(TEXT), only(TEXT).replace('Hello.', 'Hi.'), 'Bye.\n'), true, 'one audience, the same in all three');
   assert.equal(await offered(TEXT + PART, TEXT.replace('Hello.', 'Hi.') + PART, 'Bye.\n' + PART), true, 'the view says who reads each part');
-  assert.equal(await offered(only(TEXT) + PART, only(TEXT).replace('Hello.', 'Hi.') + PART, 'Bye.\n' + PART), false);
+  assert.equal(await offered(only(TEXT) + PART, only(TEXT).replace('Hello.', 'Hi.') + PART, 'Bye.\n' + PART), true); assert.equal(hook.zoneLabel(null), 'everyone who may read the entry'); assert.equal(hook.zoneLabel('only members'), 'only members');
+  open(t, { draft: draft({}) }); assert.equal(hook.zoneLabel(null), 'everyone'); assert.match(hook.zoneLabel('unclear'), /unclear/);
 });
 
 test('someone else saved first: both can go together, once looked over, or it says what clashes', async t => {

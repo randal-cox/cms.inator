@@ -12,6 +12,7 @@ import { BadPicture, cleanPicture, kindOf, pictureLinks, pictureName, plainAddre
 import { tangled } from '../content/tangled.js';
 import { countWords } from '../../vendor/draft-inator/editor/words.js';
 import { alike } from '../content/alike.js';
+import { replaceInEntry, wrongWords } from '../content/replace.js';
 import { hasWordsOf } from '../content/leaks.js';
 import { LASTING, figuresIn } from '../content/figure.js';
 import { acceptText, creditText } from '../content/credit.js';
@@ -248,6 +249,44 @@ export function createContent({ site, groups, repository, index, builtAt = null,
   }
 
   /** Publish an entry as it was seen, with these fields changed. The caller has asked whether they may. Gives the revision that went out. */
+  /**
+   * What finding `find` and putting `put` instead would change, in what's on the site or off it and is this person's to publish:
+   * { entries: [{ collection, slug, title, sha, changes, left }], waiting: titles with a draft in the way, left: entries with it only where it isn't prose }.
+   */
+  async function replacing(me, asked, only = null) {
+    if (!me.may.includes('publish')) throw new Refused('Only people who may publish can change several entries at once.', 403);
+    const wrong = wrongWords(asked); if (wrong) throw new Refused(wrong);
+    const kinds = new Set(collections(me).filter(c => !['roles', 'settings'].includes(c.part)).map(c => c.name)), drafts = new Set((await repository.drafts()).map(d => `${d.collection}/${d.slug}`)), out = { entries: [], waiting: [], left: [] };
+    for (const e of await current(c => kinds.has(c.name) && c.fields.some(f => f.name === 'draft'))) {
+      const id = `${e.of.name}/${e.slug}`; if (only && !only.has(id)) continue;
+      const entry = readEntry(e.of, e.text), at = { site, collection: e.of, slug: e.slug, entry }; if (inTrash(entry) || !mayOpen(me, at) || !mayEdit(me, at) || passagesOf(entry).problem) continue;
+      const r = replaceInEntry(e.of, { values: entry.values, body: e.of.kind === 'data' ? '' : splitFrontMatter(e.text).body }, asked), about = { collection: e.of.name, slug: e.slug, title: String(entry.values.title ?? entry.values.name ?? e.slug) };
+      if (!r.changes.length) { if (r.left) out.left.push(about); continue; }
+      if (drafts.has(id)) { out.waiting.push(about); continue; }
+      let text = withFields(e.of, e.text, r.fields); if (e.of.kind !== 'data') text = joinFrontMatter({ frontMatter: splitFrontMatter(text).frontMatter, body: r.body });
+      // It has to read back as meant: the same but for those words, and for the same people.
+      const then = readEntry(e.of, text), whole = v => JSON.stringify([visibilityOf(v), passagesOf(v).problem, passagesOf(v).passages.map(p => p.groups)]), rest = v => JSON.stringify(Object.entries(v.values).filter(([k]) => !Object.hasOwn(r.fields, k) && k !== 'body'));
+      if (whole(then) !== whole(entry) || rest(then) !== rest(entry) || Object.entries(r.fields).some(([k, v]) => then.values[k] !== v) || knotIn(at) !== knotIn({ ...at, entry: then }) || new TextEncoder().encode(text).length > MAX_BYTES) { out.left.push(about); continue; }
+      out.entries.push({ ...about, sha: e.sha, path: e.path, text, changes: r.changes, left: r.left });
+    }
+    const by = (a, b) => a.title.localeCompare(b.title); out.entries.sort(by); out.waiting.sort(by); out.left.sort(by);
+    return out;
+  }
+  /** Do it, in the entries picked, as they were when they were looked at: [{ id: "collection/slug", sha }]. One change on GitHub: all of them, or none. */
+  async function replaceAll(me, asked, picks) {
+    if (!me.person.name) throw new Refused('Add your name on your account page first, so your edits carry it.', 403);
+    if (!picks.length) throw new Refused('Tick at least one first.');
+    if (picks.length > MAX_AT_ONCE) throw new Refused(`Change up to ${MAX_AT_ONCE} at a time.`);
+    const shas = new Map(picks.map(p => [p.id, p.sha])), { entries } = await replacing(me, asked, shas), moved = new Refused('One of those has changed since you looked, so nothing was changed. Look again first.', 409);
+    if (entries.length !== shas.size || entries.some(e => shas.get(`${e.collection}/${e.slug}`) !== e.sha)) throw moved;
+    try {
+      await repository.together({ name: `replace-${entries[0].sha.slice(0, 12)}`, message: `Change words in ${entries.length === 1 ? `${site.collection(entries[0].collection).one.toLowerCase()} "${entries[0].slug}"` : `${entries.length} entries`}`, author: { name: me.person.name, email: authorEmail(me.person.id) },
+        files: entries.map(({ path, sha, text }) => ({ path, sha, text })) });
+    } catch (e) { if (e instanceof SaveConflict) throw moved; if (e instanceof PublishRefused) throw new Refused(e.message, 409); throw e; }
+    for (const e of entries) await noted(me, 'replace', e.collection, e.slug);
+    return { entries: entries.map(({ collection, slug, title }) => ({ collection, slug, title })), places: entries.reduce((n, e) => n + e.changes.length, 0) };
+  }
+
   async function publishWith(me, at, seen, changes) {
     let last = seen.sha, ours = false;
     // Roles that have changed since the last build count too, so ask about them as they are now.
@@ -771,5 +810,5 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     return { me: { person: me.person, may: me.may }, notes: !!notes, versions: !!kept, people: site.people, media: site.media && { address: site.media.address, pictures: (await media(me, work)).map(p => ({ label: p.label, path: p.address, url: p.url, draft: p.draft, ...told(p) })) }, entries, groups: groups.list.map(g => ({ slug: g.id, label: g.label, gate: g.gate })),
       collections: collections(me).map(({ name, label, one, kind, fields, create, address, part, dates }) => ({ name, label, one, kind, fields, create, address, part, dates, preview: !!render && previewable({ name, address }) })) };
   }
-  return { suggest, decline, suggested, withdraw, open, renaming, combining, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, ownList, ownVersion, ownAdd, ownChange, list, reach, describe, collections };
+  return { suggest, decline, suggested, withdraw, open, renaming, combining, replacing, replaceAll, removePictures, byline, note, preview, check, unfinished, save, act, several, media, picture, history, credit, deleted, version, exporting, exported, ownList, ownVersion, ownAdd, ownChange, list, reach, describe, collections };
 }

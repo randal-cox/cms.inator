@@ -15,6 +15,7 @@ import { createActivity } from './activity.js';
 import { COPY_CSP, exportPage } from './export.js';
 import { calendarPage, monthOf } from './calendar.js';
 import { contentPage } from './list-page.js';
+import { MAX_AT_ONCE } from './content.js';
 import { askOf } from './listing.js';
 import { createViews } from './views.js';
 import { createKept } from './kept.js';
@@ -265,6 +266,14 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
         saved: { yes: 'Saved. It\'s at the top of this list from now on.', no: 'The view is deleted. What was in it isn\'t touched.' }[url.searchParams.get('kept')] ?? '',
         ...(ask.problem && { problems: new Map((await content.unfinished(me)).map(e => [`${e.collection}/${e.slug}`, e.found])) }) })), error ? 400 : 200);
     }
+    if (path === '/cms/replace') {
+      if (!me.may.includes('publish')) return forbidden(me);
+      const from = sent ?? url.searchParams, asked = { find: String(from.get('find') ?? '').slice(0, 1000), put: String(from.get('put') ?? '').slice(0, 1000), any: !!from.get('any'), part: !!from.get('part') }; let did = null, found = null, error = null, status = 200;
+      const tried = async act => { try { return await act(); } catch (e) { if (!(e instanceof Refused)) throw e; error = e.message; status = e.status ?? 400; return null; } };
+      if (sent) did = await tried(() => content.replaceAll(me, asked, sent.getAll('pick').map(p => { const [sha, id] = String(p).split(/ (.*)/s); return { sha, id }; })));
+      if (asked.find || asked.put) { const said = error; found = await tried(() => content.replacing(me, asked)); error = said ?? error; }
+      return respond(admin.replacePage({ me, collections, groups, asked, found, did, error, most: MAX_AT_ONCE }), status);
+    }
     if (path === '/cms/calendar') return respond(calendarPage(await shown({ month: monthOf(url.searchParams.get('month'), now()) })));
     if (path === '/cms/to-fix') return respond(admin.toFixPage({ me, collections, groups, list: await content.unfinished(me) }));
     const looking = /^\/cms\/preview\/([^/]+)\/([^/]+)$/.exec(path);
@@ -339,8 +348,8 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
     if (content && path.startsWith('/cms/api/')) return api(request, path);
     const drawn = content && request.method === 'GET' && /^\/cms\/media\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
     if (drawn) return pictureFor(request, drawn);
-    if (content && request.method === 'POST' && /^\/cms\/((media|views)$|(content|rename|combine)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
-    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|combine|preview|export)\/.*|\/(roles|activity|media|to-fix|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
+    if (content && request.method === 'POST' && /^\/cms\/((media|views|replace)$|(content|rename|combine)\/)/.test(path)) return request.headers.get('origin') === origin ? cms(request, path) : respond(pages.noticePage('Not allowed', 'That request didn\'t come from this site.'), 403);
+    if (content && /^\/cms(\/|\/(edit|new|history|content|rename|combine|preview|export)\/.*|\/(roles|activity|media|to-fix|replace|calendar|all))?$/.test(path) && request.method === 'GET') return cms(request, path);
     if (request.method !== 'GET' && request.method !== 'HEAD') return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
 
     const gates = groups.gatesFor(path);

@@ -26,7 +26,10 @@
 .cm-selectionBackground { background: var(--di-line); }
 .cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--di-mark); }
 .di-tidy { height: 100%; background: var(--di-surface); color: var(--di-ink); }
-.di-tidy.cm-focused { outline: none; box-shadow: inset 0 0 0 2px var(--di-focus); }
+.di-tidy.cm-focused { outline: none; }
+/* The ring only when the keyboard brought focus here (editor.js sets di-ring on the host), not after a click or a
+   menu chosen with the mouse, where it flashed on and off. */
+:host(.di-ring) .di-tidy.cm-focused { box-shadow: inset 0 0 0 2px var(--di-focus); }
 .di-tidy .cm-scroller { overflow: auto; font-family: var(--di-mono, ui-monospace, monospace); font-size: var(--di-tidy-font, .92rem);
   line-height: var(--di-tidy-leading, 1.65); }
 .di-tidy .cm-content { box-sizing: border-box; width: 100%; max-width: var(--di-tidy-measure, none); margin: 0 auto;

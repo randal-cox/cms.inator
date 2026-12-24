@@ -458,6 +458,16 @@ export function mountEditor(root, options = {}) {
     : el('textarea', { class: 'di-source', spellcheck: 'true', 'aria-label': 'The article, in Markdown' });
   const sourceBox = source.element || source;
   const sourceFocused = () => (source.tidy ? source.focused : document.activeElement === source);
+  // The text pane's focus ring (di-ring) only when the keyboard brought focus there: Tab, Enter on a menu item, Escape
+  // from a dialog. After a click, or a menu item chosen with the mouse (Start again, a dialog's Close), focus still goes
+  // to the text, but without the ring: a text box matches :focus-visible on every focus, so it flashed on and then off
+  // again when the next menu took focus (Randal, 24 Dec 2026: "briefly highlights the editor window").
+  let keyed = false;
+  document.addEventListener('keydown', () => { keyed = true; }, true);
+  document.addEventListener('pointerdown', () => { keyed = false; }, true);
+  document.addEventListener('mousedown', () => { keyed = false; }, true);
+  sourceBox.addEventListener('focusin', () => sourceBox.classList.toggle('di-ring', keyed));
+  sourceBox.addEventListener('focusout', e => { if (!e.relatedTarget || !sourceBox.contains(e.relatedTarget)) sourceBox.classList.remove('di-ring'); });
   const preview = el('article', { class: ['di-article', o.previewClass].filter(Boolean).join(' '), 'aria-label': 'Preview' });
   const readPane = el('div', { class: 'di-pane di-read' }, [preview]);
   const note = el('p', { class: 'di-note', text: 'Citations here show each work\'s note. Give the editor the site\'s citation records (the citations option) to see them formatted, with endnotes.' });

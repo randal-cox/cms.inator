@@ -482,7 +482,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 196. **The activity log notes copies of what isn't public:** drafts, what only some readers get, and earlier versions that were open to more people.
     Reading isn't noted, and nor is a copy of what anyone can read on the site. The download page says so before anyone downloads. Only those who
     manage people see the log. It's a guess that Randal wants this: it records what people here do, so they may not.
-197. **draft.inator's newest is in** (bf69568, after 0.5.0). Importing a Word file now brings its pictures too, and they're saved with the article.
+197. **draft.inator's newest is in** (0032661, after 0.5.0). Importing a Word file now brings its pictures too, and they're saved with the article.
     Where a caption is only a guess, the writer is asked.
 198. **File → Document settings… is off for now.** Most of it is about equation numbers, and pages here don't draw equations (that needs KaTeX), so
     it would promise what readers don't get. A `document:` key somebody has written is kept as it is. When equations are drawn, pages can number
@@ -498,8 +498,14 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     both changed, such as the title, are listed there too. Nothing changes until they accept, nothing is saved until they save, and it can be undone.
     Changes in different places still go together with one button (192).
 203. **It still can't settle who may read the whole article.** If either person changed that, it's refused as before (193). Inside an article, the view
-    shows who could read a passage with each choice, before the choice. It isn't offered for an article that only some may read and that has parts for
-    fewer still, because the view would call the rest of it "everyone". draft.inator has been asked for a way to name those readers.
+    shows who could read a passage with each choice, before the choice. In an article that only some may read, the rest of it is for "everyone who
+    may read the entry".
+204. **Find and replace works across the whole site,** from "Everything". It shows each place first, and people pick which entries to change, up to 20
+    at a time. They all change in one commit, or none do. It publishes straight away, so it covers only what someone may publish: for a writer, that's their own.
+205. **It changes only plain words.** Code, maths, addresses, HTML, and anything in braces (figures, citations, marks for some readers) are left, and the page
+    says where. What's put in must be plain words too, so it can't make a link or change who reads something.
+206. **An entry with a draft waiting isn't changed.** It's listed, to change in the draft or after. If anything picked has changed since the page was
+    opened, nothing is changed.
 
 ## Still open
 
