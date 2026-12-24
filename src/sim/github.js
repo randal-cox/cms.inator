@@ -27,8 +27,14 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
   // Where a branch left the site, and so what each side has changed since.
   const line = sha => { const out = []; for (let c = commits.get(sha); c; c = commits.get(c.parents[0])) out.push(c.sha); return out; };
   const ancestors = sha => { const out = new Set(), todo = [sha]; while (todo.length) { const s = todo.pop(); if (!out.has(s)) { out.add(s); todo.push(...commits.get(s).parents); } } return out; };
+  /** The newest commit both have: going back from `to`, the first ones `from` has too, less any that another of them came after. */
+  function meeting(from, to) {
+    const has = ancestors(from), found = new Set(), seen = new Set(), todo = [to];
+    while (todo.length) { const s = todo.pop(); if (seen.has(s)) continue; seen.add(s); if (has.has(s)) found.add(s); else todo.push(...commits.get(s).parents); }
+    return [...found].find(s => ![...found].some(o => o !== s && ancestors(o).has(s)));
+  }
   function changes(pr) {
-    const head = pr.state === 'open' ? branches.get(pr.head) : pr.headSha, site = new Set(line(branches.get(pr.base))), from = commits.get(line(head).find(s => site.has(s))).files, to = commits.get(head).files, now = at(pr.base).files;
+    const head = pr.state === 'open' ? branches.get(pr.head) : pr.headSha, from = commits.get(line(branches.get(pr.base)).find(s => ancestors(head).has(s))).files, to = commits.get(head).files, now = at(pr.base).files;
     const mine = Object.keys({ ...from, ...to }).filter(p => from[p] !== to[p]);
     return { files: Object.fromEntries(mine.map(p => [p, to[p]])), clash: mine.some(p => now[p] !== from[p] && now[p] !== to[p]) };
   }
@@ -107,7 +113,7 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     if (method === 'POST' && p === '/git/trees') {
       const files = { ...trees.get(body.base_tree) };
       if (!trees.has(body.base_tree)) return json(422, { message: 'base_tree is not a valid tree oid' });
-      for (const t of body.tree) { if (t.sha === null && files[t.path] === undefined) return json(422, { message: 'GitRPC::BadObjectState' }); if (t.sha === null) delete files[t.path]; else files[t.path] = t.content; }
+      for (const t of body.tree) { if (t.sha === null && files[t.path] === undefined) return json(422, { message: 'GitRPC::BadObjectState' }); if (t.sha === null) delete files[t.path]; else if (t.sha) { const all = [...commits.values()].flatMap(c => Object.values(c.files)), f = all.find(f => blobSha(f) === t.sha); if (f === undefined) return json(422, { message: 'tree.sha is not a valid blob' }); files[t.path] = f; } else files[t.path] = t.content; }
       return json(201, { sha: treeOf(files) });
     }
     if (method === 'POST' && p === '/git/commits') {
@@ -117,7 +123,8 @@ export function simulateGitHub({ owner, repo, base = 'main', files, now = Date.n
     }
     if (method === 'GET' && (m = /^\/git\/trees\/(.+)$/.exec(p))) return json(200, { truncated: false, tree: Object.entries(at(m[1]).files).filter(([, f]) => f !== undefined).map(([path, f]) => ({ path, type: 'blob', size: Buffer.byteLength(f), sha: blobSha(f) })) });
     if (method === 'GET' && (m = /^\/compare\/(.+)\.\.\.(.+)$/.exec(p))) {
-      const has = ancestors(at(m[1]).sha); return json(200, { ahead_by: [...ancestors(at(m[2]).sha)].filter(s => !has.has(s)).length, merge_base_commit: { sha: line(at(m[2]).sha).find(s => has.has(s)) } });
+      const to = at(m[2]), has = ancestors(at(m[1]).sha), met = meeting(at(m[1]).sha, to.sha), was = commits.get(met)?.files ?? {};
+      return json(200, { ahead_by: [...ancestors(to.sha)].filter(s => !has.has(s)).length, merge_base_commit: { sha: met }, files: Object.keys({ ...was, ...to.files }).filter(f => was[f] !== to.files[f]).slice(0, 300).map(f => ({ filename: f, status: to.files[f] === undefined ? 'removed' : was[f] === undefined ? 'added' : 'modified', sha: blobSha(to.files[f] ?? was[f]) })) });
     }
     if (method === 'GET' && p === '/commits') {
       const out = changed(q.get('sha') ?? base, q.get('path')).map(c => ({ sha: c.sha, parents: c.parents.map(sha => ({ sha })), commit: { message: c.message, author: c.author } }));

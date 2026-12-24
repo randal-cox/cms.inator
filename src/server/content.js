@@ -60,10 +60,10 @@ export function createContent({ site, groups, repository, index, builtAt = null,
   /** "Approved" is for the text that was read. One changed since, on GitHub or in the moment it was approved, is in review again. An approval given elsewhere has no record here, and stands. */
   const stageNow = (pr, approved, sha) => (pr?.stage === 'ready' && approved && approved !== sha ? { ...pr, stage: 'review' } : pr);
 
-  const open = async (me, name, slug) => (await look(me, name, slug)).seen;
+  const open = async (me, name, slug, asked) => (await look(me, name, slug, asked)).seen;
   /** What open() gives, as `seen`, and the versions it was judged by. */
-  async function look(me, name, slug) {
-    const at = locate(name, slug), now = await repository.load(at), all = versions(at, now);
+  async function look(me, name, slug, { apart = false } = {}) {
+    const at = locate(name, slug), now = await repository.load(at, { apart }), all = versions(at, now);
     if (now.text === null) throw new Refused('There\'s no such entry.', 404);
     if (now.pr?.stage === 'ready' && activity) now.pr = stageNow(now.pr, (await activity.decisions(at)).findLast(d => d.action === 'approve')?.revision, now.sha);
     // The same answer as for an entry that doesn't exist, so a title in an address can't be tested for.
@@ -75,10 +75,13 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     const asked = suggestions && now.published !== null && editable && !trashed;
     if (asked && !now.draft) await suggestions.settle(at, now);
     const seen = { collection: at.collection, slug, text: now.text, sha: now.sha, draft: now.draft, pr: now.pr, mayEdit: editable && !trashed, trashed, onSite: site_, address: site_ === 'published' ? address : null, soon: site_ === 'published' && !!next && !address, actions: editable ? actionsFor(me, at.of, now, site_, trashed) : [], access: accessOf(all.at(-1)),
-      notes: notes && now.draft && editable ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, suggestions: asked ? await suggestions.on(at) : [], preview: !!render && previewable(at.of) };
+      notes: notes && now.draft && editable ? await notes.on(at) : [], mayNote: !!notes && now.draft && editable, suggestions: asked ? await suggestions.on(at) : [], preview: !!render && previewable(at.of),
+      // What both began from may have been for fewer people than either is now.
+      ...(apart && { apart: now.apart && seenBy(me, at, now.apart.base) && editable && !trashed ? now.apart : null }) };
     return { seen, all };
   }
 
+  const seenBy = (me, at, text) => mayOpen(me, { site, collection: at.of, slug: at.slug, entry: readEntry(at.of, text) });
   /** What this person may do with an entry they may edit, besides saving. act() asks this same question again. */
   function actionsFor(me, of, now, onSite, trashed) {
     const may = p => me.may.includes(p);
@@ -708,7 +711,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     return { name: `${slug}-${saved.id.slice(0, 7)}${mine.gate ? `-${mine.gate.id}` : ''}.html`, body };
   }
 
-  async function save(me, name, slug, { text, sha, restore, pictures = [], arrived = [], used = [] }, { ours = false } = {}) {
+  async function save(me, name, slug, { text, sha, restore, pictures = [], arrived = [], used = [], joins = null }, { ours = false } = {}) {
     const at = locate(name, slug), back = [];
     if (restore !== undefined) {
       if (text !== undefined || typeof restore !== 'string') throw new Refused('Send either a text or a version to restore.');
@@ -719,6 +722,7 @@ export function createContent({ site, groups, repository, index, builtAt = null,
       for (const p of lost.map(stored).filter(p => !there.has(p))) { const bytes = await repository.bytesIn(p, restore); if (bytes) back.push({ path: p, bytes }); }
     }
     if (typeof text !== 'string' || !(sha === null || typeof sha === 'string')) throw new Refused('Send the entry\'s text and the sha it was opened with.');
+    if (joins !== null && (restore !== undefined || !/^[0-9a-f]{40}$/.test(joins))) throw new Refused('That can\'t be brought together.');
     if (new TextEncoder().encode(text).length > MAX_BYTES) throw new Refused('That\'s too long to save (over 1 MB).', 413);
     if (text.includes('\0')) throw new Refused('That text can\'t be saved: it contains binary characters.');
     if (!me.may.includes('open-drafts')) throw new Refused('Your account can\'t save drafts yet.', 403);
@@ -757,8 +761,8 @@ export function createContent({ site, groups, repository, index, builtAt = null,
     }
     const added = await take(text, pictures); text = added.text;
     if (restore === undefined) await mayUse(me, picturesOf(text).filter(p => !added.files.some(f => f.address === p) && !before.some(v => v.pictures.includes(p))));
-    const saved = await repository.save({ ...at, text, pictures: [...added.files, ...back], sha, message: `${restore ? 'Restore' : now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`, trailer: restore ? `Restored-from: ${restore}` : '',
-      author: { name: me.person.name, email: authorEmail(me.person.id) }, body: `Saved on the site by ${me.person.name.replace(/[@#<>[\]()*_`]/g, '')}.` });
+    const saved = await repository.save({ ...at, text, joins, media: site.media?.folder, pictures: [...added.files, ...back], sha, message: `${restore ? 'Restore' : now.text === null ? 'Add' : 'Edit'} ${at.of.one.toLowerCase()} "${slug}"`, trailer: restore ? `Restored-from: ${restore}` : '',
+      author: { name: me.person.name, email: authorEmail(me.person.id) }, body: `Saved on the site by ${me.person.name.replace(/[@#<>[\]()*_`]/g, '')}.` }).catch(e => { throw e instanceof PublishRefused ? new Refused(e.message, 409) : e; });
     if (restore === undefined && Array.isArray(arrived)) {
       const lasting = arrived.map(a => (typeof a?.text === 'string' ? { ...a, text: Object.entries(added.renamed).reduce((t, [from, to]) => t.replaceAll(from, to), a.text) } : a));
       await activity?.arrived(saved.sha, placeArrivals(lasting, splitFrontMatter(text).body, now.text ?? ''));

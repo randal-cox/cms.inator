@@ -529,7 +529,7 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 217. **An approval is for the text that was read.** If the text has changed since, here or on GitHub, the draft is in review again. One approved on
     GitHub itself has no record here, so its label is trusted.
 218. **A draft isn't published over a change made outside it.** If the entry changed on the site after the draft was started, publishing is refused, since
-    GitHub would join the two line by line into something nobody has read. There's no button to bring them together yet: copy what's needed into a new draft.
+    GitHub would join the two line by line into something nobody has read. Opening the draft offers to bring them together (244).
 219. **What was done is said to be done.** When GitHub or the database fails halfway, the message says which part happened. Trying again finishes it.
 220. **A file that isn't UTF-8 is refused,** not opened with letters missing. It has to be converted on a computer first.
 221. **Unsaved writing is kept for each tab,** and all of it is offered back. If someone else signs in on the same browser, a page left open can't save as them.
@@ -567,6 +567,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
     and source can be changed in up to 20 entries at once, in one change on GitHub: all of them, or none. Only entries on the site that the person may
     publish are offered. One with a draft under way is named, and left alone. A field left empty changes nothing, so clearing one is done in the entry.
     Captions aren't offered, because each belongs to its own text. What's said still lives in each entry; a record per picture is still open (173).
+
+244. **A draft can take in what changed on the site since it was started.** The editor says so when it's opened, and puts the two together where they're apart,
+    or side by side where they clash. The writer looks it over and saves. That save is one commit that joins the draft's branch to the site as it is, so
+    GitHub knows the draft has both, and it can be published. An approval has to be given again. If who can read it was changed on either side, it isn't
+    done here: the draft is copied, discarded, and made again.
 
 ## Still open
 

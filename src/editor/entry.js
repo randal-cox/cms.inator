@@ -78,6 +78,7 @@ const el = (tag, attrs = {}, ...kids) => {
  * @param {object} [o.editorOptions]  More options for mountEditor: render, previewClass, images, blocks, citations…
  * @param {(text: string, sha: string | null, slug: string) => Promise<{ sha, pr }>} o.save  May throw an error with `conflict: true`.
  *   With `renamed`, { from: to }, pictures got their lasting addresses, and the text follows.
+ * @param {{ base: string, text: string, sha: string } | null} [o.apart]  What the site has that this draft hasn't, if it was changed outside it since. A save that has both gives its sha last.
  * @param {() => Promise<object>} [o.newer]  The entry as saved now, after a conflict: { text, sha, pr, mayEdit, actions, suggestions }.
  * @param {(file: File) => string} [o.upload]  Takes a new picture, and gives the address to write until it's saved.
  * @param {object} [o.pictures]  Cropping and turning: `used(text)` gives [{ path, label, url, original }], `edit(path)` a promise of
@@ -91,7 +92,7 @@ const el = (tag, attrs = {}, ...kids) => {
  */
 export function mountEntry(root, o) {
   const data = o.collection.kind === 'data', { mayEdit } = o;
-  let { slug, sha, pr } = o, base = o.text, saving = false, parts, panel, article = null, slugTouched = false, conflict = false, offered = false;
+  let { slug, sha, pr, apart = null } = o, joining = null, base = o.text, saving = false, parts, panel, article = null, slugTouched = false, conflict = false, offered = false;
   const arrivals = watchArrivals();
   const isNew = sha === null, split = t => (data ? { frontMatter: t, body: '' } : splitFrontMatter(t));
   // By the address it has now: a new entry gets one at its first save.
@@ -151,7 +152,7 @@ export function mountEntry(root, o) {
     notice.firstChild.after(el('div', { class: 'cms-why' }, el('label', { for: 'cms-reply' }, 'A few words for whoever sent it (optional)'), reply)); reply.focus();
   }
   const access = o.access && el('details', { class: 'cms-access' }, el('summary', {}, 'Who can see and change this'), el('p', {}, el('strong', {}, 'Can read: '), o.access.read.join(', ')), o.access.parts && el('p', {}, el('strong', {}, 'Can read every part of it: '), o.access.parts.join(', ')), el('p', {}, el('strong', {}, 'Can change: '), [...o.access.edit.names.map(n => { const p = (o.site.entries[o.site.people] ?? []).find(x => x.slug === n); return String(p?.name ?? n); }), ...o.access.edit.roles].join(', ') || 'nobody yet'));
-  const notice = el('div', { class: 'cms-notice', hidden: true }), fields = el('fieldset', { class: 'cms-fields', disabled: !mayEdit }, el('legend', { class: 'di-sr' }, 'Fields'));
+  const strayed = el('div', { class: 'cms-apart', hidden: true }), notice = el('div', { class: 'cms-notice', hidden: true }), fields = el('fieldset', { class: 'cms-fields', disabled: !mayEdit }, el('legend', { class: 'di-sr' }, 'Fields'));
   const host = el('div'), text = el('div', { class: 'cms-text' });
   fields.append(host);
   // The rest of the fields fold into a line, so the text is on the first screen. A new entry, one that's only fields, and one with something
@@ -215,7 +216,7 @@ export function mountEntry(root, o) {
       el('p', { class: 'cms-only-for' }, el('label', { for: 'cms-only' }, 'For'), who, add), sample));
   }
   if (access) asides.append(access);
-  root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, notice, notes, asked, fields), text);
+  root.replaceChildren(el('div', { class: 'di-editor cms-entry' }, bar, strayed, notice, notes, asked, fields), text);
 
   const say = (message, kind = '') => { status.textContent = message; status.className = 'cms-status ' + kind; };
   // The moves this person may make with it, as the server said. It asks itself again when one is pressed.
@@ -262,7 +263,7 @@ export function mountEntry(root, o) {
     if (saving || checking) return;
     checking = true;
     try {
-      if (whole() !== base && !(await save())) return;
+      if (unsaved() && !(await save())) return;
       let found = [];
       if (o.check) { say('Checking…'); try { found = await o.check(); } catch { /* go on without */ } }
       if (!found.length) { await move(action); return; }
@@ -292,7 +293,7 @@ export function mountEntry(root, o) {
   async function move(action, note) {
     if (saving) return;
     if (action !== 'discard' && noteBox.value.trim()) { notice.hidden = true; notes.open = true; say('Add the note you\'ve started, or clear it, then try again.', 'cms-bad'); noteBox.focus(); return; }   // the page opens again after this
-    if (whole() !== base && action !== 'discard' && !(await save())) return;   // what's published is what's on the screen
+    if (unsaved() && action !== 'discard' && !(await save())) return;   // what's published is what's on the screen
     say(`${MOVES[action]}…`);
     const sent = base;
     try {
@@ -348,19 +349,19 @@ export function mountEntry(root, o) {
     showPictures();
     const now = whole(); if (now === seen) return;
     seen = now;
-    if (now === base) { store.set(null); say(sha ? 'Saved' : ''); return; }
+    if (now === base) { store.set(null); say(joining ? 'Not saved yet' : sha ? 'Saved' : ''); return; }
     say(store.set(copyNow()) ? 'Not saved yet (kept in this browser)' : 'Not saved yet');
   }
-  const timer = setInterval(check, 1000);
+  const unsaved = () => whole() !== base || !!joining, timer = setInterval(check, 1000);
 
   const copyText = () => navigator.clipboard.writeText(whole()).then(() => say('Copied'), () => say('This browser didn\'t allow copying.', 'cms-bad'));
-  let inAddress = false;
+  let inAddress = false, failed = false;
   async function save() {
     if (saving || !mayEdit) return false;
     if (article?.mergeView?.isOpen) { say('Finish the merge first, or leave it.', 'cms-bad'); return false; }
     if (offered) { say('First restore or discard your earlier work.', 'cms-bad'); offer.querySelector('button').focus(); return false; }
     const now = whole();
-    if (now === base && sha) { say('Nothing has changed since the last save.'); return true; }
+    if (now === base && sha && !joining) { say('Nothing has changed since the last save.'); return true; }
     const problems = checkDetails(fieldsFor(o.collection, o.site, values()), values(), (data ? readYaml : readFrontMatter)(parts.frontMatter).editable);
     if (fold && problems.some(p => panel.rows.querySelector(`[data-name="${CSS.escape(p.name)}"]`))) fold.open = true;
     panel.show(problems);
@@ -375,7 +376,7 @@ export function mountEntry(root, o) {
     const to = slug || address.value.trim();
     try {
       let r;
-      try { r = await o.save(now, sha, to, arrivedIn(), [...used.keys()]); }
+      try { r = await o.save(now, sha, to, arrivedIn(), [...used.keys()], ...(joining ? [joining.sha] : [])); }
       catch (e) {
         // An earlier try may have worked, and only its answer been lost. Then what's saved is what was sent.
         const there = e.conflict && await o.newer?.(to).catch(x => (x.code === 'not-found' ? 'gone' : null));
@@ -383,7 +384,7 @@ export function mountEntry(root, o) {
         r = there;
       }
       if (typeof r?.sha !== 'string') throw new Error('The site\'s answer didn\'t arrive whole, so it isn\'t certain this was saved. Your work is still here; save again.');
-      store.set(null); slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; suggested = suggested.filter(s => !used.has(s.id)); used.clear(); showSuggested(); conflict = false; notice.hidden = true;
+      store.set(null); slug = to; sha = r.sha; pr = r.pr; base = r.text ?? now; apart = r.apart !== undefined ? r.apart : joining ? null : apart; joining = null; showApart(); suggested = suggested.filter(s => !used.has(s.id)); used.clear(); showSuggested(); conflict = false; notice.hidden = true;
       if (address) address.readOnly = true;
       if (r.renamed) { let t = whole(); for (const [from, to_] of Object.entries(r.renamed)) t = o.pictures?.swap ? o.pictures.swap(t, from, to_) : t.replaceAll(from, to_); draw(t); }   // and anything typed meanwhile stays
       store.set(null); actions = r.actions ?? actions; if (o.note) { o.mayNote = true; showNotes(r.created ? [] : noted, true); } showPr(); showMoves(); showHeading(); say('Saved'); o.saved?.(slug);
@@ -399,11 +400,14 @@ export function mountEntry(root, o) {
           store.set(null); api.close(); location.href = `/cms/new/${encodeURIComponent(o.collection.name)}`; }]] : []));
         return false;
       }
-      const newer = conflict && e.newer, apart = newer?.mayEdit && !newer.trashed && newer.sha !== sha ? combine(base, whole(), newer.text, { data }) : null;
-      if (conflict) ask(`${e.message} ${apart?.text != null ? 'Your changes and theirs are in different places, so they can go together.' : `${apart ? `${clashing(apart.clash)} ` : ''}${settles(newer, apart) ? 'You can settle it here, side by side.' : 'Copy your text, load the newer version, and put your changes in again.'}`}`, ...(apart?.text != null ? [['Put both together', () => together(newer)]] : settles(newer, apart) ? [['Settle it side by side', () => sideBySide(newer, apart)]] : []), ['Copy my text', copyText], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { if (!store.set(copyNow())) { say('This browser won\'t keep your text, so copy it first. Then reload this page.', 'cms-bad'); return; } api.close(); location.reload(); }]);
+      if (conflict && joining && e.newer?.sha === sha && e.newer.apart) {   // the site moved again. What's here has its last version already, so only the rest is left to bring in
+        apart = { ...e.newer.apart, base: joining.text }; joining = null; conflict = false; failed = true; showApart(`${e.message} Your text is still here. Bring them together once more, then save.`); strayed.querySelector('button').focus(); return false;
+      }
+      const newer = conflict && e.newer, both = newer?.mayEdit && !newer.trashed && newer.sha !== sha ? combine(base, whole(), newer.text, { data }) : null;
+      if (conflict) ask(`${e.message} ${both?.text != null ? 'Your changes and theirs are in different places, so they can go together.' : `${both ? `${clashing(both.clash)} ` : ''}${settles(newer, both) ? 'You can settle it here, side by side.' : 'Copy your text, load the newer version, and put your changes in again.'}`}`, ...(both?.text != null ? [['Put both together', () => together(newer)]] : settles(newer, both) ? [['Settle it side by side', () => sideBySide(newer, both)]] : []), ['Copy my text', copyText], ['See what changed', () => open(historyAt(), '_blank', 'noopener')], ['Load the newer version', () => { if (!store.set(copyNow())) { say('This browser won\'t keep your text, so copy it first. Then reload this page.', 'cms-bad'); return; } api.close(); location.reload(); }]);
       else ask(e.message);
       return false;
-    } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || inAddress || !notice.hidden) say('Not saved', 'cms-bad'); inAddress = false; }
+    } finally { saving = false; seen = null; saveButton.removeAttribute('aria-disabled'); check(); if (conflict || inAddress || !notice.hidden || failed) say('Not saved', 'cms-bad'); failed = false; inAddress = false; }
   }
 
   const named = names => { const l = names.map(n => `“${o.collection.fields.find(f => f.name === n)?.label ?? n}”`); return l.length > 1 ? `${l.slice(0, -1).join(', ')}${l.length > 2 ? ',' : ''} and ${l.at(-1)}` : l[0]; };
@@ -414,39 +418,55 @@ export function mountEntry(root, o) {
    * Whether the text's own side-by-side view can settle it. Not when who can read it changed, or its fields can't be compared: that's never
    * done from here.
    */
-  function settles(newer, apart) {
-    return !!apart && apart.text === null && !!article?.openMerge && !apart.clash.unsure && !apart.clash.fields.includes('visibility') && ![base, newer.text].some(t => t.includes('\r'));
+  function settles(newer, both, began = base) {
+    return !!both && both.text === null && !!article?.openMerge && !both.clash.unsure && !both.clash.fields.includes('visibility') && ![began, newer.text].some(t => t.includes('\r'));
   }
   /** The two, side by side, for the writer to decide. Their text here changes only when they accept, and nothing is saved until they save. */
-  async function sideBySide(newer, apart) {
+  async function sideBySide(newer, both, began = base, onto = standsOn(newer), again = () => { notice.hidden = false; say('Not saved', 'cms-bad'); notice.querySelector('button')?.focus(); }) {
     if (saving || article.mergeView?.isOpen) return;
-    const mine = whole(), was = { sha, base, pr, actions }, now = readFrontMatter(split(mine).frontMatter).values, then = readFrontMatter(split(newer.text).frontMatter).values;
+    const mine = whole(), was = here(), now = readFrontMatter(split(mine).frontMatter).values, then = readFrontMatter(split(newer.text).frontMatter).values;
     const says = v => { const s = v === undefined || v === '' || v === null ? 'nothing' : Array.isArray(v) ? v.join(', ') || 'nothing' : v === true ? 'yes' : v === false ? 'no' : String(v); return s.length > 80 ? s.slice(0, 79) + '…' : s; };
-    notice.hidden = true; taken = {}; say('Settling two versions');
-    const r = await article.openMerge({ base: split(base).body, theirs: split(newer.text).body, label: 'the version saved since', extraItems: apart.clash.fields.map(n => ({ id: n, title: `You both changed ${named([n])}`, choices: [{ id: 'mine', label: `Yours: ${says(now[n])}` }, { id: 'theirs', label: `Theirs: ${says(then[n])}` }] })) });
-    if (!r?.accepted) { notice.hidden = false; say('Not saved', 'cms-bad'); notice.querySelector('button')?.focus(); return; }
+    notice.hidden = strayed.hidden = true; taken = {}; say('Settling two versions');
+    const r = await article.openMerge({ base: split(began).body, theirs: split(newer.text).body, label: onto.joining ? 'the site\'s version' : 'the version saved since', extraItems: both.clash.fields.map(n => ({ id: n, title: `You both changed ${named([n])}`, choices: [{ id: 'mine', label: `Yours: ${says(now[n])}` }, { id: 'theirs', label: `Theirs: ${says(then[n])}` }] })) });
+    if (!r?.accepted) { again(); return; }
     // A field may have been changed here since they chose. Then it's what the writer has just typed that counts, and it's said.
-    whole(); let f = combineFields(split(base).frontMatter, parts.frontMatter, split(newer.text).frontMatter, false, taken); const late = f.clash.filter(n => n !== 'visibility');
-    if (!f.unsure && late.length === f.clash.length && late.length) f = combineFields(split(base).frontMatter, parts.frontMatter, split(newer.text).frontMatter, false, { ...taken, ...Object.fromEntries(late.map(n => [n, 'mine'])) });
-    if (f.text === undefined) { article.text = split(mine).body; ask(`They can't go together now. ${clashing({ fields: f.clash, unsure: f.unsure })} Your text is as it was.`); heading.focus(); return; }
-    const both = joinFrontMatter({ frontMatter: f.text, body: article.text });
-    settle(both, { sha: newer.sha, base: newer.text, pr: newer.pr, actions: newer.actions ?? actions });
-    offerBack(`It's settled, and not saved yet.${late.length ? ` You both changed ${named(late)}: yours is here.` : ''} Look it over, then save.`, both, mine, was);
+    whole(); let f = combineFields(split(began).frontMatter, parts.frontMatter, split(newer.text).frontMatter, false, taken); const late = f.clash.filter(n => n !== 'visibility');
+    if (!f.unsure && late.length === f.clash.length && late.length) f = combineFields(split(began).frontMatter, parts.frontMatter, split(newer.text).frontMatter, false, { ...taken, ...Object.fromEntries(late.map(n => [n, 'mine'])) });
+    if (f.text === undefined) { article.text = split(mine).body; ask(`They can't go together now. ${clashing({ fields: f.clash, unsure: f.unsure })} Your text is as it was.`); showApart(); heading.focus(); return; }
+    const settled = joinFrontMatter({ frontMatter: f.text, body: article.text });
+    settle(settled, onto);
+    offerBack(`It's settled, and not saved yet.${late.length ? ` You both changed ${named(late)}: yours is here.` : ''} Look it over, then save.`, settled, mine, was);
   }
   /** Put a text here, on top of the version it now stands on. */
-  const settle = (text, to) => { ({ sha, base, pr, actions } = to); draw(text); if (article) arrivals.changed(article.text); seen = null; conflict = false; showPr(); showMoves(); check(); };
+  const settle = (text, to) => { ({ sha, base, pr, actions, apart, joining = null } = to); draw(text); showApart(); if (article) arrivals.changed(article.text); seen = null; conflict = false; showPr(); showMoves(); check(); };
   function offerBack(message, now, mine, was) {
     ask(message, ['See what they changed', () => open(historyAt(), '_blank', 'noopener')],
       ['Undo', () => { if (saving) return; if (whole() !== now) { say('You\'ve changed it since, so this can\'t be undone.', 'cms-bad'); return; } notice.hidden = true; settle(mine, was); heading.focus(); }]);
     notice.querySelector('button').focus();
   }
+  const here = () => ({ sha, base, pr, actions, apart, joining }), standsOn = newer => ({ sha: newer.sha, base: newer.text, pr: newer.pr, actions: newer.actions ?? actions, apart: newer.apart ?? null });
+  /** The site's version was changed outside this draft since it began, on GitHub or by a change to many entries. It can't be published until it has both. */
+  function showApart(why = '') {
+    strayed.hidden = !apart || !!joining || !mayEdit; if (strayed.hidden) return;
+    const button = (label, act) => { const b = el('button', { type: 'button' }, label); b.addEventListener('click', act); return b; };
+    strayed.replaceChildren(el('p', { role: why ? 'alert' : null }, why || 'This has changed on the site since this draft was started. It can\'t be published until the draft has those changes too.'),
+      button('Bring them together', bringIn), button('See what changed', () => open(historyAt(), '_blank', 'noopener')));
+  }
+  function bringIn() {
+    if (saving || article?.mergeView?.isOpen) return;
+    if (offered) { say('First restore or discard your earlier work.', 'cms-bad'); offer.querySelector('button').focus(); return; }
+    const both = combine(apart.base, whole(), apart.text, { data }), onto = { ...here(), joining: apart }, again = () => { showApart(); check(); strayed.querySelector('button').focus(); };
+    if (both.text !== null) together(apart, apart.base, onto);
+    else if (settles(apart, both, apart.base)) sideBySide(apart, both, apart.base, onto, again);
+    else { showApart(`${clashing(both.clash).replaceAll('You both changed', 'Both changed').replace('that you didn\'t', 'that they didn\'t')} Copy your changes, discard this draft, and make them again on what's on the site now.`); strayed.querySelector('button').focus(); }
+  }
   /** Theirs and mine as one text, on top of what's saved now. Nothing is saved until the writer has looked, and does it. */
-  function together(newer) {
+  function together(newer, began = base, onto = standsOn(newer)) {
     if (saving) return;
-    const mine = whole(), was = { sha, base, pr, actions }, r = combine(base, mine, newer.text, { data }); if (r.text === null) { ask(`They can't go together now. ${clashing(r.clash)}`); return; }
-    settle(r.text, { sha: newer.sha, base: newer.text, pr: newer.pr, actions: newer.actions ?? actions });
+    const mine = whole(), was = here(), r = combine(began, mine, newer.text, { data }); if (r.text === null) { ask(`They can't go together now. ${clashing(r.clash)}`); return; }
+    settle(r.text, onto);
     const what = [r.theirs.fields.length && named(r.theirs.fields), r.theirs.places && `the text, in ${r.theirs.places === 1 ? 'one place' : `${r.theirs.places} places`}`].filter(Boolean).join(', and ');
-    offerBack(`Both are here now, and not saved yet. They changed ${what || 'nothing you hadn\'t'}. Look it over, then save.`, r.text, mine, was);
+    offerBack(`Both are here now, and not saved yet. ${onto.joining ? 'On the site, someone' : 'They'} changed ${what || 'nothing you hadn\'t'}. Look it over, then save.`, r.text, mine, was);
   }
 
   /** Writing of theirs that never got saved, from another computer perhaps: point to it, once, and leave the choice to them. */
@@ -470,7 +490,7 @@ export function mountEntry(root, o) {
         // What's been typed here meanwhile isn't thrown away: it's kept, and offered in its turn.
         if (whole() !== base && !keptWork(storage, o.site.me.person.id, o.collection.name).set(slug, copyNow())) { say('You\'ve typed something here since. Copy it first, as this browser won\'t keep it.', 'cms-bad'); return; }
         arrivals.load(kept.arrived); for (const s of suggested) if (Array.isArray(kept.used) && kept.used.includes(s.id)) used.set(s.id, null);
-        draw(kept.text); showSuggested();
+        draw(kept.text); joining = null; showApart(); showSuggested();
         if (address) { slugTouched = !!kept.typed; address.value = kept.typed ? String(kept.address ?? '') : slugFrom(String(values()[leadName()] ?? '')); }
         seen = null; offered = false; check(); if (store.set(copyNow())) keeping.drop(kept.key); offer.remove(); heading.focus();   // any older ones are offered next time
       }), button('Discard it', () => { keeping.drop(kept.key); offerKept(rest); seen = null; check(); (offered ? offer.querySelector('button') : heading).focus(); }));
@@ -478,12 +498,12 @@ export function mountEntry(root, o) {
   }
 
   const onKey = e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); save(); } };
-  const onLeave = e => { if (mayEdit && whole() !== base) { check(); e.preventDefault(); } else if (noteBox.value.trim() || notice.querySelector('#cms-why')?.value.trim()) e.preventDefault(); };
-  const api = { get text() { return whole(); }, get dirty() { return whole() !== base; }, get title() { return titled(); }, save,
+  const onLeave = e => { if (mayEdit && unsaved()) { check(); e.preventDefault(); } else if (noteBox.value.trim() || notice.querySelector('#cms-why')?.value.trim()) e.preventDefault(); };
+  const api = { get text() { return whole(); }, get dirty() { return unsaved(); }, get title() { return titled(); }, save,
     close() { clearInterval(timer); removeEventListener('beforeunload', onLeave); document.removeEventListener('keydown', onKey); } };
 
   if (saveButton) saveButton.before(moves); else bar.append(moves);
-  draw(base); showSuggested(); showHeading(); showPictures(); showPr(); showMoves(); showNotes(o.notes ?? [], o.mayNote);
+  draw(base); showSuggested(); showHeading(); showPictures(); showPr(); showMoves(); showNotes(o.notes ?? [], o.mayNote); showApart();
   if (mayEdit) {
     saveButton.addEventListener('click', save); document.addEventListener('keydown', onKey); addEventListener('beforeunload', onLeave);
     if (address && values()[leadName()]) address.value = slugFrom(String(values()[leadName()]));   // a copy has a title already

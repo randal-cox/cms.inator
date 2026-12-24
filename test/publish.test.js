@@ -83,7 +83,7 @@ test('two changes that clash aren\'t merged over each other', async () => {
   await cleo.save(p, e.text + 'Mine.\n', e.sha);
   hub.push({ [`content/${p}.md`]: e.text + 'Theirs.\n' });
   const r = await cleo.act(p, 'publish');
-  assert.equal(r.status, 409); assert.match(r.error, /changed on the site, outside this draft/);
+  assert.equal(r.status, 409); assert.match(r.error, /changed on the site, outside this draft.*bring the two together/);
   assert.match(hub.file(`content/${p}.md`), /Theirs/);
 });
 
@@ -153,4 +153,26 @@ test('pages made on demand are the pages a build makes', async () => {
   assert.deepEqual([...some.keys()].sort(), [...all.keys()].sort());
   for (const [path, text] of all) { assert.equal(typeof text, 'string'); assert.equal(some.get(path), text, path); }
   assert.equal(some.get('/nowhere'), undefined);
+});
+
+test('a draft takes in what changed on the site since, in one step, and can then be published', async () => {
+  const { hub, out, as: { cleo, colin } } = await start('cleo', 'colin'), p = 'articles/night-ferry', path = `content/${p}.md`, e = await cleo.open(p), branch = 'cms/articles/night-ferry';
+  assert.equal(e.apart, null); const mine = await cleo.save(p, e.text + '\nMine.\n', e.sha); assert.equal((await cleo.open(p)).apart, null, 'nothing has changed there');
+  const theirs = e.text.replace(/\n---\n/, '\n---\nTheirs.\n\n'); hub.push({ [path]: theirs, 'content/pages/other.md': 'x' });
+  const now = await cleo.open(p); assert.deepEqual([now.apart.base, now.apart.text, now.sha], [e.text, theirs, mine.sha]);
+  const both = theirs + '\nMine.\n', put = (joins, sha = mine.sha, text = both) => cleo.put('/cms/api/entry/' + p, { text, sha, joins });
+  hub.push({ 'static/uploads/new.svg': '<svg/>' }, undefined, branch);   // the draft's own new picture
+  // Not over a draft that's moved, a site that's moved, or with a version that isn't the site's.
+  const tip = hub.branches.get(branch); for (const [j, s, code] of [['0'.repeat(40), mine.sha, 409], [now.apart.sha, e.sha, 409], ['x', mine.sha, 400], [{}, mine.sha, 400]]) assert.equal((await put(j, s)).status, code);
+  assert.equal(hub.branches.get(branch), tip); const r = await put(now.apart.sha); assert.equal(r.status, 200, r.text);
+  assert.equal(hub.file(path, branch), both); assert.equal(hub.file('content/pages/other.md', branch), 'x', 'the rest is the site\'s'); assert.equal(hub.file('static/uploads/new.svg', branch), '<svg/>', 'and the draft\'s pictures stay'); assert.deepEqual(hub.commits.get(hub.branches.get(branch)).parents, [tip, hub.branches.get('main')]);
+  const after = await cleo.open(p); assert.equal(after.apart, null); assert.equal((await cleo.act(p, 'publish')).draft, false); assert.equal(hub.file(path), both); assert.equal(hub.file('content/pages/other.md'), 'x');
+});
+
+test('bringing them together needs an approval again, and is refused where the draft touches other files', async () => {
+  const { hub, as: { cleo } } = await start('cleo'), p = 'articles/night-ferry', path = `content/${p}.md`, e = await cleo.open(p); await cleo.save(p, e.text + '\nMine.\n', e.sha);
+  await cleo.act(p, 'publish').catch(() => {}); const f = await cleo.open(p); await cleo.save(p, f.text + '\nMore.\n', f.sha); hub.push({ [path]: f.text.replace(/\n---\n/, '\n---\nTheirs.\n\n') });
+  const now = await cleo.open(p), pr = hub.pulls.findLast(x => x.state === 'open'); pr.labels = pr.labels.map(l => l.replace(/draft$|pending_\w+$/, 'pending_publish')); assert.equal((await cleo.open(p)).pr.stage, 'ready');
+  hub.push({ 'content/groups/members.yml': 'label: Members\nmay: [manage-people]\n' }, undefined, 'cms/articles/night-ferry');
+  const r = await cleo.put('/cms/api/entry/' + p, { text: now.text + 'x\n', sha: now.sha, joins: now.apart.sha }); assert.equal(r.status, 409); assert.match(r.text, /also changes content\/groups\/members\.yml/); assert.equal((await cleo.open(p)).pr.stage, 'review'); assert.ok((await cleo.open(p)).apart);
 });

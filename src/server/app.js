@@ -235,7 +235,7 @@ export function createApp({ origin, groups, db, mailer, providers = [], assets, 
       }
       if (!m) return request.method === 'GET' ? json(await content.describe(me)) : json({ error: 'Not allowed.' }, 405);
       if (m[3] && !['act', 'note', 'suggest', 'decline'].includes(m[3])) return request.method !== 'GET' ? json({ error: 'Not allowed.' }, 405) : json(m[4] ? await content.version(me, m[1], m[2], m[4]) : await content[m[3]](me, m[1], m[2]));
-      if (request.method === 'GET' && !m[3]) return json(await content.open(me, m[1], m[2]));
+      if (request.method === 'GET' && !m[3]) return json(await content.open(me, m[1], m[2], { apart: true }));
       if (request.method !== (m[3] ? 'POST' : 'PUT')) return json({ error: 'Not allowed.' }, 405);
       if (request.headers.get('origin') !== origin) return json({ error: 'That request didn\'t come from this site.' }, 403);
       let sent; try { sent = await request.json(); } catch { sent = null; }

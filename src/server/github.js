@@ -115,6 +115,26 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     return d;
   }
 
+  async function strayed(path, d, site) {
+    const was = await read(path, (await call(`/compare/${each(base)}...${d.tip}`)).merge_base_commit.sha);
+    return was && was.sha !== site.sha ? { base: was.text, text: site.text, sha: site.sha } : null;
+  }
+  /**
+   * Save `text` to a draft as its next version, and the first that has taken in the site as it is now. `joins` is the site's version of the
+   * file that the writer put together with theirs. Everything else is the site's, with the draft's new pictures. One step, or SaveConflict.
+   */
+  async function join(d, { path, text, sha, joins, media, author, message }) {
+    const [tip, from] = await Promise.all([head(d.branch), head(base)]), [mine, site, made] = await Promise.all([file(path, tip), file(path, from), call(`/compare/${from}...${tip}`)]);
+    if (mine?.sha !== sha) throw new SaveConflict();
+    if (site?.sha !== joins) throw new SaveConflict('This was changed on the site again, just now, so nothing was saved.');
+    const other = made.files.find(c => c.filename !== path && !(media && c.status === 'added' && c.filename.startsWith(media + '/')));
+    if (other || made.files.length >= 300) throw new PublishRefused(`This draft also changes ${other?.filename ?? 'many other files'}, so it has to be brought together on GitHub.`);
+    const { tree: was } = await call(`/git/commits/${from}`);
+    const tree = await call('/git/trees', { method: 'POST', body: { base_tree: was.sha, tree: [{ path, mode: '100644', type: 'blob', content: text }, ...made.files.filter(c => c.filename !== path).map(c => ({ path: c.filename, mode: '100644', type: 'blob', sha: c.sha }))] } });
+    const commit = await call('/git/commits', { method: 'POST', body: { message, tree: tree.sha, parents: [tip, from], author } });
+    await call(`/git/refs/heads/${each(d.branch)}`, { method: 'PATCH', body: { sha: commit.sha, force: false }, clash: true });   // refused if someone saved meanwhile
+  }
+
   const newBranch = (branch, sha) => call('/git/refs', { method: 'POST', body: { ref: `refs/heads/${branch}`, sha }, clash: true });
   /**
    * Tidy a branch away, if it's still at `tip`. Someone may have saved to it a moment ago, having just been told their work was
@@ -256,11 +276,14 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       return last.map((c, i) => (were[i].ref ? { by: c.author?.name ?? 'Unknown', at: c.committedDate, movedTo: movedTo(c.message, paths[i]), text: found.shift() } : null));
     },
 
-    /** The entry as last saved: its open draft, or else the site's. `published` is the site's own text, or null. */
-    async load({ collection, slug, path }) {
+    /**
+     * The entry as last saved: its open draft, or else the site's. `published` is the site's own text, or null. Asked for, `apart` is what
+     * the draft hasn't taken in, if the site's was changed outside it since: { base, text, sha }, `base` being what both began from. Or null.
+     */
+    async load({ collection, slug, path }, { apart = false } = {}) {
       const d = await draftOf(collection, slug), [site, draft] = await Promise.all([read(path, base), isDraft(d) ? read(path, d.branch) : null]);
       const found = isDraft(d) ? draft : site;
-      return { text: found?.text ?? null, sha: found?.sha ?? null, draft: isDraft(d), pr: shape(d.pr), published: site?.text ?? null };
+      return { text: found?.text ?? null, sha: found?.sha ?? null, draft: isDraft(d), pr: shape(d.pr), published: site?.text ?? null, ...(apart && { apart: isDraft(d) && draft && site && draft.sha !== site.sha ? await strayed(path, d, site) : null }) };
     },
 
     /**
@@ -302,7 +325,7 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       // GitHub joins two sets of changes line by line. The result could be a text nobody has read, or words for some readers whose marks
       // are gone, so it's only for a file the site still has as it was when this draft began.
       const began = (await call(`/compare/${each(base)}...${tip}`)).merge_base_commit.sha, [was, now] = await Promise.all([file(path, began), file(path, base)]);
-      if ((was?.sha ?? null) !== (now?.sha ?? null) && now?.sha !== sha) throw new PublishRefused('This was changed on the site, outside this draft, after the draft was started, so publishing could put out something nobody has read. Copy your changes, discard the draft, and make them again on what\'s there now. Its history shows what changed.');
+      if ((was?.sha ?? null) !== (now?.sha ?? null) && now?.sha !== sha) throw new PublishRefused('This was changed on the site, outside this draft, after the draft was started, so publishing could put out something nobody has read. Open it, and bring the two together first.');
       await land(pr, branch, tip);
     },
 
@@ -370,9 +393,10 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
     /**
      * Save `text` to the entry's draft, starting one if needed. `sha` is what load() or the last save gave (null for a
      * new entry); if the entry has changed since, SaveConflict, and nothing is written. `author` is { name, email }.
+     * `joins`: see join().
      * `pictures`, [{ path, bytes }], go first, so there's never a text without its pictures. One already there is left be.
      */
-    async save({ collection, slug, path, text, sha, author, message = `Edit ${collection} "${slug}"`, trailer = '', body = '', pictures = [] }) {
+    async save({ collection, slug, path, text, sha, author, message = `Edit ${collection} "${slug}"`, trailer = '', body = '', pictures = [], joins = null, media = null }) {
       if (sha === undefined) throw new TypeError('save() needs the sha that load() gave (null for a new entry).');
       const d = await draftOf(collection, slug), relabel = (pr, stage) => call(`/issues/${pr.number}/labels`, { method: 'PUT', body: { labels: [...pr.labels.map(l => l.name).filter(n => !n.startsWith(labelPrefix)), labelPrefix + STAGES[stage]] } });
       const there = (await file(path, isDraft(d) ? d.branch : base))?.sha ?? null, wanted = await blobSha(text);
@@ -380,11 +404,14 @@ export function createRepository({ token, owner, repo, base = 'main', labelPrefi
       const already = there === wanted && there !== sha;
       if (already && !isDraft(d)) return { sha: there, pr: null, created: false };
       if (!already && there !== sha) throw new SaveConflict();
+      if (joins && !already && !isDraft(d)) throw new SaveConflict();
       // An approval is for the text that was read, so it goes before the text changes. If that fails, nothing is saved.
       if (!already && d.pr && stageOf(d.pr) === 'ready') await relabel(d.pr, 'review');
       if (!isDraft(d)) await startBranch(d);
       for (const p of pictures) if (!await file(p.path, d.branch)) await call(`/contents/${each(p.path)}`, { method: 'PUT', body: { message: `Add a picture for ${collection} "${slug}"`, content: toBase64(p.bytes), branch: d.branch, author } });
-      if (!already) await call(`/contents/${each(path)}`, { method: 'PUT', body: { message: trailer ? `${message}\n\n${trailer}` : message, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
+      const full = trailer ? `${message}\n\n${trailer}` : message;
+      if (joins && !already) await join(d, { path, text, sha, joins, media, author, message: full });
+      else if (!already) await call(`/contents/${each(path)}`, { method: 'PUT', body: { message: full, content: toBase64(text), branch: d.branch, author, ...(sha && { sha }) } });
       // Meanwhile someone may have approved it as it was, or published or discarded it. Then this is a new draft.
       let pr = d.pr && await pullNow(d.pr); if (pr && pr.state !== 'open') pr = null;
       if (pr && !already && stageOf(pr) === 'ready') { await relabel(pr, 'review'); pr.labels = [{ name: labelPrefix + STAGES.review }]; }

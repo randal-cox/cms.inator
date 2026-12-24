@@ -299,3 +299,20 @@ test('before something comes off the site, what uses it is said', async t => {
   const f = open(t, { uses: async () => { throw new Error('x'); }, actions: ['trash'], act: async () => ({}), moved() {}, onSite: 'published' }); await f.press('Move to trash'); assert.match(f.notice(), /^Move this to the trash\?/, 'not knowing doesn\'t stop it');
   const g = open(t, { actions: ['discard'], act: async () => ({}), moved() {}, onSite: null }); await g.press('Discard draft'); assert.match(g.notice(), /has never been on the site/);
 });
+
+test('what changed on the site since the draft began is brought in when asked, and only a save that has it says so', async t => {
+  const draft = TEXT.replace('Hello.', 'Hello.\n\nMine.'), site = TEXT.replace('mood: "grey"', 'mood: "blue"').replace('Hello.', 'Theirs.\n\nHello.'), apart = { base: TEXT, text: site, sha: 'c'.repeat(40) }, said = e => { const x = e.page.root.querySelector('.cms-apart'); return x.hidden ? null : x.textContent; };
+  assert.equal(said(open(t)), null);
+  const e = open(t, { text: draft, apart }); assert.match(said(e), /changed on the site since this draft was started/); assert.equal(leaving(e), false);
+  await e.press('Bring them together'); const both = site.replace('Hello.', 'Hello.\n\nMine.'); assert.equal(e.api.text, both); assert.equal(e.sent.length, 0); assert.equal(said(e), null); assert.match(e.notice(), /On the site, someone changed “mood”, and the text, in one place/); assert.equal(leaving(e), true);
+  await e.press('Undo'); assert.equal(e.api.text, draft); assert.ok(said(e)); e.body.text += 'x\n'; await e.press('Save'); assert.equal(e.sent[0].length, 5, 'a save without it doesn\'t claim it'); assert.ok(said(e));
+  await e.press('Bring them together'); await e.press('Save'); assert.deepEqual([e.sent[1][1], e.sent[1][5]], ['s1', apart.sha]); assert.equal(said(e), null); assert.equal(e.status(), 'Saved'); e.body.text += 'y'; await e.press('Save'); assert.equal(e.sent[2].length, 5);
+  // The same change made in both: there's nothing new in the text, and still something to save.
+  const same = open(t, { text: site, apart }); await same.press('Bring them together'); assert.equal(same.api.text, site); assert.equal(same.status(), 'Not saved yet'); await same.press('Save'); assert.equal(same.sent[0][5], apart.sha); assert.equal(said(same), null);
+  // Who can read it changed there: never put together here.
+  const gate = open(t, { text: draft, apart: { ...apart, text: site.replace('---\nT', 'visibility: [members]\n---\nT') } }); await gate.press('Bring them together'); assert.equal(gate.api.text, draft); assert.match(said(gate), /Who can read it was changed.*discard this draft/);
+  // The site changed once more before the save: what's here stays, and only the rest is left to bring in.
+  const again = { base: TEXT, text: site.replace('"blue"', '"green"'), sha: 'd'.repeat(40) }; let clash = true;
+  const late = open(t, { text: draft, apart, newer: async () => ({ text: draft, sha: 'a1', mayEdit: true, apart: again }), save: async (...a) => { late.sent.push(a); if (clash) { clash = false; throw new Conflict('Changed again.'); } return { sha: 'z9', pr: null }; } });
+  await late.press('Bring them together'); await late.press('Save'); assert.match(said(late), /Changed again.*once more/); assert.equal(late.api.text, both); assert.equal(late.status(), 'Not saved'); await late.press('Bring them together'); assert.equal(late.api.text, both.replace('"blue"', '"green"')); await late.press('Save'); assert.deepEqual([late.sent[1][1], late.sent[1][5]], ['a1', again.sha]);
+});
