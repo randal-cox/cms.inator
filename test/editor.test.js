@@ -243,7 +243,7 @@ test('with versions kept: the editor saves once, marks its version, and points t
   const versions = { list: async () => ({ items, more: false }), read: async id => ({ ...later, id, text: 'Written on the train.\n' }), add: async () => {} }, storage = newStorage();
   const draft = { mountEditor: (host, x) => { given = x; return { text: x.text, saveVersion: async () => { calls.push('version'); }, openVersions: () => { opened++; } }; }, renderArticle: b => ({ html: b }) };
   const e = open(t, { draft, versions, storage, save: async () => { calls.push('save'); return { sha: 's1', pr: null }; } }); await tick(); await tick();
-  assert.equal(given.versions, versions); assert.equal(given.file.save, false, 'one Save button, ours'); assert.equal(given.file.versions, undefined);
+  assert.equal(given.versions, versions); assert.equal(given.file.save, false, 'one Save button, ours'); assert.equal(given.file.settings, false); assert.equal(given.file.versions, undefined);
   assert.match(e.notice(), /isn't what's saved now/); await e.press('Look at it'); assert.equal(opened, 1); assert.equal(e.notice(), null); e.api.close();
   const again = open(t, { draft, versions, storage }); await tick(); await tick(); assert.equal(again.notice(), null, 'said once'); again.api.close();
   items = [{ ...later, id: 'v10', kind: 'saved' }]; const saved = open(t, { draft, versions, storage, save: async () => { calls.push('save'); return { sha: 's1', pr: null }; } }); await tick(); await tick(); assert.equal(saved.notice(), null);

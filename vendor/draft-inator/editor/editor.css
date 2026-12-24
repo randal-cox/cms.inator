@@ -141,6 +141,23 @@
 .di-editor .di-dialog { width: min(40rem, calc(100vw - 32px)); max-height: calc(100vh - 32px); border: 1px solid var(--di-line); border-radius: 12px;
   background: var(--di-bg); color: var(--di-ink); padding: 1rem 1.25rem; }
 .di-dialog::backdrop { background: rgb(0 0 0 / .45); }
+/* File → Document settings…: docked on the left (over the text, which it never changes) with a light backdrop, so the
+   preview it changes stays in view. */
+.di-editor .di-doc-dialog { width: min(30rem, calc(100vw - 32px)); margin: 16px auto 16px 16px; max-height: calc(100vh - 32px); overflow: auto; }
+.di-doc-dialog::backdrop { background: rgb(0 0 0 / .12); }
+.di-doc-dialog .di-doc-group { display: grid; gap: .85rem; }
+.di-doc-dialog .di-doc-row { display: grid; gap: .25rem; }
+.di-doc-dialog .di-doc-row > label { font-weight: 600; }
+.di-editor .di-doc-dialog fieldset.di-doc-choice { border: 0; margin: 0; padding: 0; }
+.di-editor .di-doc-dialog fieldset.di-doc-choice legend { font-weight: 600; padding: 0; margin-bottom: .15rem; }
+.di-doc-dialog .di-doc-radio { display: flex; gap: .45rem; align-items: center; font-weight: 400; margin: .1rem 0; }
+.di-editor .di-doc-dialog .di-doc-radio input { width: auto; margin: 0; }
+.di-editor .di-doc-dialog input.di-short, .di-editor .di-doc-dialog select { width: auto; min-width: 10rem; max-width: 100%; }
+.di-doc-dialog .di-doc-meta { display: flex; flex-wrap: wrap; gap: .2rem .6rem; align-items: baseline; font-size: .8rem; color: var(--di-muted); }
+.di-doc-dialog .di-doc-note { margin: 0; font-size: .8rem; color: var(--di-warn-ink); background: var(--di-warn-bg); border-left: 3px solid var(--di-warn-line); padding: .25rem .5rem; border-radius: 4px; }
+.di-doc-dialog .di-doc-warn { color: var(--di-warn-ink); background: var(--di-warn-bg); border: 1px solid var(--di-warn-line); padding: .5rem .7rem; border-radius: 6px; font-size: .88rem; }
+.di-doc-dialog .di-doc-example { margin: .75rem 0 0; padding: .5rem .7rem; background: var(--di-surface); border: 1px solid var(--di-line); border-radius: 6px; font-size: .88rem; }
+.di-editor .di-doc-dialog [aria-invalid="true"] { border-color: var(--di-error); }
 .di-dialog h2 { margin: 0 0 .5rem; font: 600 1.3rem/1.2 var(--di-serif); }
 .di-dialog h3 { font-size: .9rem; margin: 1rem 0 .3rem; }
 .di-code { display: block; white-space: pre-wrap; word-break: break-word; font: .82rem/1.5 var(--di-mono); background: var(--di-surface);
@@ -674,3 +691,33 @@
 .di-v-diff [data-change]:focus { outline: 3px solid var(--di-focus); outline-offset: 2px; }
 .di-editor .di-link-button { padding: 0 .2rem; border: 0; background: none; color: var(--di-accent); text-decoration: underline; font-size: inherit; }
 .di-name-dialog input[type="text"] { width: 100%; margin: .25rem 0 .4rem; }
+
+/* Check the captions (after Import a file): each probable caption beside its picture or table, as cards. */
+.di-editor .di-cap-dialog, .di-cap-dialog { width: min(48rem, calc(100vw - 32px)); }
+.di-cap-intro { margin: 0 0 .5rem; color: var(--di-muted); }
+.di-cap-list { display: grid; gap: .75rem; }
+.di-editor .di-cap-item, .di-cap-item { margin: 0; border: 1px solid var(--di-line); border-radius: 8px; padding: .5rem .9rem .8rem; background: var(--di-surface); }
+.di-cap-item legend { font-weight: 700; padding: 0 .3rem; }
+.di-cap-body { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: .9rem; align-items: start; }
+@media (max-width: 34rem) { .di-cap-body { grid-template-columns: 1fr; } }
+.di-cap-thumb { width: 100%; max-height: 9rem; object-fit: contain; border: 1px solid var(--di-line); border-radius: 4px; background: var(--di-bg); }
+.di-cap-missing { display: flex; align-items: center; justify-content: center; min-height: 5rem; font: .75rem/1.3 var(--di-mono); color: var(--di-muted); padding: .3rem; word-break: break-all; }
+.di-cap-tablebox { overflow: hidden; padding: .25rem; }
+.di-cap-table { border-collapse: collapse; font-size: .72rem; width: 100%; }
+.di-cap-table th, .di-cap-table td { border: 1px solid var(--di-line); padding: .1rem .25rem; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 4rem; }
+.di-cap-say { margin: 0 0 .3rem; font-weight: 600; }
+.di-editor label.di-cap-check, .di-cap-check { display: flex; gap: .5rem; align-items: flex-start; font-weight: 400; margin: .25rem 0; }
+.di-cap-check input { margin-top: .25rem; flex: none; }
+.di-editor .di-cap-number label { margin: 0; font-weight: 400; }
+.di-cap-text { flex: 1; font-family: var(--di-serif); display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.di-cap-role { flex: none; color: var(--di-muted); font-size: .78rem; }
+.di-cap-will { margin-top: .6rem; font-size: .9rem; }
+.di-cap-out { display: inline; margin: 0; font-family: var(--di-serif); }
+.di-cap-note { margin: .35rem 0 0; }
+.di-editor .di-cap-buttons { margin-top: .5rem; }
+.di-cap-actions { position: sticky; bottom: -1rem; background: var(--di-bg); padding: .6rem 0 .2rem; }
+/* Document settings: a radio's focus ring goes round its whole choice (the browser's square box around a round
+   button looked broken). */
+.di-editor .di-doc-radio input[type=radio]:focus-visible { outline: none; box-shadow: none; }
+.di-editor .di-doc-radio:has(input:focus-visible) { outline: 2px solid var(--di-focus); outline-offset: 2px; border-radius: 6px; }
+.di-doc-radio { display: inline-flex; align-items: center; gap: .35rem; padding: .1rem .3rem; }

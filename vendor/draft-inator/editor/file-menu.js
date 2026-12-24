@@ -23,14 +23,15 @@ const isFn = v => typeof v === 'function';
  *   Save out of the menu and leaves ⌘S to the page.
  * - `saveVersion` (Save a named version…), `versions` (Versions…): on when versions are on (the `versions` option);
  *   `false` takes them out. A host function shows them either way and wins (cms.inator opens its own History page).
- * - `settings`: not built yet; only a host function shows it for now.
+ * - `settings` (Document settings…): on by default, the editor's own dialog (document-dialog.js); `false` takes it
+ *   out; a host function wins.
  * - `export`: the formats, from EXPORT_FORMATS (default: all of them; `false` or `[]` for none). PDF needs Print.
  * - `print`: on by default; `false` leaves printing to the page (and the print stylesheet stays off).
  *
  * @param {object} o  mountEditor's options.
  * @returns {{ new: false|Function, open: false|Function, importFile: boolean|Function,
  *   importCitations: boolean|'disabled'|Function, save: boolean, saveVersion: boolean|Function,
- *   versions: boolean|Function, settings: false|Function, export: string[], print: boolean|Function }}
+ *   versions: boolean|Function, settings: boolean|Function, export: string[], print: boolean|Function }}
  */
 export function resolveFileMenu(o = {}) {
   const f = o.file && typeof o.file === 'object' ? o.file : {};
@@ -55,7 +56,7 @@ export function resolveFileMenu(o = {}) {
   formats = EXPORT_FORMATS.filter(x => formats.includes(x) && (x !== 'pdf' || print));
   return {
     new: hostOnly('new'), open: hostOnly('open'), importFile, importCitations, save,
-    saveVersion: withVersions('saveVersion'), versions: withVersions('versions'), settings: hostOnly('settings'),
+    saveVersion: withVersions('saveVersion'), versions: withVersions('versions'), settings: onOff('settings', true),
     export: formats, print
   };
 }

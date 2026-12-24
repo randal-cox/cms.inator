@@ -289,7 +289,7 @@ export function mountEntry(root, o) {
     if (data) return;
     if (!mayEdit) { const a = el('article', { class: 'di-article ' + (o.editorOptions?.previewClass ?? '') }); a.innerHTML = o.draft.renderArticle(parts.body, o.editorOptions).html; text.classList.add('di-editor', 'cms-read'); text.replaceChildren(a); return; }
     if (article) { article.text = parts.body; return; }
-    article = o.draft.mountEditor(text, { ...o.editorOptions, file: { ...o.editorOptions?.file, save: false, ...(!o.versions && { versions: openHistory }) }, ...(o.versions && { versions: o.versions }), label: 'Text', text: parts.body, bodyOnly: true, storageKey: null });
+    article = o.draft.mountEditor(text, { ...o.editorOptions, file: { ...o.editorOptions?.file, save: false, settings: false, ...(!o.versions && { versions: openHistory }) }, ...(o.versions && { versions: o.versions }), label: 'Text', text: parts.body, bodyOnly: true, storageKey: null });
     arrivals.changed(parts.body);
     article.on?.('change', ({ text: now }) => { arrivals.changed(now); check(); }); article.on?.('provenance', p => { arrivals.add(p); seen = null; check(); });   // it comes after its change, so keep the text again with this
   }

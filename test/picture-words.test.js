@@ -16,7 +16,7 @@ test('only what a figure doesn\'t say is added, and it reads back the same', () 
 
 test('words that would break the line, or say something else, are never added', () => {
   for (const alt of ['two\nlines', 'open { brace', 'close } brace', '} | align:full {figure /x.jpg', '$& $1', 'costs $5 and $6', '"', '\\', '|']) {
-    const out = withWords('{figure /u/a.jpg}', '/u/a.jpg', { alt }), all = figuresIn(out); assert.equal(all.length, 1, alt); assert.deepEqual(all[0], all[0].alt === undefined ? { src: '/u/a.jpg' } : { src: '/u/a.jpg', alt }, alt);
+    const out = withWords('{figure /u/a.jpg}', '/u/a.jpg', { alt }), all = figuresIn(out); if (/^(?:open|close) /.test(alt)) assert.equal(all[0]?.alt, alt, 'a brace by itself is escaped'); assert.equal(all.length, 1, alt); assert.deepEqual(all[0], all[0].alt === undefined ? { src: '/u/a.jpg' } : { src: '/u/a.jpg', alt }, alt);
   }
 });
 

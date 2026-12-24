@@ -28,6 +28,12 @@ export function createEmitter({ onError = (e, type) => console.error(`draft.inat
   };
 }
 
+/**
+ * The events a host can listen for: 'change', 'provenance', 'version', and 'document' (the writer changed the
+ * article's document settings: { changes, paths, document, settings }; see docs/editor.md, "Document settings").
+ */
+export const HOST_EVENTS = Object.freeze(['change', 'provenance', 'version', 'document']);
+
 /** Changes made as the writer types: reported once per pause, not per keystroke. */
 export const DEBOUNCED = new Set(['typing', 'details']);
 

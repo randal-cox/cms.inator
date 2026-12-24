@@ -52,8 +52,8 @@ export function readFigure(body) {
   }
   return out;
 }
-/** A value as a figure's line holds it. A marker or maths in it stays as it is. */
-const quoted = v => { let out = ''; for (const p of pieces(v)) out += p.raw ?? (p.esc ?? p.ch).replace(/["\\]/g, '\\$&'); return `"${out}"`; };
+/** A value as a figure's line holds it. A marker or maths in it stays as it is. A brace by itself is escaped, or the line would no longer be a figure. */
+const quoted = v => { let out = ''; for (const p of pieces(v)) out += p.raw ?? (p.esc ?? p.ch).replace(/["\\{}]/g, '\\$&'); return `"${out}"`; };
 
 /** What's said about a picture that holds wherever it's shown. A caption doesn't: it's about the picture's place in one text. */
 export const LASTING = ['alt', 'credit', 'licence', 'source'];

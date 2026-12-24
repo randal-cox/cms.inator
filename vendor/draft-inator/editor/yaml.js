@@ -7,9 +7,10 @@
    keys that changed, in the style they were written in.
 
    Understood (and editable): plain, 'single' and "double" quoted scalars; numbers, true/false, null; flow lists
-   [a, "b"] and block lists (- a) of scalars; | literal text. Anything else (nested maps, lists of maps, > folded
-   text, anchors, tags, multi-line flow) is kept exactly and reported as not editable. Plain browser JavaScript;
-   also runs in Node. */
+   [a, "b"] and block lists (- a) of scalars; | literal text; and, when asked for (readYaml's `maps`, or a change
+   given as a plain object), block maps of these, indented under their key (`document:` and its settings). Anything
+   else (lists of maps, flow maps, > folded text, anchors, tags, multi-line flow) is kept exactly and reported as not
+   editable. Plain browser JavaScript; also runs in Node. */
 
 const KEY = /^([A-Za-z_][\w.-]*)[ \t]*:(?=[ \t]|\r?\n|$)(.*)$/;
 
@@ -86,7 +87,9 @@ function segment(text) {
       if (/^[ \t]+\S/.test(l) || /^-([ \t]|$)/.test(l)) { j++; continue; }
       if (l.trim() === '') {
         let k = j; while (k < ls.length && stripEnd(ls[k]).trim() === '') k++;
-        if (k < ls.length && (/^[ \t]+\S/.test(stripEnd(ls[k])) && /^[ \t]*[|>]/.test(m[2].trim()))) { j = k; continue; }
+        // Blank lines inside a block value (| text, or a nested map or list under a bare key) belong to it.
+        const block = /^[ \t]*[|>]/.test(m[2].trim()) || splitComment(m[2])[0].trim() === '';
+        if (k < ls.length && /^[ \t]+\S/.test(stripEnd(ls[k])) && block) { j = k; continue; }
       }
       break;
     }
@@ -113,7 +116,8 @@ function readEntry(ls, seg) {
       }
       return { ...base, kind: 'block-list', value: values, itemPrefix: items[0].match(/^[ \t]*-[ \t]*/)[0] };
     }
-    return { ...base, kind: 'complex' };
+    const map = nestedMap(rest);
+    return map ? { ...base, kind: 'map', ...map } : { ...base, kind: 'complex' };
   }
   const h = head.trim();
   if (/^\|[-+]?$/.test(h)) {
@@ -129,20 +133,41 @@ function readEntry(ls, seg) {
   return v ? { ...base, kind: v.kind, value: v.value } : { ...base, kind: 'complex' };
 }
 
+// A block map under a bare key: every non-blank line indented the same (or more), the first a key. Returns its indent
+// and its text with that indent taken off, or null.
+function nestedMap(rest) {
+  const first = rest.find(l => l.trim() !== '');
+  if (!first) return null;
+  const indent = first.match(/^[ \t]*/)[0];
+  if (!indent || /^-([ \t]|$)/.test(first.slice(indent.length)) || !KEY.test(first.slice(indent.length))) return null;
+  if (!rest.every(l => l.trim() === '' || l.startsWith(indent))) return null;
+  return { indent, inner: rest.map(l => (l.trim() !== '' ? l.slice(indent.length) : l)).join('\n') };
+}
+
 /**
  * Read a YAML document (an entry file, or the inside of a front matter block).
- * @returns {{ values: Object<string, any>, editable: Object<string, boolean>, order: string[] }}
- *   `editable[key]` is false for values kept as written but not understood (nested maps and the like).
+ * @param {string} text
+ * @param {{ maps?: boolean }} [options]  `maps: true` reads block maps (nested, as plain objects) instead of keeping
+ *   them as not editable.
+ * @returns {{ values: Object<string, any>, editable: Object<string, boolean>, order: string[], complex: string[] }}
+ *   `editable[key]` is false for values kept as written but not understood (nested maps, unless `maps`, and the
+ *   like); `complex` lists them as dotted paths, inside maps too.
  */
-export function readYaml(text) {
-  const { ls, segs } = segment(text), values = {}, editable = {}, order = [];
+export function readYaml(text, { maps = false } = {}, prefix = '') {
+  const { ls, segs } = segment(text), values = {}, editable = {}, order = [], complex = [];
   for (const seg of segs) if (seg.type === 'key') {
     const e = readEntry(ls, seg);
     order.push(e.key);
-    editable[e.key] = e.kind !== 'complex';
-    if (e.kind !== 'complex') values[e.key] = e.value;
+    if (e.kind === 'map' && maps) {
+      const inner = readYaml(e.inner, { maps }, prefix + e.key + '.');
+      values[e.key] = inner.values; editable[e.key] = true; complex.push(...inner.complex);
+      continue;
+    }
+    const ok = e.kind !== 'complex' && e.kind !== 'map';
+    editable[e.key] = ok;
+    if (ok) values[e.key] = e.value; else complex.push(prefix + e.key);
   }
-  return { values, editable, order };
+  return { values, editable, order, complex };
 }
 
 // ---------- Writing ----------
@@ -164,11 +189,18 @@ function scalar(v, style = 'plain', flow = false) {
   return plainOk(v, flow) ? v : dq(v);
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const isMap = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+// Lines indented by `indent`, blank lines left as they are.
+const indented = (text, indent) => lines(text).map(l => (stripEnd(l).trim() === '' ? l : indent + l));
 
-function writeEntry(old, key, value, nl) {
+function writeEntry(old, key, value, nl, unit = '  ') {
   const sep = old ? old.separator : `${key}: `;
   const comment = old?.comment ? ' ' + old.comment : '';
   const kind = old?.kind;
+  if (isMap(value)) {   // a new map (or one replacing a bare `key:`): its keys indented under it
+    const inner = writeYaml('', value, { indent: unit });
+    return inner ? [sep.trimEnd() + comment + nl, ...indented(inner.replace(/\n/g, nl === '\r\n' ? '\r\n' : '\n'), unit)] : [];
+  }
   if (Array.isArray(value)) {
     if (kind === 'block-list' || (!kind && value.join(', ').length > 60)) {
       const prefix = old?.itemPrefix ?? '  - ';
@@ -189,34 +221,52 @@ function writeEntry(old, key, value, nl) {
  * Apply changes to a YAML document, touching only the changed keys' lines.
  * @param {string} text
  * @param {Object<string, any>} changes  New values; `undefined` removes the key. A value equal to the current one is
- *   no change. New keys go at the end.
+ *   no change. New keys go at the end. A plain object is changes *inside* a block map under that key (made if it
+ *   isn't there), applied the same way: its other keys, comments, and blank lines are kept, and a map left empty is
+ *   removed.
+ * @param {{ indent?: string }} [options]  The indent for a new map (default: two spaces, or the map's own).
  * @returns {string}
  * @throws if a change targets a value that isn't editable (kept as written).
  */
-export function writeYaml(text, changes) {
-  const { ls, segs } = segment(text), nl = eol(text);
+export function writeYaml(text, changes, { indent: unit = '  ' } = {}) {
+  const { ls, segs } = segment(text), nl = text ? eol(text) : '\n';
   const out = [], done = new Set();
   for (const seg of segs) {
     const chunk = ls.slice(seg.start, seg.end);
     if (seg.type !== 'key' || !(seg.key in changes)) { out.push(...chunk); continue; }
     const old = readEntry(ls, seg), next = changes[seg.key];
     done.add(seg.key);
-    if (old.kind === 'complex') {
+    if (old.kind === 'map' && isMap(next)) {
+      const inner = ls.slice(seg.start + 1, seg.end).map(l => (stripEnd(l).trim() !== '' && l.startsWith(old.indent) ? l.slice(old.indent.length) : l)).join('');
+      const written = writeYaml(inner, next, { indent: old.indent });
+      if (written === inner) { out.push(...chunk); continue; }
+      if (written.trim() === '') continue;   // emptied: the key goes too
+      out.push(chunk[0], ...indented(written, old.indent));
+      if (!/\n$/.test(out[out.length - 1]) && /\n$/.test(chunk[chunk.length - 1])) out[out.length - 1] += nl;
+      continue;
+    }
+    if (isMap(next) && !(old.kind === 'plain' && old.value === null)) {
+      if (next && Object.values(next).every(v => v === undefined)) { out.push(...chunk); continue; }   // nothing to set
+      throw new Error(`"${seg.key}" is written in a form the editor keeps as is; change it in the file itself.`);
+    }
+    if (old.kind === 'complex' || old.kind === 'map') {
       if (next === undefined) continue;
       throw new Error(`"${seg.key}" is written in a form the editor keeps as is; change it in the file itself.`);
     }
     if (next === undefined) continue;
-    if (same(old.value, next)) { out.push(...chunk); continue; }
+    if (!isMap(next) && same(old.value, next)) { out.push(...chunk); continue; }
     // A block value's trailing blank lines belong to the layout, not the value: keep them.
     const trailing = []; for (let k = chunk.length - 1; k > 0 && stripEnd(chunk[k]).trim() === ''; k--) trailing.unshift(chunk[k]);
-    const written = writeEntry(old, seg.key, next, nl);
+    const written = writeEntry(old, seg.key, next, nl, unit);
+    if (!written.length) { out.push(...chunk); continue; }   // an empty map for a bare key: no change
     if (!/\n$/.test(chunk[chunk.length - 1]) && !trailing.length) written[written.length - 1] = stripEnd(written[written.length - 1]);
     out.push(...written, ...trailing);
   }
   const added = Object.keys(changes).filter(k => !done.has(k) && changes[k] !== undefined);
-  if (added.length) {
+  const adding = added.map(k => writeEntry(null, k, changes[k], nl, unit)).filter(w => w.length);
+  if (adding.length) {
     if (out.length && !/\n$/.test(out[out.length - 1])) out[out.length - 1] += nl;
-    for (const k of added) out.push(...writeEntry(null, k, changes[k], nl));
+    for (const w of adding) out.push(...w);
   }
   return out.join('');
 }
@@ -225,10 +275,10 @@ export function writeYaml(text, changes) {
 
 const FM = /^(﻿?---[ \t]*\r?\n)([\s\S]*?)((?:---|\.\.\.)[ \t]*(?:\r?\n|$))$/;
 
-/** Read a front matter block as splitFrontMatter() gives it ('' for none). */
-export function readFrontMatter(frontMatter) {
+/** Read a front matter block as splitFrontMatter() gives it ('' for none). `options` as readYaml's. */
+export function readFrontMatter(frontMatter, options) {
   const m = FM.exec(frontMatter);
-  return m ? readYaml(m[2]) : { values: {}, editable: {}, order: [] };
+  return m ? readYaml(m[2], options) : { values: {}, editable: {}, order: [], complex: [] };
 }
 
 /** Apply changes to a front matter block, keeping its delimiters; '' with changes becomes a new block. */

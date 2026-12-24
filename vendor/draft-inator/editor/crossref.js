@@ -7,15 +7,20 @@
 //   A figure's label: {figure … | label:fig:depth}
 //   A reference:      {ref eq:n}  →  "Eq. 1"            {ref fig:depth}  →  "Figure 2"
 //
-// Files hold labels, never numbers: numbers come from the order things appear in, each time the page is drawn.
+// Files hold labels, never numbers: numbers come from the order things appear in, each time the page is drawn, and from
+// the document's settings (document.js: which equations are numbered, plain or by section, and the words).
+import { DEFAULTS, documentNames, sectionStarts } from './document.js';
 
 export const LABEL = '[a-z][a-z0-9]*:[a-z0-9][a-z0-9_-]*';
 const DISPLAY = new RegExp(String.raw`\$\$([\s\S]+?)\$\$[ \t]*(?:\{#(${LABEL})\})?`, 'g');
 const INLINE = /\$(?![\s$])((?:[^$\n\\]|\\[^\n])+?)(?<![\s\\])\$(?!\d)/g;
 const REF = new RegExp(String.raw`\{ref (${LABEL})\}`, 'g');
 
-/** How a reference reads, by the label's kind. A site can pass its own. */
+/** How a reference reads, by the label's kind, with the built-in words. A site can pass its own; see also
+ * documentNames(settings) in document.js, which words them from the document's settings. */
 export const REF_NAMES = { eq: n => `Eq. ${n}`, fig: n => `Figure ${n}`, tab: n => `Table ${n}` };
+export { documentNames, sectionStarts };
+export { resolveDocument } from './document.js';
 
 const escaped = (text, at) => { let n = 0; while (at - n - 1 >= 0 && text[at - n - 1] === '\\') n++; return n % 2 === 1; };
 
@@ -45,19 +50,41 @@ export function findMath(text, inCode = () => false) {
 }
 
 /**
- * Numbers for every label, by kind, in the order the labelled things appear.
- * @param {Array<{ start: number, label?: string|null }>} labelled  Labelled equations and figures (and later tables).
- * @returns {{ numbers: Map<string, number>, diagnostics: object[] }}
+ * Numbers for every label, by kind, in the order the labelled things appear, as the document's settings say. Pure, so
+ * a server or a site's build numbers exactly as the preview does.
+ *
+ * - Each kind has its own counter (Figure 1, Table 1, Eq. 1): figures and tables are never numbered together.
+ * - `numbering.equations: 'all'` numbers unlabelled displayed equations too (items with `kind: 'math'` and no label);
+ *   nothing can refer to them, so their numbers are in `byStart` only.
+ * - `numbering.equation_style: 'by_section'` numbers equations "2.1", "2.2", … restarting at each section, given
+ *   `sections` (sectionStarts(text, settings.numbering.section_level)); equations before the first section are in
+ *   section 0 ("0.1"). Figures and tables stay plain.
+ *
+ * @param {Array<{ start: number, label?: string|null, kind?: string, display?: boolean }>} items  Displayed equations
+ *   (findMath's, `kind: 'math'`), figures, and tables, each with its label if it has one.
+ * @param {object} [settings]  resolveDocument()'s result (default: the built-in settings, today's behaviour).
+ * @param {{ sections?: number[] }} [context]  Where each section starts, for numbers by section.
+ * @returns {{ numbers: Map<string, number|string>, byStart: Map<number, number|string>, diagnostics: object[] }}
  */
-export function numberLabels(labelled) {
-  const numbers = new Map(), count = {}, diagnostics = [];
-  for (const it of [...labelled].sort((x, y) => x.start - y.start)) {
-    if (!it.label) continue;
-    if (numbers.has(it.label)) { diagnostics.push({ code: 'label-duplicate', label: it.label, at: it.start, message: `The label ${it.label} is used twice.` }); continue; }
-    const kind = it.label.split(':')[0];
-    numbers.set(it.label, (count[kind] = (count[kind] || 0) + 1));
+export function numberLabels(items, settings = DEFAULTS, { sections = [] } = {}) {
+  const n = { ...DEFAULTS.numbering, ...(settings?.numbering || {}) };
+  const all = n.equations === 'all', bySection = n.equation_style === 'by_section';
+  const starts = [...sections].sort((a, b) => a - b);
+  const numbers = new Map(), byStart = new Map(), count = {}, diagnostics = [];
+  let section = 0, next = 0;
+  for (const it of [...items].sort((x, y) => x.start - y.start)) {
+    while (next < starts.length && starts[next] <= it.start) { section++; next++; }
+    const isEq = it.kind === 'math';
+    if (!it.label && !(all && isEq && it.display !== false)) continue;
+    if (it.label && numbers.has(it.label)) { diagnostics.push({ code: 'label-duplicate', label: it.label, at: it.start, message: `The label ${it.label} is used twice.` }); continue; }
+    const kind = it.label ? it.label.split(':')[0] : 'eq';
+    const key = isEq && bySection ? `${kind}@${section}` : kind;
+    const k = (count[key] = (count[key] || 0) + 1);
+    const num = isEq && bySection ? `${section}.${k}` : k;
+    if (it.label) numbers.set(it.label, num);
+    byStart.set(it.start, num);
   }
-  return { numbers, diagnostics };
+  return { numbers, byStart, diagnostics };
 }
 
 /** What a reference reads as, or null when its label doesn't exist. */
@@ -97,9 +124,9 @@ export function mathHTML(m, katex, { number, macros } = {}) {
  * @param {{ inCode?: Function, figureLabels?: Array<{ label: string, start: number }>, katex?: object }} [options]
  * @returns {object[]} diagnostics: { code, label?, at, message }
  */
-export function checkCrossrefs(text, { inCode, figureLabels = [], katex = null, macros } = {}) {
+export function checkCrossrefs(text, { inCode, figureLabels = [], katex = null, macros, settings } = {}) {
   const found = findMath(text, inCode);
-  const { numbers, diagnostics } = numberLabels([...found.filter(f => f.kind === 'math' && f.label), ...figureLabels]);
+  const { numbers, diagnostics } = numberLabels([...found.filter(f => f.kind === 'math' && f.label), ...figureLabels], settings);
   for (const f of found) {
     if (f.kind === 'ref' && !numbers.has(f.label)) diagnostics.push({ code: 'ref-missing', label: f.label, at: f.start, message: `{ref ${f.label}} points to a label that doesn't exist.` });
     if (f.kind === 'math' && katex) {

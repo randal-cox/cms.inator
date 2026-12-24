@@ -171,9 +171,16 @@ export function citationContext(text, start, end) {
 export function planReplacement(analysed, preview, bibliography = null, keyword = citationKeyword()) {
   const start = Math.min(...preview.edits.map(e => e.start));
   if (bibliography) {
-    const shift = preview.source.length - analysed.length;
-    return { start, end: bibliography.end,
-      text: preview.source.slice(start, bibliography.start + shift) + `{${keyword} endnote}\n` + analysed.slice(bibliography.end).replace(/^\n+/, '\n') };
+    // The typed list becomes {cite endnote}; the text before it takes the converted citations, and so does any text
+    // after it (figure legends, appendices), which is otherwise left exactly where it is. (The stretch replaced used to
+    // end at the list while its new text carried everything after the list too, so that came in twice.)
+    const applied = (a, b) => preview.edits.filter(e => e.start >= a && e.end <= b).sort((x, y) => y.start - x.start)
+      .reduce((s, e) => s.slice(0, e.start - a) + e.text + s.slice(e.end - a), analysed.slice(a, b));
+    const lead = /^\n*/.exec(analysed.slice(bibliography.end))[0].length;
+    const after = preview.edits.filter(e => e.start >= bibliography.end + lead);
+    const end = after.length ? Math.max(...after.map(e => e.end)) : bibliography.end + lead;
+    return { start, end,
+      text: applied(start, bibliography.start) + `{${keyword} endnote}\n` + (analysed.length > bibliography.end + lead ? '\n' : '') + applied(bibliography.end + lead, end) };
   }
   const end = Math.max(...preview.edits.map(e => e.end));
   return { start, end, text: preview.source.slice(start, preview.source.length - (analysed.length - end)) };

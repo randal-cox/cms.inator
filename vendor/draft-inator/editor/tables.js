@@ -180,11 +180,12 @@ export const tableAt = (text, pos) => findTables(text).find(t => pos >= t.start 
 /**
  * What a table chip says: { name: 'Table 1' (or 'Table'), title, cells: 'Interviews · Themes', size: '2 columns × 3
  * rows', description } — the description is the whole of it, for the chip's tooltip and screen readers. `plain` turns a
- * title's markers into plain words (the editor passes its own).
+ * title's markers into plain words (the editor passes its own); `word` is what a table is called (the document's
+ * `words.tab`).
  */
-export function tableSummary(table, options, number, plain = s => String(s || '').replace(/\s+/g, ' ').trim()) {
+export function tableSummary(table, options, number, plain = s => String(s || '').replace(/\s+/g, ' ').trim(), word = 'Table') {
   const cols = table.header.length, rows = table.rows.length;
-  const name = number ? `Table ${number}` : 'Table';
+  const name = number ? `${word} ${number}` : word;
   const title = plain(options?.title || '');
   const cells = table.header.map(c => plain(c)).filter(Boolean).join(' · ');
   const size = `${cols} column${cols === 1 ? '' : 's'} × ${rows} row${rows === 1 ? '' : 's'}`;

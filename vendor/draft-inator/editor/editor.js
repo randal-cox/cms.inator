@@ -17,16 +17,19 @@
 
    Load src/editor/forms.js, the works list, and the blocks (src/blocks/*.js) first, as classic scripts. Plain
    browser JavaScript, no dependencies, no inline handlers, so it runs under a strict Content Security Policy. */
-import { findMath, numberLabels, refText, mathHTML, REF_NAMES } from './crossref.js';
+import { findMath, refText, mathHTML } from './crossref.js';
 import { splitFrontMatter } from './frontmatter.js';
 import { drawDetails, checkDetails } from './details.js';
 import { tidySource } from './tidy.js';
-import { createEmitter, changeFeed, inputSource, insertedRange, provenance, detailsFields } from './host.js';
-import { findTables, tableAt, TABLE_LABEL, pastedTable, tableSummary, numberTables } from './tables.js';
+import { createEmitter, changeFeed, inputSource, insertedRange, provenance, detailsFields, HOST_EVENTS } from './host.js';
+import { findTables, tableAt, TABLE_LABEL, pastedTable, tableSummary } from './tables.js';
 import { findBreaks, breakChip, breakInsert, breakHTML, columnsOpen, COLUMNS_CLOSE, openBreak, KINDS as BREAK_KINDS } from './breaks.js';
 import { resolveFileMenu, exportName, standaloneHTML } from './file-menu.js';
 import { resolveVersions, createBrowserVersions, autoVersions, versionSender, troubleText, inWhere, planRestore, whenLabel, countWords } from './versions.js';
 import { createVersionsPanel } from './versions-panel.js';
+import { asSettings, describeDocument, siteLayers, readDocumentSettings, writeDocumentSettings, documentChanges, documentNames, captionSeparator } from './document.js';
+import { openDocumentSettings } from './document-dialog.js';
+import { CODE, codeFinder, numberDocument } from './numbering.js';
 
 const LAYOUTS = [
   { id: 'split', label: 'Side by side' },
@@ -34,7 +37,6 @@ const LAYOUTS = [
   { id: 'write', label: 'Write only' },
   { id: 'preview', label: 'Preview only' }
 ];
-const CODE = /```[\s\S]*?```|`[^`\n]*`/g;
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function el(tag, attrs = {}, kids = []) {
@@ -52,8 +54,7 @@ function el(tag, attrs = {}, kids = []) {
 // Blocks found in Markdown: figures (lines of their own) and citations, outside code. A block that isn't loaded (or
 // isn't enabled) is skipped, and its tags stay as text.
 function findBlocks(text, cite, figure) {
-  const code = [...text.matchAll(CODE)].map(m => [m.index, m.index + m[0].length]);
-  const inCode = at => code.some(([x, y]) => at >= x && at < y);
+  const inCode = codeFinder(text);
   const found = [];
   if (figure) for (const m of text.matchAll(new RegExp(figure.pattern.source, 'gm'))) if (!inCode(m.index)) found.push({ kind: 'figure', start: m.index, end: m.index + m[0].length, match: m });
   if (cite) for (const m of text.matchAll(new RegExp(cite.pattern.source, 'g'))) if (!inCode(m.index)) found.push({ kind: 'citation', start: m.index, end: m.index + m[0].length, match: m });
@@ -90,6 +91,9 @@ export function bodyKind(body) {
  * @param {string[]} [options.blocks]  Only these blocks (ids, such as ['citation']); default: every block loaded.
  * @param {(path: string) => string | null} [options.imageURL]  Where to load an image from; null if it isn't
  *   available (shown as a note, not a broken image). Default: the path itself.
+ * @param {object} [options.document]  The document's settings (resolveDocument's result, document.js): how equations
+ *   are numbered and what figures, tables, and equations are called. Default: the built-in settings. `refNames`, when
+ *   given, wins over its words.
  * @returns {{ html: string, title: string, words: number, citations: number, figures: number }}
  */
 export function renderArticle(text, options = {}) {
@@ -103,11 +107,14 @@ export function renderArticle(text, options = {}) {
   // Wrapped tables ({table …} … {/table}): their opening and closing lines frame the table; anything found inside
   // those two lines (a citation in a caption) belongs to them.
   const wrappedTables = findTables(text).filter(t => t.options && !all.inCode(t.start));
-  // Every table with a title or a label is numbered, in order (Table 1, Table 2); a label only lets {ref tab:…} find it.
-  const tableNumbers = numberTables(wrappedTables);
+  // Every number (equations, figures, and tables) comes from numberDocument (numbering.js), as a server's or a
+  // build's does, so the preview and they can't drift apart.
+  const settings = asSettings(options.document);
+  const names = { ...documentNames(settings), ...(options.refNames || {}) }, after = captionSeparator(settings);
+  const numbered = numberDocument(text, settings, { figure: figure ? figure.pattern : null, cite: cite ? cite.pattern : null, names });
   const tableFrames = wrappedTables.flatMap(t => {
     const openEnd = text.indexOf('\n', t.start), closeStart = text.lastIndexOf('\n', t.end - 1) + 1;
-    return [{ kind: 'table-open', start: t.start, end: openEnd, options: t.options, number: tableNumbers.byStart.get(t.start) }, { kind: 'table-close', start: closeStart, end: t.end, options: t.options }];
+    return [{ kind: 'table-open', start: t.start, end: openEnd, options: t.options, number: numbered.byStart.get(t.start) }, { kind: 'table-close', start: closeStart, end: t.end, options: t.options }];
   });
   const inFrame = (a, z) => tableFrames.some(f => a >= f.start && z <= f.end);
   const blocks = all.filter(b => (b.kind === 'figure' || !figures.some(f => b.start >= f.start && b.end <= f.end)) && !inFrame(b.start, b.end));
@@ -120,12 +127,8 @@ export function renderArticle(text, options = {}) {
   const found = [...blocks, ...maths, ...tableFrames, ...breaks].sort((x, y) => x.start - y.start);
   found.inCode = blocks.inCode;
   for (const b of blocks) if (b.kind === 'figure') b.data = figure.fromBlock(b.match);
-  const { numbers, diagnostics: refProblems } = numberLabels([
-    ...maths.filter(m => m.kind === 'math' && m.label),
-    ...blocks.filter(b => b.kind === 'figure' && b.data.label).map(b => ({ start: b.start, label: b.data.label })),
-    ...tableFrames.filter(f => f.kind === 'table-open' && TABLE_LABEL.test(f.options.label)).map(f => ({ start: f.start, label: f.options.label }))]);
-  for (const [label, n] of tableNumbers.byLabel) numbers.set(label, n);
-  const crossref = [...refProblems];
+  const { numbers, byStart: eqNumbers } = numbered;
+  const crossref = [...numbered.diagnostics];
   const hold = html => `DRAFTPH${parts.push(html) - 1}X`;
   let out = '', last = 0, columns = false;
   // A caption's own citations, maths, and references, drawn the same way as the article's.
@@ -134,18 +137,20 @@ export function renderArticle(text, options = {}) {
     if (cite) for (const m of s.matchAll(new RegExp(cite.pattern.source, 'g'))) marks.push({ kind: 'citation', start: m.index, end: m.index + m[0].length, match: m });
     for (const m of findMath(s, () => false)) if (m.kind !== 'math' || !m.display) if (!marks.some(x => m.start < x.end && m.end > x.start)) marks.push(m);
     marks.sort((x, y) => x.start - y.start);
+    // A figure's value holds \{ and \} for braces that are text, not a marker (figure.js): they show as braces.
+    const text = t => esc(t.replace(/\\([{}])/g, '$1'));
     let o = '', at = 0;
-    for (const m of marks) { o += esc(s.slice(at, m.start)) + draw(m); at = m.end; }
-    return o + esc(s.slice(at));
+    for (const m of marks) { o += text(s.slice(at, m.start)) + draw(m); at = m.end; }
+    return o + text(s.slice(at));
   };
   function draw(b) {
     if (b.kind === 'math') {
-      const r = mathHTML(b, options.math || null, { number: b.label ? numbers.get(b.label) : undefined, macros: options.mathMacros });
+      const r = mathHTML(b, options.math || null, { number: b.label ? numbers.get(b.label) : b.display ? eqNumbers.get(b.start) : undefined, macros: options.mathMacros });
       if (r.error) crossref.push({ code: 'math-error', at: b.start, message: `Maths that doesn't parse: ${r.error}` });
       return r.html;
     }
     if (b.kind === 'ref') {
-      const said = refText(b.label, numbers, { ...REF_NAMES, ...(options.refNames || {}) });
+      const said = refText(b.label, numbers, names);
       if (!said) crossref.push({ code: 'ref-missing', label: b.label, at: b.start, message: `{ref ${b.label}} points to a label that doesn't exist.` });
       return said ? `<a class="di-ref" href="#${esc(b.label)}">${esc(said)}</a>`
         : `<span class="di-ref-missing" title="No ${esc(b.label)} in this article">${esc(`{ref ${b.label}}`)}</span>`;
@@ -161,7 +166,7 @@ export function renderArticle(text, options = {}) {
       const d = b.data, n = d.label && numbers.get(d.label);
       const cls = ['fig', d.align && 'align-' + d.align, d.width && 'width-' + d.width, d.wrap && 'wrap'].filter(Boolean).join(' ');
       const credit = [d.credit, d.licence].filter(Boolean).join(', ');
-      const name = n ? `<span class="di-fig-number">${esc(refText(d.label, numbers, { ...REF_NAMES, ...(options.refNames || {}) }))}.</span> ` : '';
+      const name = n ? `<span class="di-fig-number">${esc(refText(d.label, numbers, names) + after)}</span> ` : '';
       const cap = d.caption || credit || name ? `<figcaption>${name}${d.caption ? inline(d.caption) : ''}${credit ? ` <small>${esc(credit)}</small>` : ''}</figcaption>` : '';
       const url = d.src ? imageURL(d.src) : null;
       const img = !d.src ? '' : url ? `<img src="${esc(url)}" alt="${esc(d.alt)}">`
@@ -170,8 +175,8 @@ export function renderArticle(text, options = {}) {
     } else if (b.kind === 'table-open') {
       // A table's number and title go above it, as papers set them ("Table 1. Themes"); its caption, the explanation,
       // under it. Numbered on its own (Table 1, apart from figures).
-      const d = b.options, n = b.number, id = n && TABLE_LABEL.test(d.label) && tableNumbers.byLabel.get(d.label) === n ? d.label : '';
-      const name = n ? `<span class="di-fig-number">${esc({ ...REF_NAMES, ...(options.refNames || {}) }.tab(n))}.</span>` : '';
+      const d = b.options, n = b.number, id = n && TABLE_LABEL.test(d.label) && numbers.get(d.label) === n ? d.label : '';
+      const name = n ? `<span class="di-fig-number">${esc(names.tab(n) + after)}</span>` : '';
       const cls = ['di-table', d.style && 'style-' + d.style.replace(/[^a-z-]/g, '')].filter(Boolean).join(' ');
       const head = d.title || name ? `<figcaption class="di-table-title">${name}${name && d.title ? ' ' : ''}${d.title ? inline(d.title) : ''}</figcaption>` : '';
       out += '\n\n' + hold(`<figure class="${cls}"${id ? ` id="${esc(id)}"` : ''}>${head}`) + '\n\n';
@@ -481,8 +486,10 @@ export function mountEditor(root, options = {}) {
   const doneText = el('span');
   const doneUndo = el('button', { type: 'button', class: 'di-quiet', text: 'Undo' });
   const doneClose = el('button', { type: 'button', class: 'di-quiet di-done-close', 'aria-label': 'Dismiss', text: '×' });
+  // After a Word file whose captions were only probable: the To check dialog, reopened from here while any are left.
+  const doneReview = el('button', { type: 'button', class: 'di-primary di-done-review', hidden: true });
   // After cells were pasted as a table, Text (in the box by the cursor) puts back what was copied instead.
-  const doneBar = el('div', { class: 'di-done', role: 'region', 'aria-label': 'Import result', hidden: true }, [doneText, el('span', { class: 'di-typed-actions' }, [doneUndo, doneClose])]);
+  const doneBar = el('div', { class: 'di-done', role: 'region', 'aria-label': 'Import result', hidden: true }, [doneText, el('span', { class: 'di-typed-actions' }, [doneReview, doneUndo, doneClose])]);
   let pastedAs = null;   // { at, inserted, original }: the table just pasted, for Text in the paste box
   const doneMode = () => {};   // the bar is for imports and files only (a paste asks in a box by the cursor)
 
@@ -509,7 +516,7 @@ export function mountEditor(root, options = {}) {
   const whole = () => frontMatter + source.value;
 
   // ---------- Events for hosts (src/editor/host.js) ----------
-  const EVENTS = ['change', 'provenance', 'version'];
+  const EVENTS = HOST_EVENTS;
   const events = createEmitter();
   const feed = changeFeed(payload => events.emit('change', payload), { read: whole });
   let cause = null;      // why the text is changing, while the editor changes it (null: the writer, typing)
@@ -525,16 +532,82 @@ export function mountEditor(root, options = {}) {
     if (!fields) return text;
     const parts = splitFrontMatter(text);
     frontMatter = parts.frontMatter;
+    drawPanel();
+    return parts.body;
+  }
+  // The Details panel keeps its own copy of the front matter: drawn again whenever something else changes it.
+  function drawPanel() {
     panel = drawDetails(detailsHost, { fields, frontMatter, entries, images: o.images || [], collection: collection?.name || o.collection || null, slug: o.slug || null,
       change: fm => { frontMatter = fm; changed('details'); peekDetails(); } });
     peekDetails();
-    return parts.body;
+  }
+
+  // ---------- Document settings (document.js): built-in, then the site and collection, then the article ----------
+  // The article's own settings are the front matter's `document:` key when the editor holds the whole file, or, for a
+  // body-only host, its `document` option; given both, the front matter wins, key by key. While the dialog is open, its
+  // draft stands in for the article's layer, so the preview follows each change.
+  const docLayers = siteLayers({ global: window.DRAFT_DOCUMENT, defaults: o.documentDefaults, collection: o.collection || null });
+  let hostDoc = o.document && typeof o.document === 'object' ? structuredClone(o.document) : undefined;
+  let docDraft = null, warnedBoth = false;
+  const docTarget = fields ? 'article' : 'host';
+  const NO_ARTICLE = { value: undefined, readable: true, kept: [] };
+  function docState() {
+    const article = fields ? readDocumentSettings(frontMatter) : NO_ARTICLE;
+    const layers = { ...docLayers, host: hostDoc, article: article.value };
+    if (docDraft) layers[docTarget] = docDraft.value;
+    if (!warnedBoth && hostDoc && article.value) { warnedBoth = true; console.info('draft.inator: the page has document settings in its front matter and from the document option; the front matter wins, key by key.'); }
+    return { ...describeDocument(layers), layers, article };
+  }
+  const docSettings = () => docState().settings;
+  // The settings changed, not the text: the preview, and Tidy view's chips ("Eq. 2.1"), are drawn again.
+  function settingsShown(now) { if (source.tidy && typeof source.refresh === 'function') source.refresh(); if (now) render(); else renderSoon(); }
+  const docNames = settings => ({ ...documentNames(settings), ...(o.math?.refNames || {}) });
+  // Save in the dialog: only what changed, in the front matter (one 'change', source 'document') or kept for the host;
+  // either way a 'document' event with the changed keys (null: back to the inherited value).
+  function saveDocument(next) {
+    docDraft = null;
+    const before = fields ? readDocumentSettings(frontMatter).value : hostDoc;
+    const { changes, paths } = documentChanges(before, next);
+    if (!paths.length) { settingsShown(true); return; }
+    if (fields) {
+      let fm;
+      try { fm = writeDocumentSettings(frontMatter, before, next); }   // throws, changing nothing, if it can't
+      catch (e) { docDraft = { value: next }; throw e; }               // the dialog stays open, its draft still shown
+      frontMatter = fm;
+      drawPanel();
+      changed('document');
+      settingsShown(true);
+    } else {
+      hostDoc = next === undefined ? undefined : structuredClone(next);
+      settingsShown(true);
+    }
+    const nulls = v => (v === undefined ? null : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, nulls(x)])) : v);
+    const kept = fields ? readDocumentSettings(frontMatter).value : hostDoc;
+    events.emit('document', { changes: nulls(changes), paths, document: kept === undefined ? {} : structuredClone(kept), settings: docSettings() });
+  }
+  function openDocDialog() {
+    if (docDraft) return;
+    const listening = events.has('document');
+    // The button says what it does: Save when the editor writes the front matter itself; in body-only mode it only
+    // hands the settings to the host, which stores them with its own Save, so Apply (or the host's own words).
+    const applyLabel = String(o.documentDialog?.applyLabel || '').trim() || (fields ? 'Save' : 'Apply');
+    openDocumentSettings({ el, root, target: docTarget, refNames: o.math?.refNames, applyLabel,
+      where: fields ? `${applyLabel} keeps them in this page’s front matter, under document:, with the page.`
+        : listening ? `${applyLabel} gives them to the site, which keeps them with this page when the page is saved.`
+          : 'This site doesn’t keep document settings yet: they last until the page is closed.',
+      state: () => { const d = docDraft; docDraft = null; const st = docState(); docDraft = d; return st; },
+      preview: value => { docDraft = { value }; settingsShown(false); },
+      save: value => saveDocument(value),
+      cancel: () => { docDraft = null; settingsShown(true); },
+      announce, focus: () => source.focus() });
   }
 
   function peekDetails() { if (panel) detailsPeek.textContent = panel.peek(); }
 
   // ---------- Blocks in the text, and the preview ----------
   const blocks = text => findBlocks(text, cite, figure);
+  // Every number in the text, as the preview (and a server, or a site's build) numbers it.
+  const numberText = (text, settings, names) => numberDocument(text, settings, { figure: figure ? figure.pattern : null, cite: cite ? cite.pattern : null, names });
 
   // ---------- Tidy view: what each chip shows ----------
   // A citation in cite.inator's own words when the editor has the site's records ((Bell 1992, 94)), else as the Cite
@@ -563,19 +636,16 @@ export function mountEditor(root, options = {}) {
     // Every table is one chip (wrapped or bare): its icon, "Table 1", its title, and its headings or size. The table
     // editor opens it.
     const tables = findTables(text).filter(t => !found.inCode(t.start));
-    const wrapped = tables.filter(t => t.options);
     const inBlock = (a, z) => found.some(b => a < b.end && z > b.start) || tables.some(t => a >= t.start && z <= t.end);
     const maths = findMath(text, found.inCode).filter(m => !inBlock(m.start, m.end));
     for (const p of findBreaks(text, found.inCode)) if (!inBlock(p.start, p.end)) out.push(breakChip(p));
     // References ({ref eq:depth}) read as the preview numbers them: "Eq. 1". One that points nowhere stays as written.
-    const figs = found.filter(b => b.kind === 'figure').map(b => { try { return { start: b.start, label: figure.fromBlock(b.match).label }; } catch { return {}; } });
-    const { numbers } = numberLabels([...maths.filter(m => m.kind === 'math' && m.label), ...figs.filter(f => f.label),
-      ...wrapped.filter(t => TABLE_LABEL.test(t.options.label)).map(t => ({ start: t.start, label: t.options.label }))]);
-    const tableNumbers = numberTables(wrapped);
-    for (const [label, n] of tableNumbers.byLabel) numbers.set(label, n);
+    // Numbered exactly as the preview numbers them (numberDocument, numbering.js).
+    const settings = docSettings(), names = docNames(settings);
+    const { numbers, byStart } = numberText(text, settings, names);
     // A table is a card: its number and title, the first few rows drawn small, and the first line of its caption.
     for (const t of tables) {
-      const n = tableNumbers.byStart.get(t.start), d = tableSummary(t.table, t.options, n, plain);
+      const n = byStart.get(t.start), d = tableSummary(t.table, t.options, n, plain, settings.words.tab);
       out.push({ from: t.start, to: t.end, kind: 'table', block: true, html: tableCard(t, d),
         title: `${d.description}${t.options?.caption ? '; caption: ' + plain(t.options.caption).replace(/[.\s]+$/, '') : ''}. Click, or press Enter just before it, to edit.` });
     }
@@ -584,14 +654,14 @@ export function mountEditor(root, options = {}) {
     for (const b of found) {
       if (b.kind !== 'figure') continue;
       let d = {}; try { d = figure.fromBlock(b.match); } catch { /* shown by its path */ }
-      const n = d.label && numbers.get(d.label), name = n ? refText(d.label, numbers, { ...REF_NAMES, ...(o.math?.refNames || {}) }) : '';
+      const n = d.label && numbers.get(d.label), name = n ? refText(d.label, numbers, names) : '';
       const what = plain(d.caption) || plain(d.alt) || d.src || 'image';
       out.push({ from: b.start, to: b.end, kind: 'figure', block: true, html: figureCard(d, name, what),
         title: `${name || 'Figure'}: ${what}${d.alt && plain(d.alt) !== what ? `; image: ${plain(d.alt)}` : ''}. Click, or press Enter just before it, to edit.` });
     }
     for (const m of maths) {
       if (m.kind !== 'ref') continue;
-      const words = refText(m.label, numbers, { ...REF_NAMES, ...(o.math?.refNames || {}) });
+      const words = refText(m.label, numbers, names);
       if (words) out.push({ from: m.start, to: m.end, kind: 'ref', text: words, title: `${words}, a reference to ${m.label}. Click, or press Enter just before it, to go to it or change it.` });
     }
     if (o.math?.katex) {
@@ -646,8 +716,8 @@ export function mountEditor(root, options = {}) {
     const found = blocks(text), inBlock = (a, z) => found.some(b => a < b.end && z > b.start);
     const eqs = findMath(text, found.inCode).filter(m => m.kind === 'math' && m.label && !inBlock(m.start, m.end));
     const figs = found.filter(b => b.kind === 'figure').map(b => { try { const d = figure.fromBlock(b.match); return { start: b.start, end: b.end, label: d.label, what: plain(d.caption) || plain(d.alt) || d.src }; } catch { return {}; } }).filter(f => f.label);
-    const { numbers } = numberLabels([...eqs, ...figs]);
-    const names = { ...REF_NAMES, ...(o.math?.refNames || {}) };
+    const settings = docSettings(), names = docNames(settings);
+    const { numbers } = numberText(text, settings, names);
     return [...eqs.map(m => ({ start: m.start, end: m.end, label: m.label, tex: m.tex, display: m.display })), ...figs]
       .sort((x, y) => x.start - y.start).map(t => ({ ...t, words: refText(t.label, numbers, names) || t.label }));
   }
@@ -723,7 +793,7 @@ export function mountEditor(root, options = {}) {
     // otherwise each citation's reference shows as a plain tooltip.
     const inspector = !!(o.citations && window.customElements?.get('citation-inspector'));
     const r = renderArticle(source.value, { render: o.render, imageURL, blocks: o.blocks, citations: o.citations, hoverTitles: !inspector,
-      math: o.math?.katex || null, mathMacros: o.math?.macros, refNames: o.math?.refNames });
+      math: o.math?.katex || null, mathMacros: o.math?.macros, refNames: o.math?.refNames, document: docSettings() });
     if (inspector && r.formatted) {
       const panel = document.createElement('citation-inspector');
       for (const [k, v] of Object.entries({ 'panel-title': 'Citation details', 'panel-icon': 'none', 'access-settings': 'off', 'access-layout': 'flat', activation: 'hover', ...(o.citations.inspectorAttributes || {}) })) panel.setAttribute(k, v);
@@ -873,11 +943,14 @@ export function mountEditor(root, options = {}) {
         doneMode(false); doneText.textContent = `Bringing in ${file.name}…`; doneBar.hidden = false; doneBar.classList.add('di-busy'); announce(doneText.textContent);
         const shownAt = performance.now();
         await new Promise(r => setTimeout(r, 30));   // let the message show before the work starts
-        let markdown, notes = [], equations = 0, carried = {};
+        let markdown, notes = [], equations = 0, carried = {}, review = [], media = [], probable = [];
         try {
           if (/\.docx$/i.test(file.name)) {
             const { docxToMarkdown } = await import('./docx.js');
-            ({ markdown, notes, equations, carried = {} } = await docxToMarkdown(await file.arrayBuffer()));
+            // Its pictures are kept like uploads, named after the file so two papers' image1.png can't meet.
+            const stem = file.name.replace(/\.docx$/i, '').toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '') || 'word';
+            const mediaPath = name => `${o.publicFolder}/${stem}-${name.replace(/[^\w.-]+/g, '-')}`;
+            ({ markdown, notes, equations, carried = {}, review = [], media = [], probable = [] } = await docxToMarkdown(await file.arrayBuffer(), { mediaPath }));
           } else if (/\.(md|markdown|txt)$/i.test(file.name) || /^text\//.test(file.type)) markdown = await file.text();
           else throw new Error('The editor opens Word (.docx), Markdown, and text files.');
         } catch (e) { doneBar.classList.remove('di-busy'); doneMode(false); doneText.textContent = `${file.name} couldn't be opened: ${e.message}`; doneBar.hidden = false; announce(doneText.textContent); return; }
@@ -898,6 +971,12 @@ export function mountEditor(root, options = {}) {
         if (taken) markdown = markdown.replace(/\[\^(\d+)\]/g, (m, n) => `[^${+n + taken}]`);
         if (before && !/\n\n$/.test(before)) markdown = (/\n$/.test(before) ? '\n' : '\n\n') + markdown;
         markdown += after ? (/^\n\n/.test(after) ? '' : /^\n/.test(after) ? '\n' : '\n\n') : '\n';
+        for (const m of media) {
+          const picture = new File([m.bytes], m.path.split('/').pop(), { type: m.type });
+          F.assets[m.path] = URL.createObjectURL(picture);
+          if (!F.imageSources.some(s => s.path === m.path)) F.imageSources.push({ label: `${m.name} (from ${file.name})`, path: m.path });
+          F.onUpload?.(m.path, picture);
+        }
         replaceAs('open-file', at, end, markdown, [0, 0], { name: file.name, how });
         // The work isn't done until the preview shows it; and long enough to be seen either way (a sign that flashes for
         // a few milliseconds reads as a glitch, not as work).
@@ -906,10 +985,15 @@ export function mountEditor(root, options = {}) {
         doneBar.classList.remove('di-busy');
         const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
         const came = [equations && count(equations, 'equation'), carried.footnotes && count(carried.footnotes, 'footnote'),
-          carried.tables && count(carried.tables, 'table')].filter(Boolean);
+          carried.tables && count(carried.tables, 'table') + (carried.titles ? ` (${carried.titles} with ${carried.titles === 1 ? 'its title' : 'titles'})` : ''),
+          carried.figures && count(carried.figures, 'figure') + (carried.captions ? ` (${carried.captions} with ${carried.captions === 1 ? 'its caption' : 'captions'})` : ''),
+          carried.references && count(carried.references, 'cross-reference')].filter(Boolean);
         doneText.textContent = `${file.name} brought in${came.length ? `, with ${came.join(', ')}` : ''}.` +
-          (notes.length ? ` Not carried over: ${notes.join('; ')}.` : '') + ' Undo takes it out again.';
+          (notes.length ? ` Not carried over: ${notes.join('; ')}.` : '') + (review.length ? ` To check: ${review.join('; ')}.` : '') + ' Undo takes it out again.';
         doneBar.hidden = false; announce(doneText.textContent); checkTyped();
+        // Captions only guessed at: a person confirms each one (nothing is attached without a click).
+        captions = probable.length ? { seed: (await import('./caption-review.js')).seedFrom(probable), left: new Set() } : null;
+        if (await reviewCount()) openReview();
       });
       root.append(pick); pick.click();
     },
@@ -961,8 +1045,9 @@ export function mountEditor(root, options = {}) {
     const k = !b && !m && !r && !t && breakAt(at);
     editButton.disabled = !b && !m && !r && !t && !k;
     editButton.querySelector('.di-tb-label').textContent = b ? `Edit ${b.kind}` : m ? 'Edit equation' : r ? 'Edit reference' : t ? 'Edit table' : k ? 'Edit break' : 'Edit';
-    // With Tidy on, chips are clicked instead, so Edit shows only when the cursor is in something that isn't a chip.
-    const hide = !!source.tidyOn && editButton.disabled;
+    // With Tidy on, every block is a chip or card you click (tables and breaks included), so Edit stays hidden there;
+    // Ctrl+E still opens what the cursor is beside.
+    const hide = !!source.tidyOn;
     editButton.hidden = hide;
     if (editItem) { editItem.hidden = hide; editItem.previousElementSibling.hidden = hide; }
   }
@@ -1264,6 +1349,7 @@ export function mountEditor(root, options = {}) {
   });
   if (FILE.saveVersion === true) COMMANDS['save-version'] = () => askName({ title: 'Save a named version', action: 'Save' });
   if (FILE.versions === true) COMMANDS.versions = () => openVersions();
+  if (FILE.settings === true) COMMANDS.settings = () => openDocDialog();
   if (typeof FILE.importFile === 'function') COMMANDS.open = hostItem(FILE.importFile);
   if (typeof FILE.importCitations === 'function') COMMANDS.import = hostItem(FILE.importCitations);
   // Printing the page prints the article alone, as the preview draws it (even in Write only), with breaks honoured:
@@ -1471,9 +1557,40 @@ export function mountEditor(root, options = {}) {
   // ---------- Citations typed by hand ----------
   const typed = { count: 0, examples: [], reviewed: false, override: false, acceptedLeft: 0 };
   const importMemory = new Map();   // the writer's choices in the import review, kept while the page is open
-  doneUndo.addEventListener('click', () => { source.focus(); if (source.tidy) source.undo(); else document.execCommand && document.execCommand('undo'); doneBar.hidden = true; changed(); checkTyped(); announce('Import undone.'); });
+  doneUndo.addEventListener('click', () => {
+    const wasCaption = captionStep;
+    undoStep();
+    if (wasCaption) { changed(); reviewCount(); announce('Caption undone: it is text again.'); return; }
+    doneBar.hidden = true; changed(); checkTyped(); announce('Import undone.');
+  });
+  doneReview.addEventListener('click', () => openReview());
+  source.addEventListener('input', () => { captionStep = false; clearTimeout(reviewTimer); if (captions) reviewTimer = setTimeout(reviewCount, 400); });
   doneClose.addEventListener('click', () => { doneBar.hidden = true; source.focus(); });
   let typedTimer;
+  // ---------- Probable captions (src/editor/caption-review.js) ----------
+  let captions = null, captionStep = false, reviewTimer = null;   // captions: { seed, left } from the last Word import
+  const undoStep = () => { source.focus(); if (source.tidy) source.undo(); else document.execCommand && document.execCommand('undo'); };
+  // How many are still in the text; the bar's button says so, and goes once none are left.
+  async function reviewCount() {
+    const figure = window.DRAFT_FIGURE;
+    if (!captions || !figure) { doneReview.hidden = true; return 0; }
+    const { proposeCaptions } = await import('./caption-review.js');
+    const n = proposeCaptions(source.value, { seed: captions.seed, figure, left: captions.left }).length;
+    doneReview.textContent = `Review ${n} caption${n === 1 ? '' : 's'}`;
+    doneReview.hidden = !n;
+    return n;
+  }
+  async function openReview() {
+    if (!captions || !window.DRAFT_FIGURE) return;
+    const { openCaptionReview } = await import('./caption-review.js');
+    openCaptionReview({ el, root, figure: window.DRAFT_FIGURE, seed: captions.seed, left: captions.left, imageURL, announce,
+      getText: () => source.value,
+      replace: (a, b, t, detail) => { replaceAs('block', a, b, t, null, detail); captionStep = true; },
+      undo: () => { undoStep(); captionStep = false; },
+      focus: () => source.focus(),
+      changed: () => { reviewCount(); } });
+  }
+
   async function checkTyped() {
     if (typedPolicy === 'off') return;
     const { findHandTyped } = await import('./importer.js');
@@ -1826,7 +1943,7 @@ export function mountEditor(root, options = {}) {
      * stops listening. See docs/editor.md, "API for hosts".
      */
     on(type, fn) {
-      if (!EVENTS.includes(type)) throw new TypeError(`No '${type}' event: the editor has ${EVENTS.map(t => `'${t}'`).join(' and ')}.`);
+      if (!EVENTS.includes(type)) throw new TypeError(`No '${type}' event: the editor has ${EVENTS.slice(0, -1).map(t => `'${t}'`).join(', ')}, and '${EVENTS[EVENTS.length - 1]}'.`);
       return events.on(type, fn);
     },
     off(type, fn) { events.off(type, fn); },
@@ -1857,6 +1974,17 @@ export function mountEditor(root, options = {}) {
       const name = typeof arg === 'string' ? arg : arg?.name;
       return (await makeVersion({ text: whole(), kind: 'saved', reason: 'save', ...(name ? { name: String(name) } : {}) })).version;
     },
+    /**
+     * The article's own document settings: the front matter's `document:` key with the Details panel, else what the
+     * host passed as `document` (and the writer changed since). Setting it (a body-only host loading another entry)
+     * redraws the preview; it isn't a 'document' event.
+     */
+    get document() { const v = fields ? readDocumentSettings(frontMatter).value : hostDoc; return v === undefined ? {} : structuredClone(v); },
+    set document(v) { hostDoc = v && typeof v === 'object' ? structuredClone(v) : undefined; settingsShown(true); },
+    /** The settings the page ends up with (built-in, site, collection, and article, resolved): document.js. */
+    get documentSettings() { return docSettings(); },
+    /** Open File → Document settings… (when the editor's own dialog is on). */
+    openDocumentSettings() { if (FILE.settings === true) openDocDialog(); else if (typeof FILE.settings === 'function') hostItem(FILE.settings)(); },
     /** The versions store (the host's, or this browser's, with clear()), or null when versions are off. */
     get versions() { return vstore; },
     /** Open the Versions panel (when versions are on and the host hasn't its own Versions page). */
