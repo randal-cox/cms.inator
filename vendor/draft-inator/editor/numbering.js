@@ -10,28 +10,29 @@
 import { findMath, numberLabels, refText } from './crossref.js';
 import { findTables, numberTables, TABLE_LABEL } from './tables.js';
 import { DEFAULTS, asSettings, documentNames, sectionStarts } from './document.js';
+import { codeFinder } from './code.js';
 
-/** Code in Markdown: fenced blocks (```) and `code spans`. Nothing inside code is a block, maths, or a heading. */
+/** Code in Markdown, by CommonMark's rules (code.js): fenced blocks (``` and ~~~, of any length, closed or running to
+ * the end) and `code spans`. Nothing inside code is a block, maths, or a heading. */
+export { codeRanges, codeFinder } from './code.js';
+
+/** Code in Markdown as one pattern: kept for hosts that imported it, but it knows only ``` fences that close and
+ * single-backtick spans. Use codeRanges or codeFinder, which follow CommonMark. */
 export const CODE = /```[\s\S]*?```|`[^`\n]*`/g;
-
-/** Where code is in a text: [start, end) pairs, in order. */
-export function codeRanges(text) {
-  return [...String(text ?? '').matchAll(CODE)].map(m => [m.index, m.index + m[0].length]);
-}
-
-/** A test for "is this position inside code?" over one text (the editor's, and every finder's `inCode`). */
-export function codeFinder(text) {
-  const code = codeRanges(text);
-  return at => code.some(([x, y]) => at >= x && at < y);
-}
 
 /** The Figure block's tag, a line of its own (the same pattern as src/blocks/figure.js; a test keeps them equal). */
 export const FIGURE_PATTERN = /^\{figure ((?:[^{}\\\n]|\\.|\{(?:[^{}\\\n]|\\.|\{(?:[^{}\\\n]|\\.)*\})*\})*)\}$/m;
 
-/** The Cite block's tag for a keyword (the same pattern as src/blocks/citation.js; a test keeps them equal). */
+/**
+ * The Cite block's tag for a keyword (the same pattern as src/blocks/citation.js; a test keeps them equal). Each run of
+ * spaces is taken whole (the spaces after the keyword, then each run inside, which must be followed by more of the
+ * marker), so it runs in linear time: the older pattern let three quantifiers share one run of spaces, and "{cite "
+ * with thousands of spaces and no closing brace took seconds. It matches exactly what the older one did, groups and
+ * all (test/patterns.test.js).
+ */
 export function citePattern(keyword = 'cite') {
   const kw = /^[a-z][a-z-]*$/.test(keyword || '') ? keyword : 'cite';
-  return new RegExp('\\{\\s*' + kw + '\\s+(?!\\s*(?:endnote(?:[\\s|}])|(?:list|nocite|tags)\\s|(?:evidence|credit)(?:[\\s|}])))((?:[^{}\\\\]|\\\\.)*?)\\s*\\}');
+  return new RegExp('\\{\\s*' + kw + '\\s+(?=\\S)(?!endnote(?:[\\s|}])|(?:list|nocite|tags)\\s|(?:evidence|credit)(?:[\\s|}]))((?:[^{}\\\\\\s]|\\\\.|\\s+(?=[^\\s}]))*)\\s*\\}');
 }
 
 const LABEL_VALUE = /^[a-z][a-z0-9]*:[a-z0-9][a-z0-9_-]*$/;

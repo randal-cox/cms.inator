@@ -482,11 +482,13 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 196. **The activity log notes copies of what isn't public:** drafts, what only some readers get, and earlier versions that were open to more people.
     Reading isn't noted, and nor is a copy of what anyone can read on the site. The download page says so before anyone downloads. Only those who
     manage people see the log. It's a guess that Randal wants this: it records what people here do, so they may not.
-197. **draft.inator's newest is in** (962329a, after 0.5.0). Importing a Word file now brings its pictures too, and they're saved with the article.
+197. **draft.inator's newest is in** (4f8a2c8, after 0.5.0). Importing a Word file now brings its pictures too, and they're saved with the article.
     Where a caption is only a guess, the writer is asked.
 198. **File → Document settings… is off for now.** Most of it is about equation numbers, and pages here don't draw equations (that needs KaTeX), so
     it would promise what readers don't get. A `document:` key somebody has written is kept as it is. When equations are drawn, pages can number
     them with draft.inator's own code.
+199. **One rule for what counts as code**: draft.inator's, which follows CommonMark. Ours took a line such as "```x``` and more" for the start of a code
+    block, and missed notes after it. The rule for code within a line is written again here so that no text can make it slow; a test holds the two together.
 
 ## Still open
 

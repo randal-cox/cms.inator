@@ -12,6 +12,8 @@
 //   import { markdownExtras } from '…/src/editor/markdown-extras.js';
 //   marked.use(markdownExtras(marked));
 
+import { fenceMarks } from './code.js';
+
 const slug = s => String(s).replace(/[^\w-]/g, '-');
 
 /**
@@ -21,11 +23,10 @@ const slug = s => String(s).replace(/[^\w-]/g, '-');
  */
 export function liftFootnotes(markdown) {
   const lines = markdown.split('\n'), out = [], notes = new Map();
-  let fence = null;
+  const fenced = fenceMarks(lines);
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i], f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null; out.push(line); continue; }
-    if (f) { fence = f[1]; out.push(line); continue; }
+    const line = lines[i];
+    if (fenced[i]) { out.push(line); continue; }
     const m = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]?(.*)$/.exec(line);
     if (!m) { out.push(line); continue; }
     const text = [m[2]];

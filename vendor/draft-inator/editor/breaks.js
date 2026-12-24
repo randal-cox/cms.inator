@@ -8,7 +8,9 @@
 // On screen each is a labelled marker (a dashed rule saying "Page break"); in print the marker is hidden and only the
 // break is left. Options after a `|`, as in {cite …} and {figure …}; ones this doesn't know, and kinds it doesn't know,
 // are kept as written. Text that only mentions {break page} inside a line, and any in code, stays text.
-// Plain browser JavaScript, no dependencies; the dialog builds its elements with the editor's el() (no inline handlers).
+// Plain browser JavaScript, no dependencies but code.js (where fenced code is); the dialog builds its elements with the editor's el() (no inline handlers).
+
+import { fenceMarks } from './code.js';
 
 /** The line: up to three spaces, `{break kind}` or `{break kind | options}`, then only spaces. */
 export const BREAK = /^ {0,3}\{break[ \t]+([a-z][a-z0-9-]*)[ \t]*(\|[^{}\n]*)?\}[ \t]*$/;
@@ -55,7 +57,7 @@ export function parseBreak(kind, text = '') {
 }
 
 /**
- * The breaks in Markdown, outside fenced code (``` and ~~~) and outside inline code.
+ * The breaks in Markdown, outside fenced code (``` and ~~~, by CommonMark's rules: code.js) and outside inline code.
  * @param {string} text
  * @param {(at: number) => boolean} [inCode]  Another test for code (the editor's), checked as well.
  * @returns {Array<{ kind: 'break', type: string, start: number, end: number, raw: string, options: Array,
@@ -64,12 +66,10 @@ export function parseBreak(kind, text = '') {
  */
 export function findBreaks(text, inCode = () => false) {
   const found = [];
-  let at = 0, fence = null;
-  for (const line of String(text).split('\n')) {
-    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
-    if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !line.slice(f[0].length).trim()) fence = null; }
-    else if (f) fence = f[1];
-    else {
+  const lines = String(text).split('\n'), fenced = fenceMarks(lines);
+  let at = 0;
+  for (const [i, line] of lines.entries()) {
+    if (!fenced[i]) {
       const m = BREAK.exec(line);
       if (m && !inCode(at)) {
         const b = parseBreak(m[1], m[2] || '');

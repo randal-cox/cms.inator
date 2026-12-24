@@ -29,7 +29,7 @@ import { resolveVersions, createBrowserVersions, autoVersions, versionSender, tr
 import { createVersionsPanel } from './versions-panel.js';
 import { asSettings, describeDocument, siteLayers, readDocumentSettings, writeDocumentSettings, documentChanges, documentNames, captionSeparator } from './document.js';
 import { openDocumentSettings } from './document-dialog.js';
-import { CODE, codeFinder, numberDocument } from './numbering.js';
+import { codeFinder, codeRanges, numberDocument } from './numbering.js';
 
 const LAYOUTS = [
   { id: 'split', label: 'Side by side' },
@@ -76,7 +76,9 @@ function enabledBlocks(allowed) {
  * @returns {'markdown' | 'html'}
  */
 export function bodyKind(body) {
-  const text = body.replace(CODE, '').trim();
+  let text = '', at = 0;
+  for (const [a, z] of codeRanges(body)) { text += body.slice(at, a); at = z; }
+  text = (text + body.slice(at)).trim();
   if (!text) return 'markdown';
   const inTags = (text.match(/<(p|div|ul|ol|li|section|table|h[1-6]|blockquote|figure)\b[^>]*>[\s\S]*?<\/\1>/gi) || []).join('').length;
   return inTags / text.length > 0.5 ? 'html' : 'markdown';

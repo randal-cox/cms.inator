@@ -10,7 +10,10 @@
 //
 // The table inside stays readable in any Markdown tool; the wrapper is a marker like a figure's. Pure functions here:
 // read and write a table, read and write the wrapper, find the table the cursor is in, and turn a paste from a
-// spreadsheet into rows. Options the editor doesn't know are kept as written. Plain JavaScript, no dependencies.
+// spreadsheet into rows. Options the editor doesn't know are kept as written. Plain JavaScript, no dependencies but
+// code.js (where fenced code is).
+
+import { fenceMarks } from './code.js';
 
 export const TABLE_LABEL = /^tab:[a-z0-9][a-z0-9_-]*$/;
 export const TABLE_STYLES = ['', 'compact', 'striped', 'plain'];
@@ -32,7 +35,9 @@ export function splitRow(line) {
   return cells;
 }
 
-const DELIM = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/;
+// A delimiter row. Each run of spaces belongs to one quantifier, so a long line can't make it backtrack (the older
+// /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/, which matches the same lines: test/patterns.test.js).
+export const DELIM = /^\s*(?:\|\s*)?:?-+:?\s*(\|\s*:?-+:?\s*)*(?:\|\s*)?$/;
 const alignOf = c => (/^:-+:$/.test(c) ? 'center' : /^-+:$/.test(c) ? 'right' : /^:-+$/.test(c) ? 'left' : '');
 
 /**
@@ -118,9 +123,13 @@ const unquote = v => (/^"(.*)"$/s.test(v) ? v.slice(1, -1).replace(/\\(.)/g, '$1
 const quote = v => '"' + String(v).replace(/["\\]/g, '\\$&') + '"';
 const KNOWN = ['label', 'title', 'caption', 'style'];
 
+// The opening line. (?=\S) keeps the spaces after "table" out of the options, so they aren't shared with (.*) (the
+// older /^\{table(?:\s+(.*))?\}\s*$/ matches the same lines and groups: test/patterns.test.js).
+export const TABLE_OPEN = /^\{table(?:\s+(?=\S)(.*))?\}\s*$/;
+
 /** `{table …}` options: { label, title, caption, style, extra: ['other:option', …] } (extra kept as written). */
 export function parseTableOptions(line) {
-  const m = /^\{table(?:\s+(.*))?\}\s*$/.exec(line.trim());
+  const m = TABLE_OPEN.exec(line.trim());
   if (!m) return null;
   const o = { label: '', title: '', caption: '', style: '', extra: [] };
   for (const part of splitOptions(m[1] || '')) {
@@ -151,11 +160,9 @@ export function findTables(text) {
   const out = [], lines = text.split('\n'), starts = [];
   let at = 0; for (const l of lines) { starts.push(at); at += l.length + 1; }
   const endOf = i => starts[i] + lines[i].length;
-  let fence = null;
+  const fenced = fenceMarks(lines);
   for (let i = 0; i < lines.length; i++) {
-    const f = /^ {0,3}(`{3,}|~{3,})/.exec(lines[i]);
-    if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = null; continue; }
-    if (f) { fence = f[1]; continue; }
+    if (fenced[i]) continue;
     const opts = parseTableOptions(lines[i]);
     if (opts) {
       let j = i + 1; while (j < lines.length && !/^\s*\{\/table\}\s*$/.test(lines[j])) j++;

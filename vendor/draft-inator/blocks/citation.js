@@ -249,8 +249,9 @@
     // Directives are not citations of a work; leave them alone. Matches citation.inator 0.2.0's own test exactly
     // ({cite endnote}, {cite endnote | …}, {cite list …}, {cite nocite …}, {cite evidence},
     // {cite credit}), so a work whose id merely starts with one of those words (list-2001) still opens.
-    // Space or line breaks may come before and after the keyword ({\n  cite\n  bell-1992-ritual\n}).
-    pattern: new RegExp('\\{\\s*' + KEYWORD + '\\s+(?!\\s*(?:endnote(?:[\\s|}])|(?:list|nocite|tags)\\s|(?:evidence|credit)(?:[\\s|}])))((?:[^{}\\\\]|\\\\.)*?)\\s*\\}'),
+    // Space or line breaks may come before and after the keyword ({\n  cite\n  bell-1992-ritual\n}). Each run of spaces
+    // is taken whole, so it runs in linear time on any text (src/editor/numbering.js, citePattern).
+    pattern: new RegExp('\\{\\s*' + KEYWORD + '\\s+(?=\\S)(?!endnote(?:[\\s|}])|(?:list|nocite|tags)\\s|(?:evidence|credit)(?:[\\s|}]))((?:[^{}\\\\\\s]|\\\\.|\\s+(?=[^\\s}]))*)\\s*\\}'),
     fromBlock: function (match) { return { items: parse(match[1]), layout: layoutOf(match[0], match[1]) }; },
     toBlock: function (data) { return build(data.items, null, data.layout); },
     // Options that may belong to the work an item cites rather than to the citation: when the work is changed in

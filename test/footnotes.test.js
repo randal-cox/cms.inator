@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { findUnfinished } from '../src/content/check.js';
 import { readEntry } from '../src/content/entries.js';
-import { readNotes, withNotes, wordsOf } from '../src/content/footnotes.js';
+import { prose, readNotes, usesIn, withNotes, wordsOf } from '../src/content/footnotes.js';
 import { findLeaks } from '../src/content/leaks.js';
 import { buildSite } from '../src/site/build.js';
 import { readSite } from '../tools/read-site.js';
+import { codeRanges } from '../vendor/draft-inator/editor/code.js';
 import { options } from '../demo/site/cms/host.js';
 
 const s = readSite('demo'), of = s.site.collection('articles');
@@ -71,5 +72,13 @@ test('what a writer is told about footnotes', () => {
 test('reading notes: longer ones whole, and notes that name each other', () => {
   assert.deepEqual([...readNotes('A[^1].\n\n[^1]: One[^2].\n\n    More.\n[^2]: Two[^1].\n').used], [['1', 'One[^2].\n\nMore.'], ['2', 'Two[^1].']]);
   assert.equal(withNotes('A[^1].', new Map([['1', 'One.\n\nMore.'], ['2', 'No.']])), 'A[^1].\n\n[^1]: One.\n\n    More.\n'); assert.equal(wordsOf('Plain.'), 'Plain.');
-  assert.equal(fs.readFileSync('demo/site/cms/markdown-extras.js', 'utf8'), fs.readFileSync('vendor/draft-inator/editor/markdown-extras.js', 'utf8'), 'the demo\'s copy is draft.inator\'s');
+  for (const f of ['markdown-extras.js', 'code.js']) assert.equal(fs.readFileSync(`demo/site/cms/${f}`, 'utf8'), fs.readFileSync(`vendor/draft-inator/editor/${f}`, 'utf8'), `the demo's ${f} is draft.inator's`);
+});
+
+test('code is found by the editor\'s own rules, and quickly', () => {
+  const like = text => { let out = '', at = 0; for (const [a, z] of codeRanges(text)) { out += text.slice(at, a) + ' '; at = z; } return out + text.slice(at); };
+  const bits = ['```', '~~~', '`', '``', '````', ' ', '\n', '\n\n', '[^1]', 'a', '> ', '- ', '    ', '\\']; let seed = 7; const pick = n => (seed = (seed * 48271) % 2147483647) % n;
+  for (let i = 0; i < 20000; i++) { const text = Array.from({ length: 1 + pick(10) }, () => bits[pick(bits.length)]).join(''); assert.equal(prose(text), like(text), JSON.stringify(text)); }
+  assert.deepEqual(usesIn('```not a block``` and [^1]\n\n[^2]'), ['1', '2']); assert.deepEqual(usesIn('> ```\n> [^1]\n\n[^2]'), ['2']); assert.deepEqual(usesIn('\\`[^1]`'), ['1']);
+  const at = performance.now(); prose('\\``a'.repeat(50000)); assert.ok(performance.now() - at < 400);
 });

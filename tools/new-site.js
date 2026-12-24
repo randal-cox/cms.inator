@@ -58,7 +58,7 @@ cms build .cms-inator/public --server .cms-inator/site.js --static site --render
 cms leaks .cms-inator/public
 `,
     'site/cms/host.js': change('site/cms/host.js', ['// What the demo site tells the entry editor', '// What this site tells the entry editor']),
-    'site/cms/markdown-extras.js': demo('site/cms/markdown-extras.js'), 'site/cms/marked/marked.esm.js': demo('site/cms/marked/marked.esm.js'), 'site/cms/marked/LICENSE.md': demo('site/cms/marked/LICENSE.md'),
+    'site/cms/markdown-extras.js': demo('site/cms/markdown-extras.js'), 'site/cms/code.js': demo('site/cms/code.js'), 'site/cms/marked/marked.esm.js': demo('site/cms/marked/marked.esm.js'), 'site/cms/marked/LICENSE.md': demo('site/cms/marked/LICENSE.md'),
     'site/cms/work-list.js': '// The works writers here can cite, such as:\n//   { id: \'marsh-1987-tides\', note: \'Marsh 1987\', title: \'Tides and Timekeeping\', year: 1987, reference: \'Marsh, Edda (1987). Tides and Timekeeping. Slack Water Press.\' },\nexport const works = [\n];\n',
     'README.md': `# ${title.replace(/[\\`*_[\]<>#]/g, '\\$&')}
 

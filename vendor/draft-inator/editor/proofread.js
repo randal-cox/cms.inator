@@ -17,8 +17,8 @@
 
 import { findMath } from './crossref.js';
 import { splitFrontMatter } from './frontmatter.js';
+import { codeFinder, fenceMarks } from './code.js';
 
-const FENCE = /^[ \t]{0,3}(`{3,}|~{3,})/;
 const HEADING = /^[ \t]{0,3}(#{1,6})(?:[ \t]+|$)/;
 const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$)(?:\[[ xX]\][ \t]+)?/;
 const QUOTE = /^(?:[ \t]{0,3}>[ \t]?)+/;
@@ -58,8 +58,7 @@ const isTagLine = line => { const t = line.trim(); return t[0] === '{' && tagEnd
  */
 export function proseBlocks(text, { chips = [] } = {}) {
   const offset = splitFrontMatter(text).frontMatter.length;
-  const code = [...text.matchAll(/```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`/g)].map(m => [m.index, m.index + m[0].length]);
-  const inCode = at => code.some(([x, y]) => at >= x && at < y);
+  const inCode = codeFinder(text);
   const maths = findMath(text, inCode);
   const lines = [];
   for (let at = offset; at <= text.length;) {
@@ -68,19 +67,19 @@ export function proseBlocks(text, { chips = [] } = {}) {
     at = end + 1;
   }
   const blocks = [];
-  let cur = null, fence = null, skipTo = -1, html = false, inList = false;
+  let cur = null, skipTo = -1, html = false, inList = false;
   const close = () => { if (cur && cur.end > cur.start) blocks.push(cur); cur = null; };
   const trimEnd = (line, from) => { let e = line.end; while (e > from && /[ \t\r]/.test(text[e - 1])) e--; return e; };
-  for (const line of lines) {
+  const fenced = fenceMarks(lines.map(l => l.text));
+  for (const [i, line] of lines.entries()) {
     if (line.start < skipTo) continue;
     const L = line.text;
-    if (fence) { const f = FENCE.exec(L.replace(QUOTE, '')); if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !L.replace(QUOTE, '').trim().slice(f[1].length)) fence = null; continue; }
+    if (fenced[i] === 'open') { close(); continue; }
+    if (fenced[i]) continue;
     if (!L.trim()) { close(); html = false; continue; }
     if (html) continue;
     const q = QUOTE.exec(L), qlen = q ? q[0].length : 0, rest = L.slice(qlen);
     if (!rest.trim()) { close(); continue; }   // a quote's blank line
-    const f = FENCE.exec(rest);
-    if (f) { close(); fence = f[1]; continue; }
     if (q && cur && !cur.quote) close();   // a quote starts a new block
     const lead = rest.length - rest.trimStart().length, first = line.start + qlen + lead;
     const display = rest.trimStart().startsWith('$$') && maths.find(m => m.display && m.start === first);
