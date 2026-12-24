@@ -80,3 +80,12 @@ test('no HTML makes it slow', () => {
   for (const u of ['<b>', '<', '<a', '<!--', '<p', '&', '<div>', '<li>', '<b>x</i>', '<script>', '<a href="', '[caption]', '</b>', '\n\n', '<em> ', '<table><tr>', '*', '<b></b>', '<b><i></b>', '<img>', ' <br>']) { const h = u.repeat(150000 / u.length | 0), at = performance.now(); htmlToMarkdown(h, { paragraphs: true }); const ms = performance.now() - at; assert.ok(ms < 2500, `${u}: ${Math.round(ms)} ms`); }
   for (const u of ['[caption]', '[caption ', '[gallery]', '[abc]', '[embed]x', '[']) { const from = readExport(wxr(item({ html: u.repeat(150000 / u.length | 0) }))), at = performance.now(); planImport(from, { taken: () => false, addressOf: (k, s) => `/${k}/${s}/` }); const ms = performance.now() - at; assert.ok(ms < 2500, `${u}: ${Math.round(ms)} ms`); }
 });
+
+test('a line break in code is a line\'s end', () => {
+  assert.match(htmlToMarkdown('<pre>one<br>two<br/>  three</pre>').text ?? htmlToMarkdown('<pre>one<br>two<br/>  three</pre>'), /```\none\ntwo\n  three\n```/);
+});
+
+test('a post to come with no day it comes stays off, and a reused block is told of', async t => {
+  const { go } = make(t), { said } = await go(wxr(item({ slug: 'soon', status: 'future', date: '0000-00-00 00:00:00' }), item({ slug: 'later', status: 'future', date: '2099-01-02 10:00:00' }), item({ slug: 'pattern', html: '<!-- wp:paragraph --><p>Hi.</p><!-- /wp:paragraph --><!-- wp:block {"ref":12} /-->' })), '--write');
+  assert.match(said, /1 scheduled with no date/); assert.match(said, /articles\/pattern: a reused block/); assert.match(said, /2 articles/);
+});

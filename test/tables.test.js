@@ -16,14 +16,14 @@ const table = (options, cell = '1') => `{table ${options}}\n| A | B |\n| --- | -
 test('a title and number go above, a caption under, and a mention links to it', () => {
   const page = prose(`See {ref tab:tides}, then {ref fig:mask}.\n\n${table('title:"First"')}\n\n${table('label:tab:tides | title:"High *water*" | caption:"In metres {cite pell-1990 | cue:"Pell 1990"}." | style:compact')}\n\n{figure /uploads/x.jpg | alt:"x" | label:fig:mask}`);
   assert.match(page, /<a class="ref-to" href="#tab-tides">Table 2<\/a>, then <a class="ref-to" href="#fig-mask">Figure 1<\/a>/);
-  assert.match(page, /<figure class="table"><figcaption><strong>Table 1\.<\/strong> First<\/figcaption>\s*<table>/);
-  assert.match(page, /<figure class="table style-compact" id="tab-tides"><figcaption><strong>Table 2\.<\/strong> High <em>water<\/em><\/figcaption>[\s\S]*?<\/table>\s*<p class="under">In metres \(<a class="cite"/);
+  assert.match(page, /<figure class="table"><figcaption><strong>Table 1\.<\/strong> First<\/figcaption>\s*<div class="scroll" [^>]*><table>/);
+  assert.match(page, /<figure class="table style-compact" id="tab-tides"><figcaption><strong>Table 2\.<\/strong> High <em>water<\/em><\/figcaption>[\s\S]*?<\/table><\/div>\s*<p class="under">In metres \(<a class="cite"/);
   assert.match(page, /id="fig-mask">[\s\S]*<strong>Figure 1\.<\/strong>/); assert.doesNotMatch(page, /\{table|\{\/table|\{ref/);
 });
 
 test('one with only a caption has no number, and a bare table is as it was', () => {
   const page = prose(`${table('caption:"Just so."')}\n\n| C | D |\n| - | - |\n| 3 | 4 |\n\n${table('title:"Numbered"')}`);
-  assert.match(page, /<figure class="table">\s*<table>/); assert.match(page, /Table 1\.<\/strong> Numbered/); assert.equal((page.match(/<figure/g) ?? []).length, 2); assert.equal((page.match(/<table>/g) ?? []).length, 3);
+  assert.match(page, /<figure class="table">\s*<div class="scroll" [^>]*><table>/); assert.match(page, /Table 1\.<\/strong> Numbered/); assert.equal((page.match(/<figure/g) ?? []).length, 2); assert.equal((page.match(/<table>/g) ?? []).length, 3);
 });
 
 test('nothing in a table\'s own lines gets out as HTML', () => {

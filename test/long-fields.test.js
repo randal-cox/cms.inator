@@ -52,7 +52,7 @@ test('on their page it\'s formatted, and in lists it\'s plain words', () => {
   const { files, problems, leaks } = built('Ben *counts* [geese](/articles/the-long-listen/ "x").[^1]\n\n<script>alert(1)</script>\n\n[^1]: By eye.\n\n' + 'Word after word. '.repeat(40)); assert.deepEqual(problems, []);
   const page = files.get('/people/ben/index.html'), list = files.get('/people/index.html');
   assert.match(page, /<em>counts<\/em>/); assert.match(page, /<li id="fn:1">/); assert.ok(!page.includes('<script>alert')); assert.match(page, /<meta name="description" content="Ben counts geese\.[^"]{100,240}…"/);
-  assert.match(list, /<p>Ben counts geese\.[^<]*…<\/p>/); assert.match(files.get('/search.json'), /By eye/); assert.deepEqual(leaks, []);
+  assert.match(list, /<p dir="auto">Ben counts geese\.[^<]*…<\/p>/); assert.match(files.get('/search.json'), /By eye/); assert.deepEqual(leaks, []);
 });
 
 test('a restricted person\'s bio stays behind their gate, and one that can\'t be drawn is named', () => {
