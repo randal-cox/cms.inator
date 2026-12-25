@@ -12,6 +12,7 @@
      dates: published                 the field with the day an entry is to appear. Left out: published
      dates: { plants: planted }       or one for each collection that has its own; the rest use published. false: no field is
      show: { plants: [bed, planted] } the fields a page of a kind of the site's own shows, in order. Left out: none of them
+     events: { concerts: date }       kinds that are events, and the field with their day: listed as coming up, then past. They're on the site at once
      style: /site.css                 the site's own stylesheet, added after ours to change how pages look
      addresses:                       where the build puts an entry's page, to check it's behind the right gate
        essays: "/essays/{slug}/"
@@ -23,10 +24,10 @@
        people: { ada: "@ada" }
 
    No file or network access here; runs anywhere. */
-import { KEPT, WIDGETS } from './fields.js';
+import { KEPT, WIDGETS, misspelt } from './fields.js';
 import { PERMISSIONS } from './groups.js';
 
-const KEYS = ['config', 'groups', 'people', 'articles', 'tags', 'dates', 'show', 'style', 'addresses', 'needs', 'github'];
+const KEYS = ['config', 'groups', 'people', 'articles', 'tags', 'dates', 'show', 'events', 'style', 'addresses', 'needs', 'github'];
 const FORMATS = { 'yaml-frontmatter': 'page', frontmatter: 'page', yaml: 'data', yml: 'data' };
 const EXTENSION = { page: 'md', data: 'yml' };
 
@@ -75,6 +76,12 @@ export function createSite(cms, config) {
   else if (each) for (const [n, f] of Object.entries(cms.dates)) { const c = collection(n); if (!c) say(`cms.yml: "dates" names "${n}", which isn't a collection.`); else if (f !== false && !has(c, f)) say(`cms.yml: "dates" says "${f}" for "${n}", which it doesn't have as a field.`); }
   else if (cms.dates !== undefined && !collections.some(c => has(c, named))) say(`cms.yml: "dates" names "${named}", which no collection has as a field.`);
   const datesOf = c => (each ? cms.dates[c.name] || 'published' : has(c, named) ? named : has(c, 'published') ? 'published' : named);
+  for (const [n, f] of Object.entries(cms.events ?? {})) {
+    const c = collection(n), at = c?.fields.find(x => x.name === f); if (!c) { say(`cms.yml: "events" names "${n}", which isn't a collection.`); continue; }
+    if (!at || !['date', 'datetime'].includes(at.widget)) { say(`cms.yml: "events" says "${f}" for "${n}", which isn't one of its fields with a date.`); continue; }
+    if (f === datesOf(c)) say(`cms.yml: "${f}" can't be both when a "${n}" entry happens and when it's put on the site. Take it out of "dates", or name another field.`);
+    c.event = f;
+  }
   if (cms.style != null && !/^\/(?!\/)[\w./-]+\.css$/.test(cms.style)) say('cms.yml: "style" is the address of a stylesheet on this site, such as /site.css.');
   for (const [n, list] of Object.entries(cms.show ?? {})) {
     const c = collection(n); if (!c) { say(`cms.yml: "show" names "${n}", which isn't a collection.`); continue; }
@@ -93,7 +100,12 @@ export function createSite(cms, config) {
   }
   // Not a mistake, since a date can mean anything. But a date someone takes for the day of publishing, and we don't, holds nothing back.
   const day = (c, f) => `{ ${collections.filter(x => x !== c && has(x, x.dates) && x.dates !== 'published').map(x => `${x.name}: ${x.dates}, `).join('')}${c.name}: ${f} }`;
-  const advice = collections.filter(c => c.kind === 'page' && !has(c, c.dates) && !(each && cms.dates[c.name] === false)).flatMap(c => c.fields.filter(f => ['date', 'datetime'].includes(f.widget)).map(f => `${c.label} have a date, "${f.name}", that doesn't hold anything back: an entry dated later is still on the site now. If it's the day to publish, put this in cms.yml: dates: ${day(c, f.name)}. If it isn't, put this: dates: ${day(c, 'false')}`));
+  const advice = collections.filter(c => c.kind === 'page' && !has(c, c.dates) && !c.event && !(each && cms.dates[c.name] === false)).flatMap(c => c.fields.filter(f => ['date', 'datetime'].includes(f.widget)).map(f => `${c.label} have a date, "${f.name}", that doesn't hold anything back: an entry dated later is still on the site now. If it's the day to publish, put this in cms.yml: dates: ${day(c, f.name)}. If it's when something happens, put this: events: { ${c.name}: ${f.name} }. If it's neither, put this: dates: ${day(c, 'false')}`));
+  for (const c of config.collections ?? []) if (c?.name && collection(c.name)) { const at = collection(c.name).label; advice.push(...misspelt(c, 'collection').map(m => `${at}: ${m}`)); for (const f of c.fields ?? []) if (f && typeof f === 'object') advice.push(...misspelt(f, 'field').map(m => `${at}, the field "${f.name}": ${m}`)); }
+  for (const c of collections) for (const f of c.fields) {
+    if (f?.widget === 'relation' && !(config.collections ?? []).some(x => x?.name === f.collection)) advice.push(`${c.label}, the field "${f.name}": there's no collection called "${f.collection}". There's ${collections.map(x => x.name).join(', ')}.`);
+    if (f?.widget === 'select' && !(Array.isArray(f.options) && f.options.length)) advice.push(`${c.label}, the field "${f.name}": it has no options to choose from.`);
+  }
   for (const c of collections) for (const f of c.fields) if (f?.widget && ![...WIDGETS, ...KEPT].includes(f.widget)) advice.push(`${c.label}: the field "${f.name}" has the widget "${f.widget}", which the form doesn't know, so it can't be edited there. It knows ${WIDGETS.filter(w => w !== 'hidden').join(', ')}.`);
   if (!collections.some(c => c.part === 'articles')) { const c = collections.find(c => c.kind === 'page' && !c.part && !['pages', 'series'].includes(c.name)); advice.push(`No collection is the site's main writing, so the front page and the feed have nothing in them. Say which is, in cms.yml: articles: ${c?.name ?? 'its-name'}`); }
   // Where pictures are kept, and the address they're served from: Sveltia's own two settings.

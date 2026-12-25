@@ -609,6 +609,11 @@ questions 6 to 8 were answered by recommendation on 23 Dec 2026 and are listed h
 257. **Fields left empty, choices that aren't in the list, and names of entries that aren't there are pointed out,** by `check` and on the To fix page. They
     don't fail the check or stop a save: a draft may be unfinished, and a choice may have been taken off the list since.
 258. **A site can add a stylesheet of its own,** named by `style` in `cms.yml`, after ours. Nothing but the pages readers see uses it, so it can't break the CMS.
+259. **`events` in `cms.yml` names the field with an event's day.** Its list says what's coming up and what's past, and the front page has the next three. An
+    event is past the day after, counted in UTC, and the site asks for a build then.
+260. **A new kind of entry with no `authors` can be written only by people who edit others' work.** That rule was there already. `check` now says so, rather
+    than the rule being loosened. It also says when nobody who manages people can open a private area, which may be meant.
+261. **A new site has no menu written out,** so its lists, and any kinds added later, are in it by themselves.
 
 ## Still open
 

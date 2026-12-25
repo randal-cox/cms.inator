@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { wrongFields } from '../src/content/fields.js';
+import { pictureLinks } from '../src/content/pictures.js';
 import { accessFile, versionsOf } from '../src/content/access.js';
 import { codeowners } from '../src/content/codeowners.js';
 import { findLeaks, isText, unread } from '../src/content/leaks.js';
@@ -17,6 +18,7 @@ import { checkGates, checklist } from './gates.js';
 import { askWithGh, checkRules, readRules } from './github-rules.js';
 import { visibilityOf } from '../src/content/entries.js';
 import { parseYaml } from '../src/content/yaml-tree.js';
+import { kindOf } from '../src/content/menu.js';
 import { buildSite } from '../src/site/build.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -86,8 +88,8 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       const at = Number(port ?? (process.env.PORT || 4330)), keep = args.includes('--keep'); if (!Number.isInteger(at) || at < 1 || at > 65535) throw new Error('--port is a number, such as 4331.');
       return simulator().then(({ startSite }) => startSite(root, { origin: `http://localhost:${at}`, keep, log, ...(extra && { statics: extra }), ...(renderer && { render: renderer }) })).then(site => { listen(site, { port: at, open: !args.includes('--no-open'), busy: `Port ${at} is in use. Try --port ${at + 1}.`, say: url => log(`✓ The site:  ${url}\n  Its CMS:   ${url}cms/\n\nSign in as any of these. The code is at ${url}sim/mail\n${site.who.map(([email, label]) => `  ${email}  ${label}`).join('\n')}\n\n${keep ? 'What you publish is written to this site\'s files. Drafts, people, and roles given here are gone when you stop.' : 'Nothing done here is kept. To have what you publish written to this site\'s files, add --keep.'}\nFiles you change yourself are read when it starts, so start it again to see them. Press Ctrl+C to stop.`) }); return 0; }).catch(e => finish([e.message]));
     }
-    if (command === 'ready') return finish([...(readSite(root).site.repository.owner === 'example' ? ['The CMS config\'s backend still has an example repository. Put the site\'s own there, as owner/name.'] : []), ...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
-    const { site, groups, entries, skipped } = readSite(root), whole = () => entries.map(e => ({ ...e, text: fs.readFileSync(path.join(root, e.path), 'utf8') }));
+    if (command === 'ready') return finish([...(readSite(root).site.repository.owner === 'example' ? ['admin/config.yml: the repository is still an example. Put the site\'s own there, as owner/name.'] : []), ...['wrangler.json', 'wrangler.toml'].filter(f => fs.existsSync(path.join(root, f))).map(f => `${f} is here as well as wrangler.jsonc, and might be used instead of it. Keep one.`), ...checkSettings(fs.readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8'), { origin })], 'wrangler.jsonc is filled in, and keeps the private areas private.');
+    const { site, groups, entries, skipped, strays } = readSite(root), whole = () => entries.map(e => ({ ...e, text: fs.readFileSync(path.join(root, e.path), 'utf8') }));
     if (command === 'import-wordpress') {
       if (!folder) throw new Error('Say which file WordPress exported.');
       return importWordpress({ root, site, groups, entries, file: path.resolve(folder), uploads: uploads && path.resolve(uploads), drafts: args.includes('--drafts'), write }).then(({ lines, moved }) => {
@@ -165,7 +167,12 @@ export function run(argv, { log = console.log, ask = askWithGh, get = fetch } = 
       for (const f of ['authors', 'editors']) if (e.entry.unreadable.includes(f)) problems.push(`${e.path}: can't read "${f}".`);
       for (const x of [].concat(e.entry.values.editors ?? [])) if (!people.has(String(x)) && !groups.get(String(x))) problems.push(`${e.path}: "editors" names "${x}", who isn't a person or a group here.`);
     }
-    site.advice.forEach(a => log('• ' + a));
+    if (site.style && !fs.existsSync(path.join(root, extra ?? 'site', site.style))) problems.push(`cms.yml: "style" says ${site.style}, but there's no ${extra ?? 'site'}${site.style}.`);
+    [...site.advice, ...strays].forEach(a => log('• ' + a));
+    const chief = groups.list.filter(g => groups.permissions([g.id]).includes('manage-people'));
+    for (const g of groups.list) if (g.gate && !chief.some(a => groups.mayRead(g.gate, [a.id]))) log(`• Nobody who manages people can open ${g.gate}, or see what's in it. If they should, add "${g.id}" to what ${chief[0]?.label} includes.`);
+    for (const x of site.collections) if (kindOf(x, site.collections).startsWith('+') && x.address && x.create && !x.needs && !x.fields.some(f => ['authors', 'author', 'editors'].includes(f.name))) log(`• ${x.label} have no "authors" field, so only people who may edit others' work can write them. To let writers, add one.`);
+    if (site.media) for (const e of entries) for (const [, f] of fs.readFileSync(path.join(root, e.path), 'utf8').matchAll(pictureLinks(site.media.address))) { let own = f; try { own = decodeURI(f); } catch { /* as written */ } if (![f, own].some(x => fs.existsSync(path.join(root, site.media.folder, x)))) log(`• ${e.path}: ${site.media.address}/${own} isn't there. It would be ${site.media.folder}/${own}.`); }
     const there = new Set(entries.map(e => `${e.collection.name}/${e.slug}`)), odd = entries.filter(e => !e.entry.values.trashed).flatMap(e => wrongFields({ ...e, has: (c, slug) => there.has(`${c}/${slug}`) }).map(w => `${e.path}: ${w}`));
     odd.slice(0, 20).forEach(o => log('• ' + o)); if (odd.length > 20) log(`• And ${odd.length - 20} more like these.`);
     // What a build would leave out. The pages themselves aren't made, so this needs no renderer.

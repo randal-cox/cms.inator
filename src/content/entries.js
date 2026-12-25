@@ -47,7 +47,7 @@ const names = v => [].concat(v ?? []).map(String);
 /** { kind: 'public' | 'unlisted' | 'groups', groups }. Anything unclear gives groups: [], which nobody is in. */
 export function visibilityOf(entry) {
   const v = entry.values.visibility;
-  if (entry.unreadable.includes('visibility')) return { kind: 'groups', groups: [], problem: entry.stray ? `can't be told for sure, because of the line: ${entry.stray.slice(0, 80)}` : 'can\'t be read' };
+  if (entry.unreadable.includes('visibility')) return { kind: 'groups', groups: [], problem: entry.stray ? `can't be told for sure, because of the line: ${entry.stray.slice(0, 80)}${entry.stray.includes(':') ? '' : ' (it has no colon after the field\'s name)'}` : 'can\'t be read' };
   if (v == null || v === 'public') return { kind: 'public', groups: [] };
   if (v === 'unlisted') return { kind: 'unlisted', groups: [] };
   const groups = names(v);

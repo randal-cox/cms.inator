@@ -22,7 +22,7 @@ test('a new site passes every check, and builds with nothing left of the demo', 
   const { root, call, said, at } = make(t), on = (...a) => call(...a, '--root', root);
   assert.equal(on('check'), 0, said.join('\n')); assert.equal(on('access', '--write'), 0);
   assert.equal(on('codeowners', '--write'), 1); assert.match(said.at(-1), /github\.owners/);
-  assert.equal(on('ready'), 1); assert.match(said.join('\n'), /example repository/);
+  assert.equal(on('ready'), 1); assert.match(said.join('\n'), /repository is still an example/);
   assert.equal(await on('build', at('.cms-inator/public'), '--server', at('.cms-inator/site.js'), '--static', 'site', '--render', 'site/cms/host.js', '--origin', 'https://notes.press'), 0, said.join('\n'));
   assert.equal(on('leaks', at('.cms-inator/public')), 0, said.join('\n'));
   // The CMS's own files are passed over only while they're exactly ours.

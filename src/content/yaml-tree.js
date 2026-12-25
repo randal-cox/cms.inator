@@ -107,7 +107,7 @@ export function parseYaml(text) {
       }
       i++; out.push(inline(inner, row.n, indent));
     }
-    if (peek() && peek().indent > indent) fail(peek().n, 'indented further than expected.');
+    if (peek() && peek().indent > indent) fail(peek().n, 'it doesn\'t line up with the lines above it. Give it the same number of spaces in front.');
     return out;
   }
   function map(indent) {
@@ -122,7 +122,7 @@ export function parseYaml(text) {
       else value = null;
       set(out, keyText(m[1]), value, row.n);
     }
-    if (peek() && peek().indent > indent) fail(peek().n, 'indented further than expected.');
+    if (peek() && peek().indent > indent) fail(peek().n, 'it doesn\'t line up with the lines above it. Give it the same number of spaces in front.');
     return out;
   }
 

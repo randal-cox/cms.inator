@@ -35,10 +35,10 @@ export function newSite({ title, by, repo = null, ours }) {
     '.gitignore': '# .cms-inator holds restricted articles, and .dev.vars holds keys. Never commit either.\n.cms-inator/\n.dev.vars*\n.env*\n.wrangler/\nnode_modules/\n.DS_Store\n',
     ...Object.fromEntries(['contributors', 'curators', 'members', 'writers'].map(g => [`content/groups/${g}.yml`, demo(`content/groups/${g}.yml`)])),
     'content/groups/admins.yml': change('content/groups/admins.yml', ['[curators, studio]', '[curators]']),
-    'content/settings/site.yml': `title: ${quote(title)}\ntagline: ${quote('A new site')}\ndescription: ${quote(`${title}, a new site.`)}\nmenu: [/articles/, /tags/, /people/, /about/]\nfooter: ${quote(`${title}, by ${by}`)}\n`,
+    'content/settings/site.yml': `title: ${quote(title)}\ntagline: ${quote('A new site')}\ndescription: ${quote(`${title}, a new site.`)}\nfooter: ${quote(`${title}, by ${by}`)}\n`,
     [`content/people/${person}.yml`]: `name: ${quote(by)}\nrole: Editor\n`,
     'content/tags/news.md': '---\ntitle: News\nsummary: What\'s new here.\n---\n',
-    'content/pages/about.md': `---\ntitle: ${quote(`About ${title}`)}\n---\n\nSay here who you are, and what the site is for.\n`,
+    'content/pages/about.md': `---\ntitle: ${quote(`About ${title}`)}\nmenu: true\n---\n\nSay here who you are, and what the site is for.\n`,
     'content/articles/hello.md': `---\ntitle: Hello\nexcerpt: The first article. Change it, or take it off the site.\npublished: ${new Date().toISOString().slice(0, 10)}\nauthors: [${quote(person)}]\ntags: [news]\n---\n\nThis is the first article. Sign in, press **Edit this page**, and make it yours.\n\n## What to change first\n\n- The site's tagline and menu, under Settings.\n- The About page.\n- Your own byline, with a line or two about you.\n`,
     'build.sh': `#!/bin/sh
 # Build this site for the web, and check it's ready. It fetches cms.inator first where that isn't there, as on Cloudflare's builder.
@@ -84,7 +84,7 @@ ${cli} check
 
 To add kinds of entry, fields, roles, or private areas, see \`docs/changing-your-site.md\` in cms.inator.
 
-To put it on the web, follow \`docs/going-live.md\` there. Where it says \`../cms.inator\`, use \`${ours}\`, and where it says \`my-site\`, use \`${short}\`.
+\`build.sh\` is for putting it on the web, and stops until everything that needs is filled in. To do that, follow \`docs/going-live.md\` there. ${ours === '../cms.inator' ? 'Where' : `Where it says \`../cms.inator\`, use \`${ours}\`, and where`} it says \`my-site\`, use \`${short}\`.
 
 | Where | What |
 |---|---|

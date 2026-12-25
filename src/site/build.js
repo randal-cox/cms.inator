@@ -20,7 +20,7 @@ import { longTexts } from '../content/check.js';
 import { tangled } from '../content/tangled.js';
 import { pictureLinks, sizeIn } from '../content/pictures.js';
 import { byWords, longDate, shortDate } from '../content/words.js';
-import { readDate } from '../content/dates.js';
+import { overAt, readDate } from '../content/dates.js';
 import { inTrash, standing, unclearDate } from '../content/standing.js';
 import { closeCode, cut, definitionsIn, minutesFor, outsideCode, plainWords } from '../content/markdown.js';
 import { decode } from '../import/html.js';
@@ -109,11 +109,13 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
     const olds = [].concat(e.entry.unreadable.includes('formerly') ? [] : x.formerly ?? []).map(String), whole = gate ? [] : olds.map(s => oldAddress(s, { groups, media })).filter(Boolean).slice(0, 50);
     const was = olds.filter(s => site.pathOf(e.collection, s)).map(s => address.replace(e.collection.address.replaceAll('{slug}', e.slug).slice(1), e.collection.address.replaceAll('{slug}', s).slice(1))).concat(whole.map(o => o.address));
     on.push({ ...x, was, kind: kinds.get(e.collection) ?? e.collection.name, of: e.collection, slug: e.slug, address, fuller, listed: v.kind === 'public' && !fuller, unlisted: v.kind === 'unlisted', gate, title: String(x.title ?? x.name ?? e.slug), at: readDate(x[e.collection.dates ?? 'published']), body, text,
-      excerpt: x.excerpt ?? x.summary ?? (bio === null ? x.bio : brief(bio, 240)) ?? cut(least, 180), minutes: minutesFor(text), authors: [].concat(x.authors ?? []).map(String), tags: [].concat(x[e.collection.tagged ?? 'tags'] ?? []).map(String), order: x.order ?? 999, shown: x });
+      excerpt: x.excerpt ?? x.summary ?? (bio === null ? x.bio : brief(bio, 240)) ?? cut(least, 180), minutes: minutesFor(text), authors: [].concat(x.authors ?? []).map(String), tags: [].concat(x[e.collection.tagged ?? 'tags'] ?? []).map(String), order: x.order ?? 999, shown: x, on: e.collection.event ? readDate(x[e.collection.event]) : null });
     }
   }
   const all = (kind, listed = true) => on.filter(e => e.kind === kind && (!listed || e.listed));
   const newest = (a, b) => (b.at ?? 0) - (a.at ?? 0) || byWords(a.title, b.title), ordered = (a, b) => a.order - b.order || byWords(a.title, b.title);
+  // Events: the ones to come, soonest first, then those with no day yet, then the past, latest first.
+  const isPast = e => e.on !== null && overAt(e.on) <= now, soonest = (a, b) => isPast(a) - isPast(b) || (isPast(a) ? b.on - a.on : (a.on ?? Infinity) === (b.on ?? Infinity) ? 0 : (a.on ?? Infinity) - (b.on ?? Infinity));
   const articles = all('articles').sort(newest), people = all('people').sort((a, b) => byWords(a.title, b.title));
   const tags = all('tags').map(t => ({ ...t, articles: articles.filter(a => a.tags.includes(t.slug)) })).sort(ordered), pages = all('pages').sort(ordered);
   // A series is an ordered list of articles. A part someone may not read isn't named or counted, except behind the gate it's behind itself.
@@ -121,7 +123,7 @@ export function buildSite({ site, groups, entries, render, now, origin, works = 
   const partsOf = (s, gate) => { const k = `${s.address} ${gate?.id ?? ''}`; if (!known.has(k)) known.set(k, [...new Set([].concat(s.parts ?? []).map(String))].map(slug => bySlug.get(slug) ?? (gate && within.get(`${gate.id}/${slug}`))).filter(Boolean)); return known.get(k); };
   const series = all('series').sort(ordered), 
     // Kinds of the site's own: those with a date newest first, and the rest in their order.
-    own = site.collections.filter(c => c.address && kinds.get(c).startsWith('+')).map(c => ({ of: c, to: home[kinds.get(c)]?.[0] ?? null, list: all(kinds.get(c)).sort((a, b) => newest({ at: a.at, title: '' }, { at: b.at, title: '' }) || ordered(a, b)) })),
+    own = site.collections.filter(c => c.address && kinds.get(c).startsWith('+')).map(c => ({ of: c, to: home[kinds.get(c)]?.[0] ?? null, list: all(kinds.get(c)).sort((a, b) => (c.event ? soonest(a, b) : newest({ at: a.at, title: '' }, { at: b.at, title: '' })) || ordered(a, b)) })),
     everything = [...articles, ...tags, ...series, ...people, ...pages, ...own.flatMap(o => o.list)], written = everything.filter(e => e.kind !== 'people' || e.body);
   // For each gate, and for no gate, the series each article is in.
   const every = on.filter(e => e.kind === 'series').sort(ordered), found = new Map(), seriesWith = a => {
@@ -233,12 +235,14 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
 
   /** Entries of a kind of the site's own, in a list: with their pictures, if they have any. */
   const pictured = e => typeof e.image === 'string' && /^(\/(?!\/)|https:\/\/)/.test(e.image);
-  const rows = (list, level = 'h2') => (list.some(pictured) ? html`<ul class="cards">${list.map(e => html`<li class="card">${pictured(e) && html`<a class="pic" href="${e.address}" tabindex="-1" aria-hidden="true"><img src="${picture(e)}" alt="" loading="lazy"></a>`}<${trusted(level)}><a href="${e.address}" dir="auto">${e.title}</a></${trusted(level)}><p dir="auto">${e.excerpt}</p></li>`)}</ul>`
-    : html`<ul class="rows">${list.map(e => html`<li>${e.at !== null && html`<time datetime="${new Date(e.at).toISOString().slice(0, 10)}">${shortDate(e.at)}</time>`}<div><a href="${e.address}" dir="auto">${e.title}</a><p dir="auto">${e.excerpt}</p></div></li>`)}</ul>`);
+  const rows = (list, level = 'h2') => (list.some(pictured) ? html`<ul class="cards">${list.map(e => html`<li class="card">${pictured(e) && html`<a class="pic" href="${e.address}" tabindex="-1" aria-hidden="true"><img src="${picture(e)}" alt="" loading="lazy"></a>`}<${trusted(level)}><a href="${e.address}" dir="auto">${e.title}</a></${trusted(level)}>${inShort(e)}<p dir="auto">${e.excerpt}</p></li>`)}</ul>`
+    : html`<ul class="rows">${list.map(e => html`<li>${e.at !== null && !e.of.event && html`<time datetime="${new Date(e.at).toISOString().slice(0, 10)}">${shortDate(e.at)}</time>`}<div><a href="${e.address}" dir="auto">${e.title}</a>${inShort(e)}<p dir="auto">${e.excerpt}</p></div></li>`)}</ul>`);
+  /** The line under its title in a list: an event's day, and what `show` names that's a word or a choice. */
+  const inShort = e => { const said_ = factsOf(e, f => f.name === e.of.event || ['string', 'select', undefined].includes(f.widget)).map(([, v]) => v); return said_.length > 0 && html`<p class="by">${said_.map((v, i) => html`${i > 0 && ' · '}${v}`)}</p>`; };
   const also = which => own.map(o => [o.of.label, o.list.filter(which)]).filter(([, list]) => list.length).map(([label, list]) => html`<section><h2>${label}</h2>${rows(list, 'h3')}</section>`);
 
   /** The fields cms.yml says to show for this kind, as [label, value]. An entry the readers of this page can't open isn't named. */
-  function factsOf(e) {
+  function factsOf(e, which = () => true) {
     const said_ = (f, v) => {
       if (f.widget === 'relation') { const t = on.find(t => t.of.name === f.collection && t.slug === String(v) && (t.listed || (e.gate && t.gate?.id === e.gate.id && !t.fuller && !t.unlisted))); return t && html`<a href="${t.address}">${t.title}</a>`; }
       if (v === true || v === false) return v ? 'Yes' : 'No';
@@ -246,7 +250,7 @@ ${!preview && html`<div class="tools"><a href="/search/">Search</a><a id="accoun
       if (v === null || typeof v === 'object' || v === '') return null;
       return String((f.options ?? []).find(o => o?.value === v)?.label ?? (f.widget === 'markdown' ? plain(String(v)) : v));
     };
-    return (e.of.show ?? []).map(n => e.of.fields.find(f => f.name === n)).filter(Boolean).map(f => [f.label ?? f.name, [].concat(e.shown[f.name] ?? []).map(v => said_(f, v)).filter(Boolean)]).filter(([, vs]) => vs.length)
+    return [...new Set([e.of.event, ...(e.of.show ?? [])])].map(n => e.of.fields.find(f => f.name === n)).filter(f => f && which(f)).map(f => [f.label ?? f.name, [].concat(e.shown[f.name] ?? []).map(v => said_(f, v)).filter(Boolean)]).filter(([, vs]) => vs.length)
       .map(([label, vs]) => [label, vs.map((v, i) => html`${i > 0 && ', '}${v}`)]);
   }
 
@@ -272,9 +276,10 @@ ${related.length > 0 && html`<section class="related"><h2>You might like</h2>${c
   for (const p of on.filter(e => e.kind === 'pages')) put(`${p.address}index.html`, () => layout({ title: p.title, description: p.excerpt, address: p.address, active: p.address, index: p.listed, entry: p, body: html`<hgroup dir="auto"><h1>${p.title}</h1></hgroup>${flow(p)}` }));
 
   const seriesList = level => html`<ul class="taglist">${series.map(s => html`<li><${trusted(level)}><a href="${s.address}" dir="auto">${s.title}</a></${trusted(level)}><p dir="auto">${s.excerpt}</p><p class="by">${many(partsOf(s).length, 'part')}</p></li>`)}</ul>`;
-  const [lead, ...rest] = [...articles].sort((a, b) => (b.featured === true) - (a.featured === true) || newest(a, b)), recent = rest.sort(newest);
+  const [lead, ...rest] = [...articles].sort((a, b) => (b.featured === true) - (a.featured === true) || newest(a, b)), recent = rest.sort(newest), soon = own.filter(o => o.of.event).flatMap(o => o.list).filter(e => e.on !== null && !isPast(e)).sort(soonest).slice(0, 3);
   put('/index.html', () => layout({ description: settings.description, address: '/', wide: true, says: about.front, image: lead ? picture(lead) : null, body: html`<h1 class="tagline">${settings.tagline ?? name}</h1>
 ${lead ? html`<section class="lead"><a href="${lead.address}" tabindex="-1" aria-hidden="true"><img src="${picture(lead)}" alt=""></a><div>${chips(lead, 3)}<h2><a href="${lead.address}" dir="auto">${lead.title}</a></h2>${lead.subtitle && html`<p class="sub" dir="auto">${lead.subtitle}</p>`}<p dir="auto">${lead.excerpt}</p>${byline(lead)}</div></section>` : html`<p>Nothing is published yet.</p>`}
+${soon.length > 0 && html`<section><h2>Coming up</h2>${rows(soon, 'h3')}</section>`}
 ${recent.length > 0 && html`<section><h2>Latest</h2>${cards(recent)}</section>`}
 ${series.length > 0 && html`<section><h2>Series</h2>${seriesList('h3')}</section>`}
 ${tags.some(t => t.articles.length) && html`<section class="topics"><h2>Browse by tag</h2><ul class="tagcloud">${tags.filter(t => t.articles.length).map(t => html`<li><a href="${t.address}"><strong>${t.title}</strong> <span>${t.articles.length}</span></a></li>`)}</ul></section>`}` }));
@@ -302,14 +307,14 @@ ${beside.length > 0 && html`<p class="by">Often with ${beside.map(([, x], i) => 
   if (series.length) put(`${home.series[0]}index.html`, () => layout({ title: home.series[1], description: `Articles from ${name} to read in order.`, address: home.series[0], active: home.series[0], wide: true, body: html`<h1>${home.series[1]}</h1><p class="sub">Articles to read in order.</p>${seriesList('h2')}` }));
 
   put(`${home.people[0]}index.html`, () => layout({ title: home.people[1], description: `Who writes ${name}.`, address: home.people[0], active: home.people[0], body: html`<h1>${home.people[1]}</h1><ul class="rows">${people.map(p => html`<li><div><a href="${p.address}" dir="auto">${p.title}</a> <span class="by">${p.role}</span><p dir="auto">${p.excerpt}</p></div></li>`)}</ul>` }));
-  for (const p of [...people, ...apart('people')]) { const mine = articles.filter(a => a.authors.includes(p.slug)); put(`${p.address}index.html`, () => layout({ title: p.title, description: p.excerpt, address: p.address, active: home.people[0], index: p.listed, wide: true, entry: p, says: () => about.person(p), body: html`<div class="about"><p class="badge">${p.role ?? 'Writer'}</p><hgroup dir="auto"><h1>${p.title}</h1></hgroup>${p.body ? flow(p) : html`<p class="sub" dir="auto">${p.excerpt}</p>`}</div><section><h2>${many(mine.length, oneArticle)}</h2>${mine.length > 0 && cards(mine)}</section>${also(e => e.authors.includes(p.slug))}` })); }
+  for (const p of [...people, ...apart('people')]) { const mine = articles.filter(a => a.authors.includes(p.slug)), others = also(e => e.authors.includes(p.slug) || (e.of.show ?? []).some(n => e.of.fields.some(f => f.name === n && f.widget === 'relation' && f.collection === p.of.name) && [].concat(e.shown[n] ?? []).map(String).includes(p.slug))); put(`${p.address}index.html`, () => layout({ title: p.title, description: p.excerpt, address: p.address, active: home.people[0], index: p.listed, wide: true, entry: p, says: () => about.person(p), body: html`<div class="about"><p class="badge">${p.role ?? 'Writer'}</p><hgroup dir="auto"><h1>${p.title}</h1></hgroup>${p.body ? flow(p) : html`<p class="sub" dir="auto">${p.excerpt}</p>`}</div>${(mine.length > 0 || !others.length) && html`<section><h2>${many(mine.length, oneArticle)}</h2>${mine.length > 0 && cards(mine)}</section>`}${others}` })); }
 
   // A kind of the site's own: a page for each entry, with the fields cms.yml says to show, and a list of the ones everyone can see.
   for (const { of, to, list } of own) {
     for (const e of on.filter(e => e.of === of)) put(`${e.address}index.html`, () => { const facts = factsOf(e), src = pictured(e) && picture(e); return layout({ title: e.title, description: e.excerpt, address: e.address, active: to, index: e.listed, image: e.listed && src ? src : null, entry: e, body: html`<div class="entry">
 <p class="badge">${e.gate ? `${e.fuller ? 'With more for' : 'Only for'} ${e.gate.label}` : to && list.length ? html`<a href="${to}">${of.label}</a>` : of.one}</p><hgroup dir="auto"><h1>${e.title}</h1>${typeof e.subtitle === 'string' && html`<p class="sub">${e.subtitle}</p>`}</hgroup>${chips(e)}
 ${src && html`<img class="own" src="${src}" alt="">`}${facts.length > 0 && html`<dl class="facts">${facts.map(([label, v]) => html`<div><dt>${label}</dt><dd dir="auto">${v}</dd></div>`)}</dl>`}${flow(e)}</div>` }); });
-    if (to && list.length) put(`${to}index.html`, () => layout({ title: of.label, description: `${of.label} in ${name}.`, address: to, active: to, wide: list.some(pictured), body: html`<h1>${of.label}</h1>${rows(list)}` }));
+    if (to && list.length) put(`${to}index.html`, () => layout({ title: of.label, description: `${of.label} in ${name}.`, address: to, active: to, wide: list.some(pictured), body: html`<h1>${of.label}</h1>${of.event ? [['Coming up', list.filter(e => !isPast(e))], ['Past', list.filter(isPast)]].filter(([, l]) => l.length).map(([t, l]) => html`<section><h2>${t}</h2>${rows(l, 'h3')}</section>`) : rows(list)}` }));
   }
 
   // A gate's own front page: what's behind it. It's behind the gate too, so it may name them.

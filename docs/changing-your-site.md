@@ -43,12 +43,15 @@ Say you want plants. In `admin/config.yml`, under `collections`:
       - { name: bed, label: Bed, widget: select, options: [North, South], required: true }
       - { name: planted, label: Planted, widget: datetime, time_format: false, required: false }
       - { name: image, label: Picture, widget: image, required: false }
+      - { name: authors, label: Kept by, widget: relation, collection: people, value_field: "{{slug}}", display_fields: [name], multiple: true, required: false }
       - { name: visibility, label: Who can read it, widget: string, required: false }
       - { name: draft, label: Off the site, widget: hidden, required: false }
       - { name: body, label: Notes, widget: markdown }
 ```
 
-And in `cms.yml`, add its address, and which fields its pages show:
+Writers can add and change only what they're an author of. Without `authors`, only people who may edit others' work can write plants.
+
+And in `cms.yml`, its address, and which fields its pages show. If `addresses:` or another of these is there already, add only the line under it:
 
 ```yaml
 addresses:
@@ -59,11 +62,19 @@ dates:
   plants: false
 ```
 
-Each plant now has a page, `/plants/` lists them, and they're in the menu, the search, and the lists of their tags. Without an address, a kind of entry
+Each plant now has a page, `/plants/` lists them, and they're in the search, and the lists of their tags. They're in the menu too, unless you've
+written out a menu under Settings: then add `/plants/` there. Without an address, a kind of entry
 is only for the CMS. Fields not in `show` aren't on the page.
 
 `dates` is about when an entry appears. The field called `published` does that: a date to come holds the entry back. If a kind of entry uses another field
-for that, name it here, as in `plants: planted`. `false` says that its dates are only dates.
+for that, name it here, as in `plants: planted`. `false` says that its dates are only dates. Write a date as 2026-12-24.
+
+For events, say which field has their day. They're on the site at once, listed as coming up and then as past, and the next three are on the front page:
+
+```yaml
+events:
+  concerts: date
+```
 
 ## Change how it looks
 
@@ -89,7 +100,7 @@ A color has two values, for light and dark. Check that text in it can still be r
 | `select` | One of its `options`, or several with `multiple: true` |
 | `relation` | Other entries: give the `collection`, `value_field: "{{slug}}"`, and `display_fields` |
 | `list` | Several short texts |
-| `image`, `file` | From the site's pictures and files |
+| `image`, `file` | From the site's pictures and files, in `static/uploads/`. On a page, that's `/uploads/name.jpg` |
 | `hidden` | Kept, and not in the form |
 
 A field has to be filled in unless it says `required: false`. `hint` is a line of help under it. This is
@@ -112,6 +123,7 @@ may: [open-drafts]
 
 - `gate` is a private area: pages for this role are under that address, and nobody else can open it. An entry goes there when its `visibility` names
   the role.
+  Nobody else means admins too. If they should see it, add the role to what Admins `includes`, and to Curators for anyone who reviews its drafts.
 - `includes` gives it everything those roles have.
 - `may` is what it can do in the CMS: `open-drafts` (write), `edit-others`, `mark-ready`, `publish`, and `manage-people`. Leave it out for a role that only reads.
 

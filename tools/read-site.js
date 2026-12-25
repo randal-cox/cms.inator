@@ -27,5 +27,9 @@ export function readSite(root) {
       if (at?.collection === c) entries.push({ ...at, path: p, entry: readEntry(c, read(p)) }); else if (p.endsWith('.' + c.extension)) skipped.push(p);
     }
   }
-  return { site, groups, entries, skipped };
+  // A folder of entries beside the ones in use, that no collection names: its collection may have the wrong folder.
+  const beside = [...new Set(site.collections.map(c => path.dirname(c.folder)).filter(d => d !== '.'))], isUsed = f => [...site.collections.map(c => c.folder), site.media?.folder].some(u => u && (u === f || u.startsWith(f + '/') || f.startsWith(u + '/')));
+  const strays = beside.filter(d => fs.existsSync(path.join(root, d))).flatMap(d => fs.readdirSync(path.join(root, d), { withFileTypes: true }).filter(x => x.isDirectory() && !x.name.startsWith('.')).map(x => `${d}/${x.name}`)).filter(f => !isUsed(f) && listFiles(path.join(root, f)).some(x => /\.(md|ya?ml)$/.test(x)));
+  const none = site.collections.filter(c => !fs.existsSync(path.join(root, c.folder)));
+  return { site, groups, entries, skipped, strays: strays.map(f => `${f} has files, but no collection has it as its folder, so they aren't on the site.${none.length ? ` These have a folder that isn't there: ${none.map(c => `${c.label} (${c.folder})`).join(', ')}.` : ''}`) };
 }

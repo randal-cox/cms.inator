@@ -118,6 +118,6 @@ export const placesIn = ({ files, groups, origin, address, mayRead }) => href =>
 /** What's found, by kind, for choosing entries from a list: [label, which of findUnfinished()'s sentences]. */
 export const PROBLEMS = {
   any: ['Anything', /./], note: ['Footnotes', /^The (?:foot)?note \[\^/], picture: ['Pictures with no description', /^The picture /], link: ['Links that go nowhere, or shouldn\'t', /^The link /],
-  field: ['Fields left empty, or with a choice that\'s gone', / is empty, and has to be filled in\.$|which isn't one of its choices: /],
+  field: ['Fields left empty, or that can\'t be used', / is empty, and has to be filled in\.$|which isn't one of its choices: |can't be read as a date/],
   left: ['Words left to fill in, or no text', / is still in the text\.$|^There's no text yet\.$/], heading: ['Headings', /^The heading /], related: ['Sources and related entries', /^The source |isn't on the site, so readers won't see it\.$|isn't for everyone, so not every reader will see it\.$/]
 };

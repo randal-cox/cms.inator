@@ -14,3 +14,6 @@ export function readDate(v) {
   if (Number.isNaN(start) || new Date(start).toISOString().slice(0, 10) !== day) return null;
   return Date.parse(`${day}T${h}:${min}:${s}.${part.slice(0, 3).padEnd(3, '0')}${zone}`);
 }
+
+/** When an event is past: the day after. Null if it has no day. */
+export const overAt = at => (at === null ? null : at + 86_400_000);

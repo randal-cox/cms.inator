@@ -1,7 +1,7 @@
 /* cms.inator: scheduled entries on a site that's built ahead. Their day arriving changes no file, so nothing builds the site
    by itself. The worker's clock looks for entries that have come due since the last build, and asks for a new one. */
 import { readEntry } from '../content/entries.js';
-import { readDate } from '../content/dates.js';
+import { overAt, readDate } from '../content/dates.js';
 import { standing } from '../site/build.js';
 
 export const STEP = 5 * 60 * 1000;   // how often the clock runs: triggers.crons
@@ -15,6 +15,8 @@ export const isLate = (entry, builtAt, now) => builtAt !== null && standing(entr
  */
 export function wantsBuild({ site, entries, builtAt, now }) {
   const late = entries.flatMap(e => { const c = site.collection(e.collection), entry = c?.address && readEntry(c, e.text); return entry && isLate(entry, builtAt, now) ? [readDate(entry.values[c.dates])] : []; });
+  // An event's day going by changes the site too: it's no longer coming up.
+  if (builtAt !== null) for (const e of entries) { const c = site.collection(e.collection), entry = c?.event && c.address && readEntry(c, e.text), over = entry && standing(entry, now) === 'published' && overAt(readDate(entry.values[c.event])); if (over && over > builtAt && over <= now) late.push(over); }
   if (!late.length) return false;
   const n = Math.floor((now - Math.max(...late)) / STEP); return [0, 3, 12].includes(n) || (n > 0 && n % 288 === 0);
 }
